@@ -36,7 +36,9 @@ COPY public ./public
 COPY tools ./tools
 
 RUN chown -R node:node /app
-USER node
+# 以 root 运行：自动发现需要只读访问挂载进来的 docker.sock 与宿主机 nginx 配置
+# （nginx 目录常见 700，非 root 用户读不到）。不需要自动发现可自行改回 USER node。
+# USER node
 
 EXPOSE 8080
 VOLUME ["/data"]

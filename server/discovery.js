@@ -87,9 +87,7 @@ async function fromDocker() {
   } catch (err) {
     const reason = err.message || String(err);
     if (/EACCES/.test(reason)) {
-      console.warn(
-        '[discover] 无法访问 Docker socket（权限不足）：容器内 node 用户不在宿主机 docker 组，请在 compose 配置 group_add / DOCKER_GID，或去掉 Dockerfile 的非 root 用户'
-      );
+      console.warn('[discover] 无法访问 Docker socket（权限不足）：请确认容器以 root 运行或用户有 docker.sock 读权限');
     } else if (!/ENOENT|ECONNREFUSED/.test(reason)) {
       console.warn('[discover] 读取 Docker 信息失败:', reason);
     }

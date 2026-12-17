@@ -114,15 +114,7 @@ else
   ok "检测到已有 .env，沿用原配置"
 fi
 
-# 自动发现需要读取宿主机 Docker 与 nginx 反代配置：自动探测并补全 .env
-DOCKER_GID_VALUE="$(stat -c '%g' /var/run/docker.sock 2>/dev/null || true)"
-if [ -z "${DOCKER_GID_VALUE}" ]; then
-  DOCKER_GID_VALUE="$(getent group docker 2>/dev/null | cut -d: -f3 || true)"
-fi
-if [ -n "${DOCKER_GID_VALUE}" ] && ! grep -q '^DOCKER_GID=' "${ENV_FILE}"; then
-  printf '\n# 宿主机 docker 组 gid：容器内 node 用户加入后才能只读访问 docker.sock\nDOCKER_GID=%s\n' "${DOCKER_GID_VALUE}" >> "${ENV_FILE}"
-  ok "已识别 docker 组 gid：${DOCKER_GID_VALUE}"
-fi
+# 自动发现需要读取宿主机 nginx 反代配置：自动探测并补全 .env
 if ! grep -q '^NGINX_CONF_DIR=' "${ENV_FILE}"; then
   for nginx_dir in /www/server/panel/vhost/nginx /etc/nginx/conf.d /etc/nginx/sites-enabled /usr/local/openresty/nginx/conf/conf.d /www/server/nginx/conf/vhost; do
     if [ -d "${nginx_dir}" ]; then

@@ -137,7 +137,7 @@ docker compose logs -f      # Ctrl+C 退出日志
 | 探测路径 | 能发现什么 | 依赖 |
 | --- | --- | --- |
 | Nginx 反代识别 | 宿主机 nginx 里配了「公网域名 → 127.0.0.1:端口」的服务（如只绑 `127.0.0.1:8080` 的 twikoo），直接收录公网 `https://域名/` | 只读挂载 nginx 站点配置目录（`NGINX_CONF_DIR`） |
-| Docker API | 所有运行中容器里**映射到宿主机**的端口 | `/var/run/docker.sock` 只读挂载 + 容器用户有权限（`DOCKER_GID`） |
+| Docker API | 所有运行中容器里**映射到宿主机**的端口 | `/var/run/docker.sock` 只读挂载 |
 | 端口探测 | 直接装在系统里的 Nginx、Hexo、Node、Grafana、Uptime Kuma… | 能访问宿主网关 `host.docker.internal` |
 
 内置探测端口：`80 443 3000 4000 4321 5000 5173 7860 8000 8008 8080 8081 8088 8090 8443 8888 9000 9090 2368 5001 8501 10086`
@@ -615,7 +615,6 @@ https://status.你的域名/apply
 | `DISCOVER_INTERVAL_MIN` | `10` | 自动扫描间隔（分钟） |
 | `DISCOVER_GROUP` | `自动发现` | 自动收录的分组名 |
 | `DISCOVER_PORTS` | 内置常见端口 | 自定义探测端口，逗号分隔 |
-| `DOCKER_GID` | install.sh 自动探测 | 宿主机 docker 组 gid，容器内 node 用户靠它只读访问 docker.sock |
 | `NGINX_CONF_DIR` | install.sh 自动探测 | 宿主机 nginx 站点配置目录，只读挂载进容器用于识别反代域名 |
 | `SITE_TITLE` | `站点服务状态` | 状态页标题（后台也能改，改后以数据库为准） |
 | `SITE_DESCRIPTION` | `实时监控站点与各项服务的可用性` | 副标题 |
@@ -854,7 +853,7 @@ CI 会构建 amd64 + arm64 推到 `ghcr.io/<repo>:latest` 和 `:v1.1.1`；再去
 **自动发现没找到东西？**
 先点后台「扫描本机服务」。容器需要 `extra_hosts: host.docker.internal:host-gateway`（compose 已带）；服务端口要在 `DISCOVER_PORTS` 里；Docker 里跑的服务必须**映射到宿主机**才能被发现。
 只发布在 `127.0.0.1` 上的服务（宝塔/1Panel 的默认做法，例如 `127.0.0.1:8080 -> 8080` 的 twikoo）容器里访问不到宿主 loopback，会自动改走宿主机 nginx 配置识别出的公网域名；没挂载到 nginx 配置时，在 `.env` 设 `NGINX_CONF_DIR=/www/server/panel/vhost/nginx`（或你的 nginx 配置目录）再 `docker compose up -d`。
-Docker 信息读不到时看日志：若提示 `EACCES /var/run/docker.sock`，说明容器用户不在宿主机 docker 组，检查 `.env` 的 `DOCKER_GID`（`stat -c '%g' /var/run/docker.sock`）是否与宿主机 docker 组 gid 一致。
+Docker 信息读不到时看日志：若提示 `EACCES /var/run/docker.sock`，说明容器运行用户没有 socket 读权限（镜像默认 root，如自行改成了非 root 需改回）。
 
 **状态页时间差 8 小时？**
 `TZ=Asia/Shanghai` 后 `docker compose up -d` 重建。数据库存时间戳，改时区不丢数据。

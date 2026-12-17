@@ -47,9 +47,6 @@ services:
           {"name":"博客首页","url":"https://www.manimblog.cn/","group_name":"站点","sort":10},
           {"name":"文章订阅","url":"https://www.manimblog.cn/atom.xml","group_name":"站点","sort":20}
         ]
-    # 容器内以 node 用户运行，加入宿主机 docker 组才能读 docker.sock（gid 由 install.sh 探测写入 .env）
-    group_add:
-      - "${DOCKER_GID:-999}"
     volumes:
       - ./data:/data
       # 只读挂载，仅用于列举容器（发现本机服务）。不需要自动发现可删掉这一行
