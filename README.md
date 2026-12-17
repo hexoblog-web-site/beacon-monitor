@@ -151,7 +151,38 @@ docker compose logs -f      # Ctrl+C 退出日志
 - 只收录 HTTP 能正常响应（2xx/3xx）的地址，不会把数据库、SSH 端口塞进列表
 - 同一端口既有反代域名又有 Docker 映射时，**优先用公网域名**，不再用 `host.docker.internal` 重复试
 - 反代指向 `HOST_PORT`（后台自己）的域名会跳过，不会把后台加进监控
+- **容器启动即时扫描**：除定时轮询外还会只读订阅 Docker `/events`，检测到容器 `start` / `restart` / `unpause` 后约 4 秒扫一次、24 秒再补一次（兼顾启动慢的服务）；事件流断开会自动重连，定时扫描仍做兜底。只用定时扫描可设 `DISCOVER_EVENTS=0`
 - 完全关闭：`AUTO_DISCOVER=0`；或删掉 compose 里的 `docker.sock` / nginx 挂载（退化为纯端口探测）
+
+### 用容器 label 手动指定 / 忽略（可选）
+
+自动识别的名称来自页面 `<title>` / 容器名，偶尔不准；需要精确控制时在容器上加 label：
+
+| Label | 作用 | 示例 |
+| --- | --- | --- |
+| `beacon.name` | 覆盖监控名称（优先于页面标题） | `评论系统` |
+| `beacon.group` | 覆盖收录分组（默认 `自动发现`） | `社区` |
+| `beacon.url` | 只监控这个地址（可带路径），不再按端口生成候选 | `https://twikoo.manimblog.cn/` |
+| `beacon.ignore` | `1` / `true` 跳过该容器，连同其端口对应的反代候选 | `1` |
+
+```yaml
+services:
+  twikoo:
+    image: imaegoo/twikoo:latest
+    ports: ["127.0.0.1:8080:8080"]
+    labels:
+      beacon.name: "评论系统"
+      beacon.group: "社区"
+```
+
+```bash
+docker run -d --name twikoo -p 127.0.0.1:8080:8080 \
+  --label beacon.name="评论系统" \
+  --label beacon.url="https://twikoo.manimblog.cn/" \
+  imaegoo/twikoo:latest
+```
+
+不写任何 label 就完全走自动识别，不影响原有行为。
 
 ## 部署到云服务器
 
@@ -615,6 +646,7 @@ https://status.你的域名/apply
 | `DISCOVER_INTERVAL_MIN` | `10` | 自动扫描间隔（分钟） |
 | `DISCOVER_GROUP` | `自动发现` | 自动收录的分组名 |
 | `DISCOVER_PORTS` | 内置常见端口 | 自定义探测端口，逗号分隔 |
+| `DISCOVER_EVENTS` | `1` | Docker 事件触发：容器启动即时扫描；`0` 只用定时扫描 |
 | `NGINX_CONF_DIR` | install.sh 自动探测 | 宿主机 nginx 站点配置目录，只读挂载进容器用于识别反代域名 |
 | `SITE_TITLE` | `站点服务状态` | 状态页标题（后台也能改，改后以数据库为准） |
 | `SITE_DESCRIPTION` | `实时监控站点与各项服务的可用性` | 副标题 |
@@ -854,6 +886,7 @@ CI 会构建 amd64 + arm64 推到 `ghcr.io/<repo>:latest` 和 `:v1.1.1`；再去
 先点后台「扫描本机服务」。容器需要 `extra_hosts: host.docker.internal:host-gateway`（compose 已带）；服务端口要在 `DISCOVER_PORTS` 里；Docker 里跑的服务必须**映射到宿主机**才能被发现。
 只发布在 `127.0.0.1` 上的服务（宝塔/1Panel 的默认做法，例如 `127.0.0.1:8080 -> 8080` 的 twikoo）容器里访问不到宿主 loopback，会自动改走宿主机 nginx 配置识别出的公网域名；没挂载到 nginx 配置时，在 `.env` 设 `NGINX_CONF_DIR=/www/server/panel/vhost/nginx`（或你的 nginx 配置目录）再 `docker compose up -d`。
 Docker 信息读不到时看日志：若提示 `EACCES /var/run/docker.sock`，说明容器运行用户没有 socket 读权限（镜像默认 root，如自行改成了非 root 需改回）。
+改了自动发现的逻辑可以本地跑 `npm test`（`node:test`，不需要 Docker；覆盖 nginx 反代解析、label 覆盖、候选优先级与端口去重）。
 
 **状态页时间差 8 小时？**
 `TZ=Asia/Shanghai` 后 `docker compose up -d` 重建。数据库存时间戳，改时区不丢数据。
@@ -897,8 +930,9 @@ beacon-monitor/
 │   ├── db.js         # SQLite 表结构、查询、轻量迁移
 │   ├── checker.js    # HTTP 检测 / 证书剩余天数 / 状态判定
 │   ├── scheduler.js  # 调度、并发控制、状态翻转通知
-│   ├── discovery.js  # 自动发现（反代域名 + Docker API + 端口探测）
-│   ├── reverse-proxy.js # 读取宿主机 nginx 配置，识别公网域名反代
+│   ├── discovery.js  # 自动发现（反代域名 + Docker API + 端口探测 + Docker 事件）
+│   ├── discovery-plan.js # 自动发现纯逻辑：label 覆盖 / 候选合并去重（有单测）
+│   ├── reverse-proxy.js # 读取宿主机 nginx 配置，识别公网域名反代（有单测）
 │   ├── updater.js    # 新版本检测（Releases → Contents API → jsDelivr → raw）
 │   └── version.js    # 版本号 / 仓库 / 镜像名
 ├── public/

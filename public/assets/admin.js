@@ -257,7 +257,9 @@
     const autoCount = monitors.filter((m) => m.source === 'auto').length;
     const scanInfo =
       discoveryInfo && discoveryInfo.enabled
-        ? ` · 自动发现 ${autoCount} 个，每 ${discoveryInfo.intervalMin} 分钟扫描`
+        ? ` · 自动发现 ${autoCount} 个，每 ${discoveryInfo.intervalMin} 分钟扫描${
+            discoveryInfo.eventsConnected ? '（容器启动即时触发）' : ''
+          }`
         : ' · 自动发现已关闭';
     $('#monitorSummary').textContent = `共 ${monitors.length} 个项目 · ${activeCount} 个启用${
       down ? ` · ${down} 个异常` : ''

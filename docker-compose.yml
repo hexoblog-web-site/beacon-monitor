@@ -35,6 +35,8 @@ services:
       INSTALL_DIR: ${INSTALL_DIR:-/opt/beacon-monitor}
       DISCOVER_INTERVAL_MIN: ${DISCOVER_INTERVAL_MIN:-10}
       DISCOVER_GROUP: ${DISCOVER_GROUP:-自动发现}
+      # 监听 Docker /events：容器一启动就触发扫描（1 开启，0 只用定时扫描）
+      DISCOVER_EVENTS: ${DISCOVER_EVENTS:-1}
       # 通过容器里的 docker.sock 读取运行中的容器；如不挂载则只做端口探测
       DOCKER_SOCK: /var/run/docker.sock
       HOST_GATEWAY: host.docker.internal

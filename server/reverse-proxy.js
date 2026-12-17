@@ -20,7 +20,7 @@ const MAX_FILES = 400;
 const MAX_FILE_SIZE = 512 * 1024;
 const MAX_DEPTH = 3;
 const SKIP_DIRS = /^(ssl|cert|certs|keys?|acme|\.)/i;
-const SKIP_FILE = /\.(bak|old|swp|tmp|pem|crt|key|log|tar|gz|zip)$/i;
+const SKIP_FILE = /\.(bak|old|orig|swp|tmp)(\.|$)|\.(pem|crt|key|log|tar|gz|zip)$/i;
 
 function stripComments(text) {
   return text.replace(/#[^\n]*/g, '');
