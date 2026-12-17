@@ -17,6 +17,8 @@ services:
     environment:
       TZ: ${TZ:-Asia/Shanghai}
       PORT: "8080"
+      # 宿主机映射端口：自动发现时用来跳过自己（反代指向本端口的不收录）
+      HOST_PORT: ${HOST_PORT:-8080}
       # ⚠️ 必改：管理后台登录密码（install.sh 会自动生成随机密码）
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-change-this-password}
       SITE_TITLE: ${SITE_TITLE:-站点服务状态}
@@ -36,6 +38,8 @@ services:
       # 通过容器里的 docker.sock 读取运行中的容器；如不挂载则只做端口探测
       DOCKER_SOCK: /var/run/docker.sock
       HOST_GATEWAY: host.docker.internal
+      # nginx 站点配置在容器内的只读挂载点（识别「公网域名 → 127.0.0.1:端口」反代）
+      NGINX_HOST_DIR: /host/nginx
       # 仅在数据库为空时写入的初始监控项。示例为作者博客，请改成你自己的站点，
       # 或整段删掉——自动发现会把本机已运行的服务补上。
       SEED_MONITORS: >-
@@ -43,10 +47,16 @@ services:
           {"name":"博客首页","url":"https://www.manimblog.cn/","group_name":"站点","sort":10},
           {"name":"文章订阅","url":"https://www.manimblog.cn/atom.xml","group_name":"站点","sort":20}
         ]
+    # 容器内以 node 用户运行，加入宿主机 docker 组才能读 docker.sock（gid 由 install.sh 探测写入 .env）
+    group_add:
+      - "${DOCKER_GID:-999}"
     volumes:
       - ./data:/data
       # 只读挂载，仅用于列举容器（发现本机服务）。不需要自动发现可删掉这一行
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      # 只读挂载宿主机 nginx 站点配置，识别反代到 127.0.0.1 的服务（如 twikoo）。
+      # 路径由 .env 的 NGINX_CONF_DIR 指定；不需要可删掉这一行
+      - ${NGINX_CONF_DIR:-/etc/nginx/conf.d}:/host/nginx:ro
     extra_hosts:
       # 让容器能用 host.docker.internal 访问宿主机上已安装的服务
       - "host.docker.internal:host-gateway"

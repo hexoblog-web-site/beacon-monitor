@@ -386,7 +386,7 @@
       const res = await api('/api/admin/discover', { method: 'POST' });
       if (res.busy) toast('已有扫描任务在跑，请稍后');
       else if (res.created && res.created.length) toast(`发现 ${res.created.length} 个新服务，已开始监控`);
-      else toast(`未发现新服务（本机候选 ${res.found || 0} 个）`);
+      else toast(`未发现新服务（候选 ${res.found || 0} 个${res.docker === false ? '，Docker 信息不可用' : ''}）`);
       await Promise.all([loadMonitors(), loadDiscovery().catch(() => {})]);
     } catch (err) {
       toast(err.message, true);
