@@ -462,7 +462,7 @@ Markdown、邮件、任何不能跑脚本的地方都能用：
 
 ### 后台
 
-「互动统计」面板里有：今日浏览 / 今日访客 / 累计浏览 / 累计访客 / 累计点赞、最近 14 天柱状图、按浏览/访客/点赞/有用排序的文章明细、三个可直接复制的接入片段、清空统计。
+「互动统计」面板里有：今日浏览 / 今日访客 / 累计浏览 / 累计访客 / 累计点赞、最近 14 天柱状图、按浏览/访客/点赞/有用排序的文章明细（分页，每页 10 条）、三个可直接复制的接入片段、清空统计。
 
 站点设置里的两个开关：
 
@@ -976,7 +976,7 @@ beacon-monitor/
 | POST | `/api/admin/friends/fetch` | 抓取全部友链 RSS |
 | GET | `/api/admin/moments` | 友圈文章列表（需登录） |
 | GET | `/api/admin/engage/overview?days=14` | 统计总览与趋势（需登录） |
-| GET | `/api/admin/engage/pages?range=&sort=` | 文章明细排行（需登录） |
+| GET | `/api/admin/engage/pages?range=&sort=&page=&pageSize=` | 文章明细分页排行（需登录），返回 `pages/total/page/pageSize/totalPages`，`pageSize` 默认 10（兼容旧 `limit`） |
 | POST | `/api/admin/engage/reset` | 清空统计（需登录，要传 `confirm: "RESET"`） |
 | POST | `/api/admin/login` | 登录，Cookie 会话 7 天，10 次失败限流 |
 | GET/POST | `/api/admin/monitors` | 列表 / 新增 |
