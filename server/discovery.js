@@ -47,6 +47,36 @@ const UA = 'Mozilla/5.0 (compatible; BeaconMonitor/1.0; AutoDiscovery)';
 let lastRun = null;
 let running = false;
 
+function dockerGet(pathname, timeout = 4000) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      { socketPath: SOCK, path: pathname, method: 'GET', timeout, headers: { Host: 'docker', Accept: 'application/json' } },
+      (res) => {
+        if (res.statusCode !== 200) {
+          res.resume();
+          return reject(new Error(`Docker API ${res.statusCode}`));
+        }
+        let data = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => {
+          data += chunk;
+          if (data.length > 4 * 1024 * 1024) req.destroy(new Error('Docker API 响应过大'));
+        });
+        res.on('end', () => {
+          try {
+            resolve(JSON.parse(data));
+          } catch (err) {
+            reject(err);
+          }
+        });
+      }
+    );
+    req.on('timeout', () => req.destroy(new Error('Docker API 超时')));
+    req.on('error', reject);
+    req.end();
+  });
+}
+
 async function fromDocker() {
   let containers;
   try {
