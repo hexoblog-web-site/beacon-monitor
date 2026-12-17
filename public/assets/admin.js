@@ -8,9 +8,10 @@
 
   // ---------- sidebar navigation ----------
   const PANELS = {
-    monitors: { title: '监控项', desc: '添加、分组并查看各项服务的实时可用性' },
+    monitors: { title: '项目监控', desc: '添加、分组并查看各项服务的实时可用性' },
     stats: { title: '互动统计', desc: '浏览、访客、点赞与文章明细' },
-    friends: { title: '友链与友圈', desc: '审核友链申请，聚合朋友动态与朋友圈' },
+    friends: { title: '友情链接', desc: '审核友链申请，管理友链墙与互链检测' },
+    moments: { title: '好友动态', desc: '自动抓取友链 RSS，聚合成朋友圈' },
     maintenance: { title: '计划维护', desc: '维护窗口内照常检测，但不告警，也不计入可用率' },
     notify: { title: '通知渠道', desc: '异常、恢复、维护与证书告警的推送配置' },
     cert: { title: '证书到期', desc: 'HTTPS 证书巡检与到期提醒' },
@@ -258,7 +259,7 @@
       discoveryInfo && discoveryInfo.enabled
         ? ` · 自动发现 ${autoCount} 个，每 ${discoveryInfo.intervalMin} 分钟扫描`
         : ' · 自动发现已关闭';
-    $('#monitorSummary').textContent = `共 ${monitors.length} 个监控项 · ${activeCount} 个启用${
+    $('#monitorSummary').textContent = `共 ${monitors.length} 个项目 · ${activeCount} 个启用${
       down ? ` · ${down} 个异常` : ''
     }${scanInfo}`;
 
@@ -267,7 +268,7 @@
       .join('');
 
     if (!monitors.length) {
-      tbody.innerHTML = '<tr><td colspan="7" class="table-empty">还没有监控项，点击右上角「新增监控」开始</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="7" class="table-empty">还没有项目，点击右上角「新增监控」开始</td></tr>';
       return;
     }
 
@@ -543,7 +544,7 @@
     }
   });
 
-  // ---------- 友链与友圈 ----------
+  // ---------- 友情链接 / 好友动态 ----------
 
   let friends = [];
   let pendingUpdates = [];
@@ -581,19 +582,28 @@
   }
 
   function renderFriendStats(stats) {
-    const cells = [
-      ['待审核', stats.pending || 0],
-      ['待更新', stats.updates || 0],
-      ['已通过', stats.approved || 0],
-      ['友圈文章', stats.posts || 0],
-      ['抓取失败', stats.broken || 0],
-    ];
-    $('#friendStats').innerHTML = cells
-      .map(
-        ([label, value]) =>
-          `<div class="stat-cell"><span>${label}</span><strong>${fmtNum(value)}</strong></div>`
-      )
-      .join('');
+    const cell = ([label, value]) =>
+      `<div class="stat-cell"><span>${label}</span><strong>${fmtNum(value)}</strong></div>`;
+    const linkStats = $('#friendStats');
+    if (linkStats) {
+      linkStats.innerHTML = [
+        ['待审核', stats.pending || 0],
+        ['待更新', stats.updates || 0],
+        ['已通过', stats.approved || 0],
+      ]
+        .map(cell)
+        .join('');
+    }
+    const momentStats = $('#momentStats');
+    if (momentStats) {
+      momentStats.innerHTML = [
+        ['友圈文章', stats.posts || 0],
+        ['抓取失败', stats.broken || 0],
+        ['已通过友链', stats.approved || 0],
+      ]
+        .map(cell)
+        .join('');
+    }
   }
 
   function diffText(u) {
