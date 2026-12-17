@@ -6,6 +6,69 @@
   let monitors = [];
   let discoveryInfo = null;
 
+  // ---------- sidebar navigation ----------
+  const PANELS = {
+    monitors: { title: '监控项', desc: '添加、分组并查看各项服务的实时可用性' },
+    stats: { title: '互动统计', desc: '浏览、访客、点赞与文章明细' },
+    friends: { title: '友链与友圈', desc: '审核友链申请，聚合朋友动态与朋友圈' },
+    maintenance: { title: '计划维护', desc: '维护窗口内照常检测，但不告警，也不计入可用率' },
+    notify: { title: '通知渠道', desc: '异常、恢复、维护与证书告警的推送配置' },
+    cert: { title: '证书到期', desc: 'HTTPS 证书巡检与到期提醒' },
+    settings: { title: '站点设置', desc: '公开状态页信息、统计开关与告警策略' },
+    embed: { title: '博客接入', desc: '复制粘贴到博客即可，无需改后端' },
+  };
+
+  const sidebarOverlay = $('#sidebarOverlay');
+  const sidebarToggle = $('#sidebarToggle');
+
+  function setSidebarOpen(open) {
+    document.body.classList.toggle('sidebar-open', open);
+    if (sidebarOverlay) sidebarOverlay.hidden = !open;
+    if (sidebarToggle) sidebarToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  function activatePanel(name, opts = {}) {
+    const key = PANELS[name] ? name : 'monitors';
+    document.querySelectorAll('[data-panel]').forEach((el) => {
+      el.hidden = el.dataset.panel !== key;
+    });
+    document.querySelectorAll('[data-panel-btn]').forEach((btn) => {
+      const on = btn.dataset.panelBtn === key;
+      btn.classList.toggle('is-active', on);
+      if (on) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
+    });
+    const meta = PANELS[key];
+    const title = $('#panelTitle');
+    const desc = $('#panelDesc');
+    if (title) title.textContent = meta.title;
+    if (desc) desc.textContent = meta.desc;
+    document.title = `${meta.title} · 管理后台 · 服务状态`;
+    setSidebarOpen(false);
+    if (opts.hash !== false && location.hash !== '#' + key) {
+      history.replaceState(null, '', '#' + key);
+    }
+    if (opts.scroll) window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  document.querySelectorAll('[data-panel-btn]').forEach((btn) => {
+    btn.addEventListener('click', () => activatePanel(btn.dataset.panelBtn, { scroll: true }));
+  });
+  if (sidebarToggle) {
+    sidebarToggle.addEventListener('click', () => {
+      setSidebarOpen(!document.body.classList.contains('sidebar-open'));
+    });
+  }
+  if (sidebarOverlay) sidebarOverlay.addEventListener('click', () => setSidebarOpen(false));
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') setSidebarOpen(false);
+  });
+  window.addEventListener('hashchange', () => {
+    const name = location.hash.replace(/^#/, '');
+    if (PANELS[name]) activatePanel(name, { hash: false });
+  });
+  activatePanel(location.hash.replace(/^#/, ''), { hash: false });
+
   const esc = (v) =>
     String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -55,6 +118,7 @@
   async function showAdmin() {
     $('#loginView').hidden = true;
     $('#adminView').hidden = false;
+    activatePanel(location.hash.replace(/^#/, ''), { hash: false });
     await Promise.all([
       loadMonitors(),
       loadSettings(),
