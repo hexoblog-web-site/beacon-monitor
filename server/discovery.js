@@ -381,9 +381,4 @@ function status() {
   };
 }
 
-module.exports = {
-  start,
-  run,
-  status,
-  _test: { parseOverride, dockerPlan, buildCandidates, normalizeUrl },
-};
+module.exports = { start, run, status };
