@@ -338,13 +338,15 @@ function overview({ days = 14 } = {}) {
 }
 
 /**
- * 文章明细排行。sort: pv | uv | like | useful
- * 只有后台能调，包含完整明细。
+ * 文章明细分页排行。sort: pv | uv | like | useful
+ * 只有后台能调，包含完整明细。limit 仅为兼容旧调用，等价于 pageSize。
+ * @returns {{pages:object[], total:number, page:number, pageSize:number, totalPages:number}}
  */
-function pageList({ range = '30d', sort = 'pv', limit = 50 } = {}) {
+function pageList({ range = '30d', sort = 'pv', page = 1, pageSize = 10, limit = 0 } = {}) {
   const RANGE_DAYS = { '7d': 7, '30d': 30, '90d': 90, all: 0 };
   const days = RANGE_DAYS[range] ?? 30;
   const from = days ? dayKey(Date.now() - (days - 1) * 86400000) : '0000-00-00';
+  const size = Math.min(100, Math.max(1, Math.floor(Number(pageSize)) || Number(limit) || 10));
 
   const rows = db
     .prepare(
@@ -387,7 +389,17 @@ function pageList({ range = '30d', sort = 'pv', limit = 50 } = {}) {
   const key = { pv: 'pv', uv: 'uv', like: 'like', useful: 'useful' }[sort] || 'pv';
   list.sort((x, y) => y[key] - x[key] || y.pv - x.pv);
 
-  return list.slice(0, Math.min(200, Math.max(1, limit)));
+  const total = list.length;
+  const totalPages = Math.max(1, Math.ceil(total / size));
+  const current = Math.min(totalPages, Math.max(1, Math.floor(Number(page)) || 1));
+  const offset = (current - 1) * size;
+  return {
+    pages: list.slice(offset, offset + size),
+    total,
+    page: current,
+    pageSize: size,
+    totalPages,
+  };
 }
 
 /** 单篇明细（后台看） */

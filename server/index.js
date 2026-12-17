@@ -903,10 +903,14 @@ app.get('/api/admin/engage/pages', requireAdmin, (req, res) => {
   const sort = ['pv', 'uv', 'like', 'useful'].includes(String(req.query.sort))
     ? String(req.query.sort)
     : 'pv';
-  const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
+  const page = Math.max(1, Math.floor(Number(req.query.page)) || 1);
+  const pageSize = Math.min(
+    100,
+    Math.max(1, Math.floor(Number(req.query.pageSize)) || Number(req.query.limit) || 10)
+  );
 
   res.set('cache-control', 'no-store');
-  res.json({ range, sort, pages: engage.pageList({ range, sort, limit }) });
+  res.json({ range, sort, ...engage.pageList({ range, sort, page, pageSize }) });
 });
 
 app.get('/api/admin/engage/page', requireAdmin, (req, res) => {

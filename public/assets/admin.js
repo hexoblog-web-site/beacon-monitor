@@ -439,6 +439,9 @@
 
   let statRange = '30d';
   let statSort = 'pv';
+  let statPage = 1;
+  let statTotalPages = 1;
+  const STAT_PAGE_SIZE = 10;
 
   const fmtNum = (n) => Number(n || 0).toLocaleString('zh-CN');
 
@@ -484,11 +487,32 @@
       .join('');
   }
 
-  async function loadStatPages() {
+  function renderStatPager(data) {
+    const pager = $('#statPager');
+    const total = Number(data.total) || 0;
+    statTotalPages = Math.max(1, Number(data.totalPages) || 1);
+    statPage = Math.max(1, Number(data.page) || 1);
+    if (!total) {
+      pager.hidden = true;
+      return;
+    }
+    $('#statPagerInfo').textContent = `共 ${fmtNum(total)} 篇 · 每页 ${STAT_PAGE_SIZE} 条`;
+    $('#statPageNum').textContent = `第 ${statPage} / ${statTotalPages} 页`;
+    $('#statPrev').disabled = statPage <= 1;
+    $('#statNext').disabled = statPage >= statTotalPages;
+    pager.hidden = false;
+  }
+
+  async function loadStatPages(page = statPage) {
     const tbody = $('#statRows');
+    const target = Math.max(1, Number(page) || 1);
     tbody.innerHTML = '<tr><td colspan="6" class="table-empty">加载中…</td></tr>';
-    const data = await api(`/api/admin/engage/pages?range=${statRange}&sort=${statSort}&limit=50`);
+    const data = await api(
+      `/api/admin/engage/pages?range=${statRange}&sort=${statSort}&page=${target}&pageSize=${STAT_PAGE_SIZE}`
+    );
     const pages = data.pages || [];
+
+    renderStatPager(data);
 
     if (!pages.length) {
       tbody.innerHTML =
@@ -525,15 +549,31 @@
     btn.textContent = '刷新数据';
   });
 
+  function jumpStatPage(page) {
+    if (page < 1 || page > statTotalPages || page === statPage) return;
+    loadStatPages(page)
+      .then(() => {
+        // 翻页后回到文章明细表头，避免停在页面底部看不到新内容
+        const head = $('#panel-stats .stat-list-head');
+        if (head) head.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      })
+      .catch((err) => toast(err.message, true));
+  }
+
   $('#statRange').addEventListener('change', (e) => {
     statRange = e.target.value;
-    loadStatPages().catch((err) => toast(err.message, true));
+    statPage = 1;
+    loadStatPages(1).catch((err) => toast(err.message, true));
   });
 
   $('#statSort').addEventListener('change', (e) => {
     statSort = e.target.value;
-    loadStatPages().catch((err) => toast(err.message, true));
+    statPage = 1;
+    loadStatPages(1).catch((err) => toast(err.message, true));
   });
+
+  $('#statPrev').addEventListener('click', () => jumpStatPage(statPage - 1));
+  $('#statNext').addEventListener('click', () => jumpStatPage(statPage + 1));
 
   $('#statResetBtn').addEventListener('click', async () => {
     if (!window.confirm('确认清空所有统计数据？浏览量、点赞、收藏、有用率都会归零，且无法恢复。')) return;
