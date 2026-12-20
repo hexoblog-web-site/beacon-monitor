@@ -9,6 +9,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ctext y='19' font-size='19'%3E%F0%9F%97%BC%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/assets/app.css" />
   <link rel="stylesheet" href="/assets/admin.css" />
+  <link rel="stylesheet" href="/assets/traffic-admin.css" />
 </head>
 <body>
   <div class="bg-glow" aria-hidden="true"></div>
@@ -56,7 +57,11 @@
           </button>
           <button class="sidebar-item" type="button" data-panel-btn="stats">
             <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg>
-            <span>互动统计</span>
+            <span>点赞互动</span>
+          </button>
+          <button class="sidebar-item" type="button" data-panel-btn="traffic">
+            <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-6 4 3 5-7 4 4" /><path d="M3 21h18" /></svg>
+            <span>流量概览</span>
           </button>
           <button class="sidebar-item" type="button" data-panel-btn="friends">
             <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0" /><path d="M16 5.2a3.2 3.2 0 0 1 0 5.6M18 20a6.5 6.5 0 0 0-1.8-4.5" /></svg>
@@ -64,7 +69,7 @@
           </button>
           <button class="sidebar-item" type="button" data-panel-btn="moments">
             <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16" /><circle cx="5" cy="19" r="1.6" fill="currentColor" stroke="none" /></svg>
-            <span>好友动态</span>
+            <span>朋友动态</span>
           </button>
 
           <p class="sidebar-label">运维</p>
@@ -114,8 +119,11 @@
             <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
           </button>
           <div class="admin-heading">
-            <h1 id="panelTitle">项目监控</h1>
-            <p id="panelDesc">添加、分组并查看各项服务的实时可用性</p>
+            <span class="admin-heading-ico" id="panelIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></span>
+            <div class="admin-heading-text">
+              <h1 id="panelTitle">项目监控</h1>
+              <p id="panelDesc">添加、分组并查看各项服务的实时可用性</p>
+            </div>
           </div>
           <div class="topbar-actions">
             <button class="version-pill" id="versionBtn" type="button" title="检查是否有新版本">
@@ -185,280 +193,749 @@
     </section>
 
     <section class="admin-panel" data-panel="stats" id="panel-stats" hidden>
-    <section class="settings-card engage-card">
-      <div class="settings-head">
-        <div>
-          <h2>互动统计 <span class="tag-ver">0.1.0</span></h2>
-          <p>只服务你自己的站点，数据全部留在本机；访客看到的只有数字</p>
+      <div class="sgt-wrap">
+        <div class="sgt-kpis sgt-kpis-5">
+          <div class="sgt-kpi">
+            <div class="sgt-kpi-name">累计点赞</div>
+            <div class="sgt-kpi-val" id="statTotalLike">—</div>
+          </div>
+          <div class="sgt-kpi">
+            <div class="sgt-kpi-name">累计收藏</div>
+            <div class="sgt-kpi-val" id="statTotalCollect">—</div>
+          </div>
+          <div class="sgt-kpi">
+            <div class="sgt-kpi-name">标记有用</div>
+            <div class="sgt-kpi-val" id="statTotalUseful">—</div>
+          </div>
+          <div class="sgt-kpi">
+            <div class="sgt-kpi-name">标记没用</div>
+            <div class="sgt-kpi-val" id="statTotalUseless">—</div>
+          </div>
+          <div class="sgt-kpi">
+            <div class="sgt-kpi-name">有用率</div>
+            <div class="sgt-kpi-val" id="statUsefulRate">—</div>
+          </div>
         </div>
-        <div class="toolbar-actions">
-          <button class="btn btn-sm" id="statRefresh" type="button">刷新数据</button>
-        </div>
-      </div>
 
-      <div class="stat-grid">
-        <div class="stat-cell">
-          <span>今日浏览</span>
-          <strong id="statTodayPv">—</strong>
+        <div class="sgt-tabs" id="statSortTabs" role="tablist" aria-label="排序方式">
+          <button type="button" class="on is-active" data-stat-sort="like" role="tab" aria-selected="true">按赞</button>
+          <button type="button" data-stat-sort="useful" role="tab" aria-selected="false">按有用</button>
         </div>
-        <div class="stat-cell">
-          <span>今日访客</span>
-          <strong id="statTodayUv">—</strong>
-        </div>
-        <div class="stat-cell">
-          <span>累计浏览</span>
-          <strong id="statTotalPv">—</strong>
-        </div>
-        <div class="stat-cell">
-          <span>累计访客</span>
-          <strong id="statTotalUv">—</strong>
-        </div>
-        <div class="stat-cell">
-          <span>累计点赞</span>
-          <strong id="statTotalLike">—</strong>
-        </div>
-      </div>
 
-      <div class="stat-trend">
-        <div class="stat-trend-head">
-          <span>最近 14 天浏览</span>
-          <span id="statTrendPeak" class="stat-trend-peak"></span>
-        </div>
-        <div class="stat-bars" id="statBars"></div>
-      </div>
-
-      <div class="stat-list-head">
-        <h3>文章明细</h3>
-        <div class="toolbar-actions">
-          <select id="statRange" class="stat-select">
-            <option value="7d">最近 7 天</option>
-            <option value="30d" selected>最近 30 天</option>
-            <option value="90d">最近 90 天</option>
-            <option value="all">全部</option>
-          </select>
-          <select id="statSort" class="stat-select">
-            <option value="pv" selected>按浏览</option>
-            <option value="uv">按访客</option>
-            <option value="like">按点赞</option>
-            <option value="useful">按有用</option>
-          </select>
-        </div>
-      </div>
-
-      <div class="table-scroll">
-        <table class="admin-table stat-table">
-          <thead>
-            <tr>
-              <th>文章</th>
-              <th class="num">浏览</th>
-              <th class="num">访客</th>
-              <th class="num">赞</th>
-              <th class="num">收藏</th>
-              <th class="num">有用率</th>
-            </tr>
-          </thead>
-          <tbody id="statRows">
-            <tr><td colspan="6" class="table-empty">还没有数据，接入脚本后自动开始统计</td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div class="stat-pager" id="statPager" hidden>
-        <span class="stat-pager-info" id="statPagerInfo"></span>
-        <div class="stat-pager-btns">
-          <button class="btn btn-sm" id="statPrev" type="button">上一页</button>
-          <span class="stat-page-num" id="statPageNum"></span>
-          <button class="btn btn-sm" id="statNext" type="button">下一页</button>
-        </div>
-      </div>
-
-      <div class="engage-snippets">
-        <article class="snippet">
-          <header>
-            <div class="snippet-title">
-              <b>① 全站引入</b>
-              <span class="tag-rec">就这一行</span>
+        <div class="sgt-toolbar" id="statListHead">
+          <div class="sgt-filter">
+            <div class="sgt-seg" id="statRangeSeg" role="group" aria-label="时间范围">
+              <button type="button" data-stat-range="today">今天</button>
+              <button type="button" data-stat-range="yesterday">昨天</button>
+              <button type="button" data-stat-range="7d">近7天</button>
+              <button type="button" data-stat-range="30d" class="on">近30天</button>
+              <button type="button" data-stat-range="all">全部</button>
             </div>
-            <p>放在所有页面底部。浏览上报、点赞按钮、朋友圈、友链申请全部由它按需接管，不用再引别的脚本</p>
-            <button class="btn btn-sm" type="button" data-copy="snipEngage">复制</button>
-          </header>
-          <pre><code id="snipEngage"></code></pre>
-        </article>
+            <div class="sgt-custom" id="statCustom">
+              <input type="date" id="statStart" aria-label="开始日期" />
+              <span>至</span>
+              <input type="date" id="statEnd" aria-label="结束日期" />
+              <button class="sgt-btn" id="statApplyCustom" type="button">查询</button>
+            </div>
+          </div>
+          <div class="sgt-head-act">
+            <span class="sgt-label" id="statRangeLabel">近 30 天 · 实时统计</span>
+            <span class="sgt-live"><i></i>实时数据</span>
+            <button class="sgt-btn sgt-btn-ghost" id="statRefresh" type="button">刷新数据</button>
+          </div>
+        </div>
 
-        <article class="snippet">
-          <header>
-            <div class="snippet-title"><b>② 文章页按钮</b></div>
-            <p>放在正文结束处；内部留空时会自动渲染图标和数字</p>
-            <button class="btn btn-sm" type="button" data-copy="snipEngageBtn">复制</button>
-          </header>
-          <pre><code id="snipEngageBtn"></code></pre>
-        </article>
+        <div class="sgt-card sgt-nopad">
+          <div class="sgt-card-title sgt-padtitle">互动明细 <small>赞 / 收藏 / 有用 / 没用 / 有用率</small></div>
+          <div class="sgt-scroll">
+            <table class="sgt-table stat-table">
+              <thead>
+                <tr>
+                  <th>文章</th>
+                  <th style="text-align:right">赞</th>
+                  <th style="text-align:right">收藏</th>
+                  <th style="text-align:right">有用</th>
+                  <th style="text-align:right">没用</th>
+                  <th style="text-align:right">有用率</th>
+                </tr>
+              </thead>
+              <tbody id="statRows">
+                <tr><td colspan="6" class="table-empty">还没有数据，接入脚本后自动开始统计</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="sgt-pager" id="statPager" hidden>
+            <span id="statPagerInfo"></span>
+            <button type="button" id="statPrev">上一页</button>
+            <span id="statPageNum"></span>
+            <button type="button" id="statNext">下一页</button>
+          </div>
+        </div>
 
-        <article class="snippet">
-          <header>
-            <div class="snippet-title"><b>③ 列表页只读数字</b></div>
-            <p>首页、归档卡片里用，只显示数字，点了不发请求</p>
-            <button class="btn btn-sm" type="button" data-copy="snipEngageCount">复制</button>
-          </header>
-          <pre><code id="snipEngageCount"></code></pre>
-        </article>
-      </div>
+        <div class="sgt-card">
+          <div class="sgt-card-title">接入代码 <small>按需复制到主题</small></div>
+          <div class="sgt-snippet">
+            <pre class="sgt-pre"><code id="snipEngage"></code></pre>
+            <button class="sgt-btn" type="button" data-copy="snipEngage">复制</button>
+          </div>
+          <div class="sgt-fhint" style="margin:10px 0 20px">① 全站引入 · 就这一行：放在所有页面底部。点赞互动、流量概览、朋友动态、友情链接申请全部由它按需接管，不用再引别的脚本</div>
+          <div class="sgt-snippet">
+            <pre class="sgt-pre"><code id="snipEngageBtn"></code></pre>
+            <button class="sgt-btn" type="button" data-copy="snipEngageBtn">复制</button>
+          </div>
+          <div class="sgt-fhint" style="margin:10px 0 20px">② 文章页按钮：放在正文结束处；内部留空时会自动渲染图标和数字</div>
+          <div class="sgt-snippet">
+            <pre class="sgt-pre"><code id="snipEngageCount"></code></pre>
+            <button class="sgt-btn" type="button" data-copy="snipEngageCount">复制</button>
+          </div>
+          <div class="sgt-fhint" style="margin:10px 0 0">③ 列表页只读数字：首页、归档卡片里用，只显示数字，点了不发请求</div>
+        </div>
 
-      <div class="engage-foot">
-        <p class="engage-tip">
-          访客指纹只保存加盐哈希，不记录 IP、UA 原文；识人优先用浏览器本地 id，换设备算新访客。
-        </p>
-        <button class="btn btn-sm btn-danger" id="statResetBtn" type="button">清空统计</button>
+        <div class="sgt-card">
+          <div class="sgt-card-title">数据维护 <small>操作不可恢复，请谨慎</small></div>
+          <div class="sgt-maint">
+            <button class="sgt-btn sgt-danger" id="statResetBtn" type="button">清空统计</button>
+          </div>
+          <div class="sgt-fhint" style="margin-top:12px">这里只统计赞、收藏、有用、没用；浏览、访客与浏览趋势已并入「流量概览」。访客指纹只保存加盐哈希，不记录 IP、UA 原文；识人优先用浏览器本地 id，换设备算新访客。</div>
+        </div>
+
+        <div class="sgt-foot">Beacon 点赞互动 · 数据全部存储于本站数据库 · 实时统计</div>
       </div>
     </section>
+
+    <section class="admin-panel" data-panel="traffic" id="panel-traffic" hidden>
+      <div class="sgt-wrap">
+        <div class="sgt-tabs" role="tablist" aria-label="流量统计视图">
+          <button class="tf-tab on is-active" type="button" role="tab" data-tf-tab="overview">数据概览</button>
+          <button class="tf-tab" type="button" role="tab" data-tf-tab="search">搜索词</button>
+          <button class="tf-tab" type="button" role="tab" data-tf-tab="kwlib">关键词词库</button>
+          <button class="tf-tab" type="button" role="tab" data-tf-tab="sessions">会话分析</button>
+          <button class="tf-tab" type="button" role="tab" data-tf-tab="detail">访问明细</button>
+          <button class="tf-tab" type="button" role="tab" data-tf-tab="bots">蜘蛛爬虫</button>
+          <button class="tf-tab" type="button" role="tab" data-tf-tab="peers">多站汇总</button>
+          <button class="tf-tab" type="button" role="tab" data-tf-tab="settings">统计设置</button>
+        </div>
+
+        <div class="sgt-toolbar" id="tfRangeBar">
+          <div class="sgt-filter">
+            <div class="sgt-seg" id="tfRangeSeg" role="group" aria-label="时间范围">
+              <button type="button" data-tf-range="today" class="on">今天</button>
+              <button type="button" data-tf-range="yesterday">昨天</button>
+              <button type="button" data-tf-range="7d">近7天</button>
+              <button type="button" data-tf-range="30d">近30天</button>
+              <button type="button" data-tf-range="all">全部</button>
+            </div>
+            <div class="sgt-custom" id="tfCustom">
+              <input type="date" id="tfStart" aria-label="开始日期" />
+              <span>至</span>
+              <input type="date" id="tfEnd" aria-label="结束日期" />
+              <button class="sgt-btn" id="tfApplyCustom" type="button">查询</button>
+            </div>
+          </div>
+          <div class="sgt-head-act">
+            <span class="sgt-label" id="tfRangeLabel"></span>
+            <span class="sgt-live"><i></i>实时数据</span>
+            <button class="sgt-btn sgt-btn-ghost" id="tfRefresh" type="button">刷新</button>
+          </div>
+        </div>
+
+        <!-- 数据概览 -->
+        <div class="tf-pane" data-tf-pane="overview">
+          <div class="sgt-kpis" id="tfKpi"></div>
+
+          <div class="sgt-card">
+            <div class="sgt-card-title">访问趋势 <small>按天</small>
+              <span class="sgt-legend"><i style="background:#2563eb"></i>PV <i style="background:#16a34a"></i>UV <i style="background:#f59e0b"></i>IP</span>
+              <span class="sgt-label" id="tfTrendPeak"></span>
+            </div>
+            <div class="sgt-chart" id="tfTrend"></div>
+          </div>
+
+          <div class="sgt-grid2">
+            <div class="sgt-card">
+              <div class="sgt-card-title">24 小时流量分布</div>
+              <div class="sgt-bars" id="tfHours"></div>
+            </div>
+            <div class="sgt-card">
+              <div class="sgt-card-title">流量来源 <small id="tfSourceTotal"></small></div>
+              <div class="sgt-src" id="tfSources"></div>
+            </div>
+          </div>
+
+          <div class="sgt-grid2">
+            <div class="sgt-card">
+              <div class="sgt-card-title">热门页面 <small>TOP 10</small></div>
+              <div class="sgt-scroll">
+                <table class="sgt-table sgt-mini">
+                  <thead><tr><th>#</th><th>页面</th><th style="text-align:right">浏览</th></tr></thead>
+                  <tbody id="tfTops"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="sgt-card">
+              <div class="sgt-card-title">爬虫速览 <span class="sgt-more">蜘蛛 / AI 爬虫 / 扫描器</span></div>
+              <div id="tfBots"></div>
+            </div>
+          </div>
+
+          <div class="sgt-card">
+            <div class="sgt-card-title">站点浏览与访客 <small>全站页面浏览统计（原互动统计的流量部分）</small></div>
+            <div class="sgt-kpis sgt-kpi-inline">
+              <div class="sgt-kpi"><div class="sgt-kpi-name">今日浏览</div><div class="sgt-kpi-val" id="tfETodayPv">—</div><div class="sgt-kpi-sub">今天全站页面浏览量</div></div>
+              <div class="sgt-kpi"><div class="sgt-kpi-name">今日访客</div><div class="sgt-kpi-val" id="tfETodayUv">—</div><div class="sgt-kpi-sub">今天访问的独立访客</div></div>
+              <div class="sgt-kpi"><div class="sgt-kpi-name">累计浏览</div><div class="sgt-kpi-val" id="tfETotalPv">—</div><div class="sgt-kpi-sub">全站累计页面浏览量</div></div>
+              <div class="sgt-kpi"><div class="sgt-kpi-name">累计访客</div><div class="sgt-kpi-val" id="tfETotalUv">—</div><div class="sgt-kpi-sub">全站累计独立访客</div></div>
+            </div>
+            <div class="sgt-card-title" style="margin-bottom:10px">最近 14 天浏览 <small id="tfETrendPeak"></small></div>
+            <div class="sgt-bars" id="tfETrend"></div>
+          </div>
+
+          <div class="sgt-card">
+            <div class="sgt-card-title">文章浏览明细 <small>按文章汇总浏览与访客</small></div>
+            <div class="sgt-toolbar" style="margin-bottom:14px">
+              <div class="sgt-filter">
+                <select id="tfERange" class="sgt-select" aria-label="文章浏览统计范围">
+                  <option value="7d">最近 7 天</option>
+                  <option value="30d" selected>最近 30 天</option>
+                  <option value="90d">最近 90 天</option>
+                  <option value="all">全部</option>
+                </select>
+                <select id="tfESort" class="sgt-select" aria-label="文章浏览排序">
+                  <option value="pv" selected>按浏览</option>
+                  <option value="uv">按访客</option>
+                </select>
+              </div>
+            </div>
+            <div class="sgt-scroll" style="padding:0">
+              <table class="sgt-table">
+                <thead><tr><th>#</th><th>文章</th><th style="text-align:right">浏览</th><th style="text-align:right">访客</th></tr></thead>
+                <tbody id="tfERows"><tr><td colspan="4" class="table-empty">还没有数据，接入脚本后自动开始统计</td></tr></tbody>
+              </table>
+            </div>
+            <div class="sgt-pager" id="tfEPager" hidden>
+              <span id="tfEPagerInfo"></span>
+              <button type="button" id="tfEPrev">上一页</button>
+              <span id="tfEPageNum"></span>
+              <button type="button" id="tfENext">下一页</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 搜索词 -->
+        <div class="tf-pane" data-tf-pane="search" hidden>
+          <div class="sgt-kpis" id="tfSearchKpi"></div>
+
+          <div class="sgt-toolbar">
+            <div class="sgt-filter">
+              <select id="tfSearchFilter" class="sgt-select" aria-label="搜索词筛选">
+                <option value="all">全部搜索词</option>
+                <option value="zero">无结果（优先创作）</option>
+                <option value="star">已标有价值</option>
+              </select>
+            </div>
+            <span class="sgt-label">仅统计真人第一页搜索</span>
+          </div>
+
+          <div class="sgt-card sgt-nopad">
+            <div class="sgt-card-title sgt-padtitle">搜索关键词 <small>按搜索次数排序 · 最多显示 200 个</small></div>
+            <div class="sgt-kwhint">「有价值」会进入关键词词库并标为重点选题；「屏蔽」仅作个别兜底——常见敏感 / 广告 / 垃圾词会由系统自动识别拦截。</div>
+            <div class="sgt-scroll">
+              <table class="sgt-table">
+                <thead><tr><th>关键词</th><th style="text-align:right">搜索次数</th><th style="text-align:right">无结果</th><th>最近搜索</th><th>操作</th></tr></thead>
+                <tbody id="tfSearchRows"><tr><td colspan="5" class="table-empty">加载中…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="sgt-card">
+            <div class="sgt-card-title">屏蔽词自动识别 <small id="tfBlockCount"></small></div>
+            <div class="sgt-lawbox">
+              <div class="sgt-lawtitle">自动识别规则 <span class="sgt-badge sgt-badge-star" id="tfAutoOn">已开启</span></div>
+              <div class="sgt-fhint">系统按内置规则自动识别，无需手动维护词表：违法 / 成人 / 赌博敏感词，广告引流（联系方式、优惠券、推广链接、手机号等）与垃圾词（长数字、重复字符、纯符号）。命中后该次搜索不记录，并自动隐藏对应历史搜索、从关键词词库与发文方向中排除；拆字、全角、繁体写法也能识别。</div>
+              <div class="sgt-chips" id="tfAutoBlocks"></div>
+              <div class="sgt-blockform">
+                <div class="sgt-blockform-bar">
+                  <button class="sgt-btn" type="button" data-tf-act="auto-sweep">扫描历史记录自动拦截</button>
+                  <button class="sgt-btn sgt-danger" type="button" data-tf-act="auto-clear">恢复被隐藏的历史记录</button>
+                  <span class="sgt-fhint">规则升级后启动时会自动扫描一次；恢复只影响历史显示，自动识别规则继续生效。</span>
+                </div>
+              </div>
+            </div>
+            <div class="sgt-lawtitle sgt-lawtitle2">兜底屏蔽词（可选）</div>
+            <div class="sgt-blockform">
+              <div class="sgt-fhint" style="margin:0 0 10px">自动识别已覆盖常见垃圾词，一般无需补充；单条搜索词点「屏蔽」会加入这里，可逐个移除。</div>
+              <div class="sgt-chips" id="tfManualBlocks"></div>
+            </div>
+          </div>
+
+          <div class="sgt-card">
+            <div class="sgt-card-title">外站搜索词 <small>从搜索引擎带来的搜索词</small></div>
+            <div class="sgt-chips" id="tfRefKw"></div>
+          </div>
+        </div>
+
+        <!-- 关键词词库 -->
+        <div class="tf-pane" data-tf-pane="kwlib" hidden>
+          <div class="sgt-toolbar">
+            <div class="sgt-filter">
+              <select id="tfKwKs" class="sgt-select" aria-label="关键词状态筛选">
+                <option value="all">全部状态</option>
+                <option value="todo">待写</option>
+                <option value="star">重点选题</option>
+                <option value="done">已写</option>
+                <option value="ignore">已忽略</option>
+              </select>
+              <select id="tfKwKc" class="sgt-select" aria-label="关键词分类筛选"><option value="">全部分类</option></select>
+            </div>
+            <span class="sgt-label">正常搜索词自动入库 · 长期保留 · 指导发文方向</span>
+          </div>
+
+          <div class="sgt-kpis" id="tfKwKpi"></div>
+
+          <div class="sgt-card sgt-nopad">
+            <div class="sgt-card-title sgt-padtitle">发文方向推荐 <small>按「重点选题 &gt; 无结果缺口 &gt; 搜索热度」排序，取前 10 个待写词</small></div>
+            <div class="sgt-idealist" id="tfKwIdeas"></div>
+          </div>
+
+          <div class="sgt-card sgt-nopad">
+            <div class="sgt-card-title sgt-padtitle">关键词词库 <small>当前筛选最多显示 200 个</small></div>
+            <div class="sgt-kwhint">词库由站内搜索词自动累积，也可手动添加；命中敏感词或被屏蔽的词不能入库。分类会影响发文方向建议。</div>
+            <div class="sgt-scroll">
+              <table class="sgt-table">
+                <thead><tr><th>关键词</th><th>分类</th><th style="text-align:right">搜索次数</th><th style="text-align:right">无结果</th><th>状态</th><th>最近搜索</th><th>操作</th></tr></thead>
+                <tbody id="tfKwRows"><tr><td colspan="7" class="table-empty">加载中…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="sgt-card">
+            <div class="sgt-card-title">手动添加关键词</div>
+            <div class="sgt-addkw">
+              <input type="text" id="tfKwNew" class="sgt-input" maxlength="80" placeholder="输入关键词，例如：民间故事" />
+              <select id="tfKwNewCat" class="sgt-select"><option value="">自动分类</option></select>
+              <button class="sgt-btn sgt-btn-primary" type="button" data-tf-act="kw-add">加入词库</button>
+            </div>
+            <div class="sgt-fhint">手动添加的词同样参与发文方向排序；敏感词与屏蔽词不能加入词库；不选分类时按关键词自动归类。</div>
+          </div>
+        </div>
+
+        <!-- 会话分析 -->
+        <div class="tf-pane" data-tf-pane="sessions" hidden>
+          <div class="sgt-kpis" id="tfSessionKpi"></div>
+
+          <div class="sgt-grid2">
+            <div class="sgt-card">
+              <div class="sgt-card-title">入口页 <small>会话第一页</small></div>
+              <div class="sgt-scroll">
+                <table class="sgt-table sgt-mini">
+                  <thead><tr><th>#</th><th>页面</th><th style="text-align:right">会话数</th></tr></thead>
+                  <tbody id="tfEntryPages"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="sgt-card">
+              <div class="sgt-card-title">退出页 <small>会话最后一页</small></div>
+              <div class="sgt-scroll">
+                <table class="sgt-table sgt-mini">
+                  <thead><tr><th>#</th><th>页面</th><th style="text-align:right">会话数</th></tr></thead>
+                  <tbody id="tfExitPages"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="sgt-grid2">
+            <div class="sgt-card">
+              <div class="sgt-card-title">页面停留时间 <small>平均 / 最长（秒）</small></div>
+              <div class="sgt-scroll">
+                <table class="sgt-table sgt-mini">
+                  <thead><tr><th>#</th><th>页面</th><th style="text-align:right">浏览</th><th style="text-align:right">平均停留</th><th style="text-align:right">最长</th></tr></thead>
+                  <tbody id="tfDwellPages"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="sgt-card">
+              <div class="sgt-card-title">外链点击与下载 <small>来自埋点事件</small></div>
+              <div class="sgt-scroll">
+                <table class="sgt-table sgt-mini">
+                  <thead><tr><th>类型</th><th>目标</th><th style="text-align:right">次数</th><th style="text-align:right">访客</th></tr></thead>
+                  <tbody id="tfEvents"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="sgt-grid2">
+            <div class="sgt-card">
+              <div class="sgt-card-title">地域分布 <small>真人访客</small></div>
+              <div class="sgt-scroll">
+                <table class="sgt-table sgt-mini">
+                  <thead><tr><th>#</th><th>地区</th><th style="text-align:right">浏览</th><th style="text-align:right">访客</th></tr></thead>
+                  <tbody id="tfRegions"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="sgt-card">
+              <div class="sgt-card-title">会话说明</div>
+              <div class="sgt-kwhint" style="margin:0;padding:0">
+                <b>会话</b>：同一访客 30 分钟内连续浏览算 1 个会话；<br>
+                <b>跳出率</b>：整个会话只浏览 1 个页面的占比，越低说明内容越能留住人；<br>
+                <b>停留时长</b>：页面关闭 / 切走时由前端脚本上报；<br>
+                <b>数据来源</b>：KPI 来自日汇总表，入口 / 退出 / 停留 / 事件列表来自原始明细。
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 访问明细 -->
+        <div class="tf-pane" data-tf-pane="detail" hidden>
+          <div class="sgt-toolbar">
+            <span class="sgt-label" id="tfDetailInfo"></span>
+            <button class="sgt-btn sgt-btn-primary" type="button" data-tf-act="detail-export">导出 CSV</button>
+          </div>
+          <div class="sgt-card sgt-nopad">
+            <div class="sgt-scroll">
+              <table class="sgt-table">
+                <thead><tr><th>时间</th><th>类型</th><th>访客 / IP</th><th>来源</th><th>地区</th><th>设备</th><th>页面</th><th style="text-align:right">停留 / 滚动</th></tr></thead>
+                <tbody id="tfDetailRows"><tr><td colspan="8" class="table-empty">加载中…</td></tr></tbody>
+              </table>
+            </div>
+            <div class="sgt-pager" id="tfDetailPager" hidden>
+              <span id="tfDetailPagerInfo"></span>
+              <button type="button" id="tfDetailPrev" data-tf-act="detail-prev">上一页</button>
+              <span id="tfDetailPageNum"></span>
+              <button type="button" id="tfDetailNext" data-tf-act="detail-next">下一页</button>
+            </div>
+          </div>
+          <div class="sgt-card">
+            <div class="sgt-kwhint" style="margin:0">IP 按设置脱敏存储，访客标识为浏览器本地 ID 或加盐哈希；导出 CSV 带 BOM，可直接用 Excel 打开。</div>
+          </div>
+        </div>
+
+        <!-- 蜘蛛爬虫 -->
+        <div class="tf-pane" data-tf-pane="bots" hidden>
+          <div class="sgt-kpis" id="tfBotKpi"></div>
+          <div class="sgt-card">
+            <div class="sgt-card-title">蜘蛛 / 爬虫排行榜 <small>按命中次数排序，含搜索引擎蜘蛛、AI 爬虫与扫描器</small></div>
+            <div class="sgt-scroll" style="padding:0">
+              <table class="sgt-table">
+                <thead><tr><th>#</th><th>名称</th><th>分类</th><th style="text-align:right">抓取次数</th></tr></thead>
+                <tbody id="tfBotRows"><tr><td colspan="4" class="table-empty">加载中…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 多站汇总 -->
+        <div class="tf-pane" data-tf-pane="peers" hidden>
+          <div class="sgt-card sgt-nopad">
+            <div class="sgt-card-title sgt-padtitle">多站汇总 <small id="tfPeersInfo"></small></div>
+            <div class="sgt-scroll">
+              <table class="sgt-table">
+                <thead><tr><th>站点</th><th>最近上报</th><th style="text-align:right">上报天数</th><th style="text-align:right">浏览量合计</th><th style="text-align:right">UV</th><th style="text-align:right">真人</th><th style="text-align:right">会话</th><th style="text-align:right">跳出率</th><th style="text-align:right">平均停留</th><th style="text-align:right">爬虫(蜘蛛/AI/脚本)</th></tr></thead>
+                <tbody id="tfPeerRows"><tr><td colspan="10" class="table-empty">还没有分站上报数据</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="sgt-card">
+            <div class="sgt-card-title">怎么让分站上报到这里</div>
+            <div class="sgt-kwhint" style="margin:0">在子站「统计设置 → 多站汇总」填写中心站地址与中心站的 API 令牌，子站每天汇总出昨日数据后自动上报一次（失败每小时重试）；中心站通过 <code>/api/t/api?action=ingest&amp;token=令牌</code> 接收。</div>
+          </div>
+        </div>
+
+        <!-- 统计设置 -->
+        <div class="tf-pane" data-tf-pane="settings" hidden>
+          <form id="tfSettingsForm" autocomplete="off">
+            <div class="sgt-card">
+              <div class="sgt-card-title">基础采集 <small id="tfGeoStatus"></small></div>
+              <div class="sgt-form">
+                <label class="sgt-field">
+                  <span>启用流量统计</span>
+                  <input type="checkbox" id="tfSetEnabled" />
+                  <small>关闭后埋点接口不再写入</small>
+                </label>
+                <label class="sgt-field">
+                  <span>记录蜘蛛 / 爬虫</span>
+                  <input type="checkbox" id="tfSetTrackBot" />
+                  <small>记录蜘蛛 / AI 爬虫 / 扫描器</small>
+                </label>
+                <label class="sgt-field">
+                  <span>短时间去重</span>
+                  <input type="checkbox" id="tfSetDedupe" />
+                  <small>同一访客短时间重复进入同一页只算一次</small>
+                </label>
+                <label class="sgt-field">
+                  <span>离线 IP 地域解析</span>
+                  <input type="checkbox" id="tfSetGeo" />
+                  <small>ip2region 离线库，不联网</small>
+                </label>
+                <label class="sgt-field">
+                  <span>屏蔽词自动识别</span>
+                  <input type="checkbox" id="tfSetAutoBlock" />
+                  <small>自动识别敏感词、广告引流与垃圾搜索词并拦截</small>
+                </label>
+                <label class="sgt-field">
+                  <span>去重窗口（秒）</span>
+                  <input type="number" id="tfSetDedupeSecs" min="1" max="3600" />
+                  <small>同一访客短时间内重复刷新同一页面只记一次</small>
+                </label>
+                <label class="sgt-field">
+                  <span>明细保留天数</span>
+                  <input type="number" id="tfSetRetain" min="0" max="3650" />
+                  <small>0 表示永久保留</small>
+                </label>
+                <label class="sgt-field">
+                  <span>IP 存储方式</span>
+                  <select id="tfSetIpMode" class="sgt-select">
+                    <option value="mask">掩码（IPv4 末段归零，推荐）</option>
+                    <option value="hash">哈希（加盐 HMAC 前 20 位）</option>
+                    <option value="none">不存 IP</option>
+                    <option value="full">保留完整 IP</option>
+                  </select>
+                </label>
+                <label class="sgt-field">
+                  <span>站点名称</span>
+                  <input type="text" id="tfSetSiteLabel" class="sgt-input" maxlength="60" placeholder="例如：我的 Hexo 博客" />
+                  <small>日报 / 多站汇总显示名</small>
+                </label>
+                <label class="sgt-field">
+                  <span>站内搜索页地址</span>
+                  <input type="text" id="tfSetSearchUrl" class="sgt-input" maxlength="250" placeholder="/search 或 https://example.com/search" />
+                  <small>可选，用于识别站内搜索来源</small>
+                </label>
+              </div>
+            </div>
+
+            <div class="sgt-card">
+              <div class="sgt-card-title">开放接口 <small>只读数据与多站汇总上报，令牌鉴权</small></div>
+              <div class="sgt-form">
+                <div class="sgt-field">
+                  <span>API 令牌</span>
+                  <input type="text" id="tfTokenText" class="sgt-input" readonly style="min-width:320px;max-width:100%" />
+                  <button class="sgt-btn" type="button" data-tf-act="token-copy">复制令牌</button>
+                  <button class="sgt-btn sgt-danger" type="button" data-tf-act="token-regen">重置令牌</button>
+                  <small>可用 action：overview / daily / pages / sources / bots / search / keywords / sessions / ping / ingest；参数与后台视图一致（range=today|yesterday|7d|30d|all 或 start/end）。</small>
+                </div>
+              </div>
+              <pre class="sgt-pre" style="margin-top:6px"><code id="tfApiExample"></code></pre>
+            </div>
+
+            <div class="sgt-card">
+              <div class="sgt-card-title">每日流量日报（Webhook） <small>每天汇总出昨日数据后推送一次</small></div>
+              <div class="sgt-form">
+                <label class="sgt-field">
+                  <span>开启每日推送</span>
+                  <input type="checkbox" id="tfSetWebhookEnabled" />
+                  <small>每天汇总出昨日数据后推送一次</small>
+                </label>
+                <label class="sgt-field">
+                  <span>推送格式</span>
+                  <select id="tfSetWebhookType" class="sgt-select">
+                    <option value="json">JSON（自建接口）</option>
+                    <option value="wecom">企业微信群机器人</option>
+                    <option value="dingtalk">钉钉群机器人</option>
+                    <option value="feishu">飞书群机器人</option>
+                    <option value="serverchan">Server酱</option>
+                  </select>
+                </label>
+                <label class="sgt-field">
+                  <span>推送地址（Webhook URL）</span>
+                  <input type="url" id="tfSetWebhookUrl" class="sgt-input" maxlength="250" placeholder="https://..." />
+                </label>
+                <div class="sgt-field">
+                  <span>测试推送</span>
+                  <button class="sgt-btn" type="button" data-tf-act="webhook-test">发送测试推送（昨日日报）</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="sgt-card">
+              <div class="sgt-card-title">多站汇总 <small>作为子站向中心站上报</small></div>
+              <div class="sgt-form">
+                <label class="sgt-field">
+                  <span>中心站地址</span>
+                  <input type="url" id="tfSetHubUrl" class="sgt-input" maxlength="250" placeholder="https://hub.example.com/api/t/api" />
+                  <small>如 https://hub.example.com/api/t/api</small>
+                </label>
+                <label class="sgt-field">
+                  <span>中心站 API 令牌</span>
+                  <input type="password" id="tfSetHubToken" class="sgt-input" maxlength="80" placeholder="中心站设置里的 API 令牌" />
+                </label>
+                <div class="sgt-field">
+                  <span>立即上报</span>
+                  <button class="sgt-btn" type="button" data-tf-act="hub-test">立即上报昨日数据</button>
+                </div>
+                <button class="sgt-btn sgt-primary" type="submit" id="tfSaveBtn">保存设置</button>
+                <span class="sgt-fhint" id="tfSaveHint" style="display:block;margin-top:10px"></span>
+              </div>
+            </div>
+          </form>
+
+          <div class="sgt-card">
+            <div class="sgt-card-title">Hexo 博客接入 <small>放到主题里即可开始统计</small></div>
+            <div class="sgt-snippet">
+              <pre class="sgt-pre"><code id="tfSnippet"></code></pre>
+              <button class="sgt-btn" type="button" data-tf-act="snippet-copy">复制代码</button>
+            </div>
+            <div class="sgt-fhint" style="margin-top:12px">放在主题 <code>layout/_partial/footer.ejs</code>（或 <code>after_footer.ejs</code>）的 <code>&lt;/body&gt;</code> 之前；<code>data-server</code> 填本统计服务地址；<code>data-results-selector</code> 填主题搜索结果条目的 CSS 选择器（如 <code>.search-result</code>），用来判断「搜索无结果」的关键词。PJAX / SPA 主题会自动跟随路由切换。</div>
+          </div>
+
+          <div class="sgt-card">
+            <div class="sgt-card-title">数据清理 <small>操作不可恢复，请谨慎</small></div>
+            <div class="sgt-maint">
+              <button class="sgt-btn" type="button" data-tf-act="clear-bot">清空蜘蛛记录</button>
+              <button class="sgt-btn" type="button" data-tf-act="clear-old">清理超保留期明细</button>
+              <button class="sgt-btn sgt-danger" type="button" data-tf-act="clear-all">清空访问明细与日汇总</button>
+              <button class="sgt-btn sgt-danger" type="button" data-tf-act="reset-all">彻底清空流量数据</button>
+            </div>
+            <div class="sgt-fhint" style="margin-top:12px">「清空访问明细与日汇总」保留搜索词与关键词词库；「彻底清空流量数据」连同搜索词、词库、多站数据一并清空，保留屏蔽词与设置。</div>
+          </div>
+        </div>
+
+        <div class="sgt-foot">Beacon 流量统计 · 数据全部存储于本站数据库 · 实时采集</div>
+      </div>
     </section>
 
     <section class="admin-panel" data-panel="friends" id="panel-friends" hidden>
-    <section class="settings-card friends-card">
-      <div class="settings-head">
-        <div>
-          <h2>友情链接 <span class="tag-ver">1.1.0</span></h2>
-          <p>审核朋友提交的友链申请，管理友链墙并检测是否互链</p>
+      <div class="sgt-wrap">
+        <div class="sgt-kpis sgt-kpis-3" id="friendStats"></div>
+
+        <div class="sgt-warn" id="friendSiteHint" hidden>
+          还没有填写「站点网址」，互链检测无法进行。请先到 <a href="#settings">站点设置</a> 填写你的博客地址（如 https://www.example.com）并保存。
         </div>
-        <div class="toolbar-actions">
-          <a class="btn btn-sm" id="applyLink" href="/apply" target="_blank" rel="noopener">申请页</a>
-          <button class="btn btn-sm btn-primary" id="addFriendBtn" type="button">添加友链</button>
+
+        <div class="sgt-card sgt-nopad">
+          <div class="sgt-card-title sgt-padtitle" id="friendListHead">友情链接列表 <small>待审核优先 · 通过后出现在友情链接墙</small>
+            <div class="sgt-head-act">
+              <button class="sgt-btn sgt-btn-sm" id="friendCheckAllBtn" type="button">一键检测</button>
+              <a class="sgt-btn sgt-btn-ghost sgt-btn-sm" id="applyLink" href="/apply" target="_blank" rel="noopener">申请页</a>
+              <button class="sgt-btn sgt-btn-primary sgt-btn-sm" id="addFriendBtn" type="button">添加友情链接</button>
+            </div>
+          </div>
+          <div class="sgt-toolbar sgt-friend-filter" id="friendFilterBar">
+            <div class="sgt-seg" id="friendFilterSeg" role="group" aria-label="筛选友情链接">
+              <button type="button" data-friend-filter="all" class="on">全部</button>
+              <button type="button" data-friend-filter="pending">待审核</button>
+              <button type="button" data-friend-filter="abnormal">异常</button>
+              <button type="button" data-friend-filter="approved">已通过</button>
+              <button type="button" data-friend-filter="rejected">已拒绝</button>
+            </div>
+            <div class="sgt-fhint" id="friendFilterHint"></div>
+          </div>
+          <div class="sgt-scroll">
+            <table class="sgt-table friend-table">
+              <thead>
+                <tr>
+                  <th>站点</th>
+                  <th>状态</th>
+                  <th>访问</th>
+                  <th>互链</th>
+                  <th>RSS</th>
+                  <th style="text-align:right">操作</th>
+                </tr>
+              </thead>
+              <tbody id="friendRows">
+                <tr><td colspan="6" class="table-empty">加载中…</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="sgt-pager" id="friendPager" hidden>
+            <span id="friendPagerInfo"></span>
+            <button type="button" id="friendPrev">上一页</button>
+            <span id="friendPageNum"></span>
+            <button type="button" id="friendNext">下一页</button>
+          </div>
         </div>
+
+        <div class="sgt-card">
+          <div class="sgt-card-title">友情链接展示与申请 <small>放在友情链接页或主题里</small></div>
+          <div class="sgt-snippet">
+            <pre class="sgt-pre"><code id="snipApply"></code></pre>
+            <button class="sgt-btn" type="button" data-copy="snipApply">复制</button>
+          </div>
+          <div class="sgt-fhint" style="margin:10px 0 20px">友情链接申请表单 · 只放容器：放在友情链接页上，同样不用额外引脚本。换行里的属性可以调标题和说明</div>
+          <div class="sgt-snippet">
+            <pre class="sgt-pre"><code id="snipFriendsWall"></code></pre>
+            <button class="sgt-btn" type="button" data-copy="snipFriendsWall">复制</button>
+          </div>
+          <div class="sgt-fhint" style="margin:10px 0 20px">友情链接页（替代 link.yml）· 只放容器：放在友情链接页，数据直接来自这里，加友情链接不用再改 yml、不用重新部署</div>
+          <div class="sgt-snippet">
+            <pre class="sgt-pre"><code id="snipApplyPage"></code></pre>
+            <button class="sgt-btn" type="button" data-copy="snipApplyPage">复制</button>
+          </div>
+          <div class="sgt-fhint" style="margin:10px 0 20px">申请页直链 · 零改动：不想改主题就用这个地址，自带表单和已收录站点墙</div>
+          <div class="sgt-snippet">
+            <pre class="sgt-pre"><code id="snipFriends"></code></pre>
+            <button class="sgt-btn" type="button" data-copy="snipFriends">复制</button>
+          </div>
+          <div class="sgt-fhint" style="margin:10px 0 0">友情链接数据接口：纯 JSON，给主题模板或自己写的组件用</div>
+        </div>
+
+        <div class="sgt-card">
+          <div class="sgt-card-title">说明</div>
+          <div class="sgt-kwhint" style="margin:0">申请会先进入待审核，通过后才出现在友情链接墙和数据接口里；互链检测只抓对方首页与 /links /friends /link，不会打扰对方。</div>
+        </div>
+
+        <div class="sgt-foot">Beacon 友情链接管理 · 申请先审核后展示 · 互链检测不打扰对方</div>
       </div>
-
-      <div class="stat-grid friend-stats" id="friendStats"></div>
-
-      <div class="table-scroll">
-        <table class="admin-table friend-table">
-          <thead>
-            <tr>
-              <th>站点</th>
-              <th>状态</th>
-              <th>互链</th>
-              <th>RSS</th>
-              <th class="col-actions">操作</th>
-            </tr>
-          </thead>
-          <tbody id="friendRows">
-            <tr><td colspan="5" class="table-empty">加载中…</td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div class="stat-list-head">
-        <h3>友链展示与申请</h3>
-      </div>
-
-      <div class="engage-snippets">
-        <article class="snippet">
-          <header>
-            <div class="snippet-title">
-              <b>友链申请表单</b>
-              <span class="tag-rec">只放容器</span>
-            </div>
-            <p>放在友链页上，同样不用额外引脚本。换行里的属性可以调标题和说明</p>
-            <button class="btn btn-sm" type="button" data-copy="snipApply">复制</button>
-          </header>
-          <pre><code id="snipApply"></code></pre>
-        </article>
-
-        <article class="snippet">
-          <header>
-            <div class="snippet-title">
-              <b>友链页（替代 link.yml）</b>
-              <span class="tag-rec">只放容器</span>
-            </div>
-            <p>放在友链页，数据直接来自这里，加友链不用再改 yml、不用重新部署</p>
-            <button class="btn btn-sm" type="button" data-copy="snipFriendsWall">复制</button>
-          </header>
-          <pre><code id="snipFriendsWall"></code></pre>
-        </article>
-
-        <article class="snippet">
-          <header>
-            <div class="snippet-title">
-              <b>申请页直链</b>
-              <span class="tag-rec">零改动</span>
-            </div>
-            <p>不想改主题就用这个地址，自带表单和已收录站点墙</p>
-            <button class="btn btn-sm" type="button" data-copy="snipApplyPage">复制</button>
-          </header>
-          <pre><code id="snipApplyPage"></code></pre>
-        </article>
-
-        <article class="snippet">
-          <header>
-            <div class="snippet-title"><b>友链数据接口</b></div>
-            <p>纯 JSON，给主题模板或自己写的组件用</p>
-            <button class="btn btn-sm" type="button" data-copy="snipFriends">复制</button>
-          </header>
-          <pre><code id="snipFriends"></code></pre>
-        </article>
-      </div>
-
-      <div class="engage-foot">
-        <p class="engage-tip">
-          申请会先进入待审核，通过后才出现在友链墙和数据接口里；互链检测只抓对方首页与 /links /friends /link，不会打扰对方。
-        </p>
-      </div>
-    </section>
     </section>
 
     <section class="admin-panel" data-panel="moments" id="panel-moments" hidden>
-    <section class="settings-card friends-card">
-      <div class="settings-head">
-        <div>
-          <h2>好友动态 <span class="tag-ver">1.1.0</span></h2>
-          <p>自动抓取已通过友链的 RSS，聚合成朋友圈</p>
-        </div>
-        <div class="toolbar-actions">
-          <button class="btn btn-sm btn-primary" id="friendFetchBtn" type="button">抓取全部</button>
-        </div>
-      </div>
+      <div class="sgt-wrap">
+        <div class="sgt-kpis sgt-kpis-3" id="momentStats"></div>
 
-      <div class="stat-grid friend-stats" id="momentStats"></div>
-
-      <div class="stat-list-head">
-        <h3>友圈文章</h3>
-        <span class="friend-note" id="momentCount"></span>
-      </div>
-
-      <div class="table-scroll">
-        <table class="admin-table moment-table">
-          <thead>
-            <tr>
-              <th>标题</th>
-              <th>来源</th>
-              <th>时间</th>
-              <th class="col-actions">操作</th>
-            </tr>
-          </thead>
-          <tbody id="momentRows">
-            <tr><td colspan="4" class="table-empty">加载中…</td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div class="engage-snippets">
-        <article class="snippet">
-          <header>
-            <div class="snippet-title">
-              <b>朋友圈页面</b>
-              <span class="tag-rec">只放容器</span>
+        <div class="sgt-card sgt-nopad">
+          <div class="sgt-card-title sgt-padtitle" id="momentListHead">友圈文章 <small id="momentCount">—</small>
+            <div class="sgt-head-act">
+              <button class="sgt-btn sgt-btn-primary sgt-btn-sm" id="friendFetchBtn" type="button">即时抓取</button>
             </div>
-            <p>放到 Hexo 的独立页面里。不要再引脚本，互动统计里的全站引入脚本会自动发现这个容器并渲染</p>
-            <button class="btn btn-sm" type="button" data-copy="snipMoments">复制</button>
-          </header>
-          <pre><code id="snipMoments"></code></pre>
-        </article>
-      </div>
+          </div>
+          <div class="sgt-fetchlog" id="fetchLog" hidden>
+            <div class="sgt-fetchlog-head">
+              <span id="fetchLogSummary">正在即时抓取…</span>
+              <button class="sgt-fetchlog-close" id="fetchLogClose" type="button" aria-label="收起抓取进度">收起</button>
+            </div>
+            <div class="sgt-fetchlog-grid" id="fetchLogGrid"></div>
+          </div>
+          <div class="sgt-scroll">
+            <table class="sgt-table moment-table">
+              <thead>
+                <tr>
+                  <th>标题</th>
+                  <th>来源</th>
+                  <th>时间</th>
+                  <th style="text-align:right">操作</th>
+                </tr>
+              </thead>
+              <tbody id="momentRows">
+                <tr><td colspan="4" class="table-empty">加载中…</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="sgt-pager" id="momentPager" hidden>
+            <span id="momentPagerInfo"></span>
+            <button type="button" id="momentPrev">上一页</button>
+            <span id="momentPageNum"></span>
+            <button type="button" id="momentNext">下一页</button>
+          </div>
+        </div>
 
-      <div class="engage-foot">
-        <p class="engage-tip">
-          先在「互动统计」里把全站引入脚本放到所有页面底部；没提供 RSS 的站点会标灰，不会反复重试，抓取失败会标红并写明原因。
-        </p>
+        <div class="sgt-card">
+          <div class="sgt-card-title">朋友动态页面 <small>只放容器</small></div>
+          <div class="sgt-snippet">
+            <pre class="sgt-pre"><code id="snipMoments"></code></pre>
+            <button class="sgt-btn" type="button" data-copy="snipMoments">复制</button>
+          </div>
+          <div class="sgt-fhint" style="margin-top:12px">放到 Hexo 的独立页面里。不要再引脚本，全站引入的 e.js（在「点赞互动」面板复制）会自动发现这个容器并渲染</div>
+        </div>
+
+        <div class="sgt-card">
+          <div class="sgt-card-title">说明</div>
+          <div class="sgt-kwhint" style="margin:0">先在「点赞互动」面板把全站引入脚本放到所有页面底部；没提供 RSS 的站点会标灰，不会反复重试，抓取失败会标红并写明原因。</div>
+        </div>
+
+        <div class="sgt-foot">Beacon 朋友动态 · 点「即时抓取」立刻抓取全部友情链接的最新文章，后台每 3 小时自动刷新一次</div>
       </div>
-    </section>
     </section>
 
     <section class="admin-panel" data-panel="settings" id="panel-settings" hidden>
@@ -484,7 +961,7 @@
           <input type="text" id="footerInput" maxlength="200" placeholder="例如：本站服务由 MoeWah 提供运维支持" />
         </label>
         <label class="field field-full">
-          <span>站点网址（友链互链检测用）</span>
+          <span>站点网址（友情链接互链检测用）</span>
           <input type="url" id="siteUrlInput" placeholder="https://www.manimblog.cn" />
         </label>
         <label class="field field-full">
@@ -496,7 +973,7 @@
           <input type="number" id="retentionInput" min="7" max="3650" step="1" />
         </label>
         <label class="field field-inline">
-          <span>启用互动统计</span>
+          <span>启用站点统计（浏览与点赞）</span>
           <input type="checkbox" id="statEnabledInput" checked />
         </label>
         <label class="field field-inline">
@@ -504,7 +981,7 @@
           <input type="checkbox" id="statShowPvInput" checked />
         </label>
         <label class="field field-inline">
-          <span>开放友链申请</span>
+          <span>开放友情链接申请</span>
           <input type="checkbox" id="friendApplyInput" checked />
         </label>
         <label class="field field-inline">
@@ -864,12 +1341,12 @@
     </form>
   </div>
 
-  <!-- 友链编辑弹窗 -->
+  <!-- 友情链接编辑弹窗 -->
   <div class="modal" id="friendEditor" hidden>
     <div class="modal-mask" data-fclose></div>
     <form class="modal-panel" id="friendForm">
       <header class="modal-head">
-        <h2 id="friendEditorTitle">添加友链</h2>
+        <h2 id="friendEditorTitle">添加友情链接</h2>
         <button class="btn btn-ghost btn-icon" type="button" data-fclose aria-label="关闭">
           <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
         </button>
@@ -908,6 +1385,8 @@
 
   <div class="toast" id="toast" hidden></div>
 
+  <script src="/assets/admin-shared.js"></script>
   <script src="/assets/admin.js"></script>
+  <script src="/assets/traffic-admin.js"></script>
 </body>
 </html>

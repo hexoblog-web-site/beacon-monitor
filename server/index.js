@@ -14,6 +14,7 @@ const updater = require('./updater');
 const maintenance = require('./maintenance');
 const notify = require('./notify');
 const certwatch = require('./certwatch');
+const traffic = require('./traffic');
 const { VERSION } = require('./version');
 
 const PORT = Number(process.env.PORT) || 8080;
@@ -71,6 +72,16 @@ app.use(PUBLIC_API, (req, res, next) => {
 
 app.use(PUBLIC_WRITE, (req, res, next) => {
   applyCors(res, true);
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  next();
+});
+
+// 流量统计（独立模块）：公开埋点、搜索拦截、令牌开放接口与前端脚本
+const TRAFFIC_PUBLIC = ['/api/t/beacon', '/api/t/search-check', '/api/t/api', '/t.js', '/traffic.js'];
+app.use(TRAFFIC_PUBLIC, (req, res, next) => {
+  applyCors(res, true);
+  // 令牌接口除 query token 外也支持自定义请求头，预检需放行
+  res.set('access-control-allow-headers', 'content-type, x-traffic-token, x-sgt-token, x-api-token');
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
 });
@@ -897,7 +908,9 @@ app.get('/api/admin/engage/overview', requireAdmin, (req, res) => {
 });
 
 app.get('/api/admin/engage/pages', requireAdmin, (req, res) => {
-  const range = ['7d', '30d', '90d', 'all'].includes(String(req.query.range))
+  const range = ['today', 'yesterday', '7d', '30d', '90d', 'all', 'custom'].includes(
+    String(req.query.range)
+  )
     ? String(req.query.range)
     : '30d';
   const sort = ['pv', 'uv', 'like', 'useful'].includes(String(req.query.sort))
@@ -910,7 +923,18 @@ app.get('/api/admin/engage/pages', requireAdmin, (req, res) => {
   );
 
   res.set('cache-control', 'no-store');
-  res.json({ range, sort, ...engage.pageList({ range, sort, page, pageSize }) });
+  res.json({
+    range,
+    sort,
+    ...engage.pageList({
+      range,
+      start: req.query.start,
+      end: req.query.end,
+      sort,
+      page,
+      pageSize,
+    }),
+  });
 });
 
 app.get('/api/admin/engage/page', requireAdmin, (req, res) => {
@@ -1118,6 +1142,14 @@ app.post('/api/admin/friends/updates/:id/reject', requireAdmin, (req, res) => {
   res.json({ ok: friends.rejectUpdate(req.params.id) });
 });
 
+app.post('/api/admin/friends/check-all', requireAdmin, async (req, res, next) => {
+  try {
+    res.json(await friends.checkAll());
+  } catch (err) {
+    next(err);
+  }
+});
+
 app.post('/api/admin/friends/:id/check', requireAdmin, async (req, res, next) => {
   try {
     res.json(await friends.check(req.params.id));
@@ -1134,18 +1166,258 @@ app.post('/api/admin/friends/fetch', requireAdmin, async (req, res, next) => {
   }
 });
 
+// 即时抓取（流式）：每抓完一个站点就输出一行 NDJSON，前端据此逐站展示进度与结果
+app.post('/api/admin/friends/fetch-stream', requireAdmin, async (req, res) => {
+  res.set({
+    'content-type': 'application/x-ndjson; charset=utf-8',
+    'cache-control': 'no-store, no-cache, must-revalidate',
+    'x-accel-buffering': 'no',
+  });
+  res.flushHeaders?.();
+
+  const send = (obj) => {
+    if (res.writableEnded || res.destroyed) return;
+    try {
+      res.write(JSON.stringify(obj) + '\n');
+    } catch {
+      /* 客户端断开时忽略 */
+    }
+  };
+
+  let started = false;
+  try {
+    const result = await friends.fetchAll({
+      forceDiscover: req.query.rediscover === '1',
+      onStart: (links) => {
+        started = true;
+        send({ type: 'start', total: links.length, links });
+      },
+      onBegin: (link) => send({ type: 'begin', id: link.id }),
+      onResult: (item, meta) =>
+        send({ type: 'item', id: item.id, ok: item.ok, count: item.count || 0, error: item.error || null, done: meta.done, total: meta.total }),
+    });
+    if (result.busy) send({ type: 'busy' });
+    else send({ type: 'done', ok: result.ok, failed: result.failed, total: result.total });
+  } catch (err) {
+    if (!started) {
+      // 流还没开始就出错，退化成普通 JSON 错误，方便前端/调用方识别
+      if (!res.headersSent) return res.status(500).json({ error: err.message || '抓取失败' });
+    }
+    send({ type: 'error', message: err.message || '抓取失败' });
+  } finally {
+    res.end();
+  }
+});
+
 app.get('/api/admin/moments', requireAdmin, (req, res) => {
   res.set('cache-control', 'no-store');
-  res.json({
-    posts: friends.latestPosts(Math.min(200, Math.max(1, Number(req.query.limit) || 60))),
-    stats: friends.stats(),
-  });
+  // 兼容旧参数 limit（不分页时一次取若干条）；新前端传 page/pageSize 走分页
+  const legacyLimit = req.query.page == null && req.query.pageSize == null && req.query.limit != null;
+  const result = legacyLimit
+    ? (() => {
+        const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 60));
+        const posts = friends.latestPosts(limit);
+        return { posts, total: posts.length, page: 1, pageSize: limit, totalPages: 1 };
+      })()
+    : friends.postsPage(Number(req.query.page) || 1, Number(req.query.pageSize) || 10);
+  res.json({ ...result, stats: friends.stats() });
 });
 
 app.delete('/api/admin/moments/:id', requireAdmin, (req, res) => {
-  const removed = db.prepare('DELETE FROM friend_post WHERE id = ?').run(Number(req.params.id));
-  res.json({ ok: removed.changes > 0 });
+  res.json({ ok: friends.deletePost(req.params.id) });
 });
+
+// ---------- traffic（流量统计：独立模块，不影响既有互动统计） ----------
+
+const trafficTextBody = express.text({ type: 'text/plain', limit: '16kb' });
+
+// 埋点脚本用 sendBeacon 时是 text/plain，fetch 兜底时是 application/json，两种都接
+function trafficBody(req) {
+  const b = req.body;
+  if (b && typeof b === 'object' && !Buffer.isBuffer(b)) return b;
+  if (typeof b === 'string' && b) {
+    try {
+      const v = JSON.parse(b);
+      return v && typeof v === 'object' ? v : {};
+    } catch (err) {
+      return {};
+    }
+  }
+  return {};
+}
+
+// 写入后异步补算日汇总 / 清理过期明细 / 推送日报（模块内部已做节流与防重入）
+function scheduleTrafficMaint() {
+  setImmediate(() => {
+    traffic.maintenance().catch((err) => console.warn('[traffic] 维护任务失败:', err.message));
+  });
+}
+
+// 公开埋点：只接收计数与搜索词，不返回明细。写失败绝不打扰访客。
+app.post('/api/t/beacon', trafficTextBody, (req, res) => {
+  res.status(204).end();
+  try {
+    if (engage.hitLimit(`tb:${traffic.clientIp(req)}`, 900)) return;
+    const out = traffic.beaconHandle(trafficBody(req), req);
+    if (out && out.ok) scheduleTrafficMaint();
+  } catch (err) {
+    console.warn('[traffic] 埋点记录失败:', err.message);
+  }
+});
+
+// 站内搜索前拦截检查（主题可选择调用）：只返回是否应拦截，不落库
+app.post('/api/t/search-check', trafficTextBody, (req, res) => {
+  res.set('cache-control', 'no-store');
+  try {
+    if (engage.hitLimit(`ts:${traffic.clientIp(req)}`, 600)) return res.json({ blocked: false, reason: null, word: '' });
+    res.json(traffic.searchCheck(trafficBody(req).q));
+  } catch (err) {
+    res.json({ blocked: false, reason: null, word: '' });
+  }
+});
+
+// 令牌开放接口：/api/t/api?action=overview|daily|pages|sources|bots|search|keywords|sessions|ingest&token=xxx
+function trafficApi(req, res) {
+  res.set('cache-control', 'no-store');
+  const body = trafficBody(req);
+  const params = Object.assign({}, req.query || {}, body);
+  const action = params.action;
+  const token = params.token || req.headers['x-traffic-token'] || req.headers['x-sgt-token'] || req.headers['x-api-token'] || '';
+  delete params.token;
+  delete params.action;
+  try {
+    const out = traffic.publicApi(action, params, String(token || ''));
+    if (String(action) === 'ingest') scheduleTrafficMaint();
+    res.json(out);
+  } catch (err) {
+    res.status(Number(err.status) || 400).json({ error: err.message || '请求失败' });
+  }
+}
+app.get('/api/t/api', trafficApi);
+app.post('/api/t/api', trafficTextBody, trafficApi);
+
+// 前端埋点脚本（给 Hexo 静态博客引用）与公共静态目录里的 /assets/traffic.js 是同一份文件
+const TRAFFIC_SCRIPT = path.join(__dirname, '..', 'public', 'assets', 'traffic.js');
+app.get(['/t.js', '/traffic.js'], (req, res) => {
+  res.set('content-type', 'application/javascript; charset=utf-8');
+  res.set('cache-control', 'public, max-age=600');
+  res.sendFile(TRAFFIC_SCRIPT);
+});
+
+// 后台接口统一包装：登录校验 + no-store + 错误转 JSON + 无 ok 字段时补 ok
+function trafficAdmin(handler) {
+  return (req, res) => {
+    res.set('cache-control', 'no-store');
+    Promise.resolve()
+      .then(() => handler(req, res))
+      .then((out) => {
+        if (res.headersSent || res.writableEnded) return;
+        if (out && typeof out === 'object' && !Array.isArray(out) && out.ok === undefined) out = { ok: true, ...out };
+        res.json(out == null ? { ok: true } : out);
+      })
+      .catch((err) => {
+        if (res.headersSent) return;
+        res.status(Number(err && err.status) || 400).json({ error: (err && err.message) || '操作失败' });
+      });
+  };
+}
+
+app.get('/api/admin/traffic/overview', requireAdmin, trafficAdmin((req) => traffic.overview(req.query)));
+app.get('/api/admin/traffic/sessions', requireAdmin, trafficAdmin((req) => traffic.sessions(req.query)));
+app.get('/api/admin/traffic/search', requireAdmin, trafficAdmin((req) => traffic.searchList(req.query)));
+app.get('/api/admin/traffic/kwlib', requireAdmin, trafficAdmin((req) => traffic.kwlib(req.query)));
+app.get('/api/admin/traffic/detail', requireAdmin, trafficAdmin((req) => traffic.detail(req.query)));
+app.get('/api/admin/traffic/bots', requireAdmin, trafficAdmin((req) => traffic.bots(req.query)));
+app.get('/api/admin/traffic/peers', requireAdmin, trafficAdmin((req) => traffic.peers(req.query)));
+app.get('/api/admin/traffic/settings', requireAdmin, trafficAdmin(() => traffic.getSettings()));
+
+app.get('/api/admin/traffic/detail.csv', requireAdmin, (req, res) => {
+  try {
+    const csv = traffic.detailCsv(req.query);
+    res.set('content-type', 'text/csv; charset=utf-8');
+    res.set('content-disposition', `attachment; filename="traffic-${traffic.dayKey()}.csv"`);
+    res.set('cache-control', 'no-store');
+    res.send(csv);
+  } catch (err) {
+    res.status(400).json({ error: err.message || '导出失败' });
+  }
+});
+
+const saveTrafficSettings = trafficAdmin((req) => traffic.saveSettings(trafficBody(req)));
+app.put('/api/admin/traffic/settings', requireAdmin, saveTrafficSettings);
+app.post('/api/admin/traffic/settings', requireAdmin, saveTrafficSettings);
+
+app.post('/api/admin/traffic/token/regen', requireAdmin, trafficAdmin(() => traffic.regenToken()));
+
+app.post('/api/admin/traffic/clear', requireAdmin, trafficAdmin((req) => traffic.clearData(String(trafficBody(req).scope || ''))));
+
+app.post(
+  '/api/admin/traffic/reset',
+  requireAdmin,
+  trafficAdmin((req) => {
+    if (trafficBody(req).confirm !== 'RESET') throw new Error('请输入 RESET 确认清空全部流量数据');
+    return traffic.resetAll();
+  })
+);
+
+function trafficReportDate(body) {
+  const d = String((body && body.date) || '');
+  return traffic.validDay(d) ? d : traffic.shiftDay(traffic.dayKey(), -1);
+}
+
+app.post(
+  '/api/admin/traffic/webhook-test',
+  requireAdmin,
+  trafficAdmin(async (req) => {
+    const date = trafficReportDate(trafficBody(req));
+    const r = await traffic.webhookSend(date, true);
+    if (!r || !r.ok) throw new Error((r && r.error) || '推送失败');
+    return { message: `测试推送成功（${date} 日报）`, status: r.status || 0 };
+  })
+);
+
+app.post(
+  '/api/admin/traffic/hub-test',
+  requireAdmin,
+  trafficAdmin(async (req) => {
+    const date = trafficReportDate(trafficBody(req));
+    const r = await traffic.hubReport(date);
+    if (!r || !r.ok) throw new Error((r && r.error) || '上报失败');
+    return { message: `已向中心站上报（${date}）`, status: r.status || 0 };
+  })
+);
+
+app.post('/api/admin/traffic/search/flag', requireAdmin, trafficAdmin((req) => {
+  const b = trafficBody(req);
+  return traffic.flagSearch(b.kw, String(b.flag || ''));
+}));
+
+app.post('/api/admin/traffic/search/clear-auto', requireAdmin, trafficAdmin(() => traffic.clearAutoBlocks()));
+
+app.post('/api/admin/traffic/auto-sweep', requireAdmin, trafficAdmin(() => {
+  const n = traffic.autoSweep();
+  return { message: n > 0 ? `已从历史搜索记录自动识别并拦截 ${n} 个关键词` : '历史搜索记录中没有新的可拦截词', count: n };
+}));
+
+app.post('/api/admin/traffic/kwlib/flag', requireAdmin, trafficAdmin((req) => {
+  const b = trafficBody(req);
+  return traffic.flagKw(b.kw, String(b.flag || ''));
+}));
+
+app.post('/api/admin/traffic/kwlib/cat', requireAdmin, trafficAdmin((req) => {
+  const b = trafficBody(req);
+  return traffic.setKwCat(b.kw, b.cat);
+}));
+
+app.post('/api/admin/traffic/kwlib/del', requireAdmin, trafficAdmin((req) => {
+  const b = trafficBody(req);
+  return traffic.delKw(b.kw);
+}));
+
+app.post('/api/admin/traffic/kwlib/add', requireAdmin, trafficAdmin((req) => {
+  const b = trafficBody(req);
+  return traffic.addKwManual(b.kw, b.cat);
+}));
 
 // ---------- static ----------
 
@@ -1188,6 +1460,12 @@ const statCleanupTimer = setInterval(() => {
   }
 }, 12 * 3600 * 1000);
 statCleanupTimer.unref?.();
+
+// 流量统计：每 5 分钟补算一次日汇总、清理过期明细并推送日报（无数据时几乎零开销；写入后也会即时触发）
+const trafficMaintTimer = setInterval(() => {
+  traffic.maintenance().catch((err) => console.warn('[traffic] 定时维护失败:', err.message));
+}, 5 * 60 * 1000);
+trafficMaintTimer.unref?.();
 
 // 友链 RSS：启动 1 分钟后先抓一轮，之后每 3 小时一次
 const runFriendFetch = () => {

@@ -7,6 +7,7 @@
  *   看到 [data-engage-count]    → 只读数字
  *   看到 [data-moments] / #fcircle → 懒加载朋友圈模块
  *   看到 [data-friend-apply]    → 懒加载友链申请表单
+ *   其余页面                    → 自动加载流量统计 /t.js（加 data-no-traffic 可关闭）
  * 页面上没有对应元素就什么都不做，也不会白白下载模块。
  *
  * 约定：
@@ -282,9 +283,31 @@
       if (document.querySelector('[data-friend-apply],[data-friendlink-apply]')) {
         loadModule('apply', '/e/apply.js');
       }
+      // 流量统计（独立模块）：已引入 e.js 的页面自动带上，主题不用再改
+      // e.js 标签加 data-no-traffic 可关闭自动加载；data-traffic-results 可透传搜索结果选择器
+      if (
+        !(script && script.hasAttribute('data-no-traffic')) &&
+        !window.__bmTraffic &&
+        !document.querySelector('script[src*="/t.js"], script[src*="/traffic.js"]')
+      ) {
+        loadTraffic();
+      }
     } catch (err) {
       /* 选择器写错也不能拖垮全站 */
     }
+  }
+
+  function loadTraffic() {
+    if (LOADED.traffic) return;
+    LOADED.traffic = 1;
+    var tag = document.createElement('script');
+    tag.src = SERVER + '/t.js';
+    tag.async = true;
+    tag.setAttribute('data-beacon-module', 'traffic');
+    tag.setAttribute('data-server', SERVER);
+    var sel = script && script.getAttribute('data-traffic-results');
+    if (sel) tag.setAttribute('data-results-selector', sel);
+    document.head.appendChild(tag);
   }
 
   function boot() {

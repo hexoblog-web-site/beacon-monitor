@@ -12,11 +12,14 @@
 
 const crypto = require('crypto');
 const { db, getSetting, setSetting } = require('./db');
+const dateRange = require('./date-range');
 
 // 统一按东八区切「天」，不依赖容器里的 tzdata
-const TZ_OFFSET_HOURS = Number.isFinite(Number(process.env.STAT_TZ_OFFSET_HOURS))
-  ? Number(process.env.STAT_TZ_OFFSET_HOURS)
-  : 8;
+const STAT_TZ_ENV = process.env.STAT_TZ_OFFSET_HOURS;
+const TZ_OFFSET_HOURS =
+  STAT_TZ_ENV !== undefined && STAT_TZ_ENV !== '' && Number.isFinite(Number(STAT_TZ_ENV))
+    ? Number(STAT_TZ_ENV)
+    : 8;
 
 const ACTIONS = ['like', 'collect', 'useful', 'useless'];
 const PAIRED = { useful: 'useless', useless: 'useful' };
@@ -55,9 +58,11 @@ CREATE TABLE IF NOT EXISTS page_meta (
 );
 
 CREATE INDEX IF NOT EXISTS idx_page_view_path ON page_view (path);
-CREATE INDEX IF NOT EXISTS idx_page_visitor_day ON page_visitor (day);
+CREATE INDEX IF NOT EXISTS idx_page_visitor_day_path ON page_visitor (day, path);
+DROP INDEX IF EXISTS idx_page_visitor_day;
 CREATE INDEX IF NOT EXISTS idx_page_visitor_path ON page_visitor (path);
 CREATE INDEX IF NOT EXISTS idx_engage_path_action ON engage_action (path, action);
+CREATE INDEX IF NOT EXISTS idx_engage_action_ts ON engage_action (ts);
 `);
 
 // ---------- 时间 ----------
@@ -342,47 +347,69 @@ function overview({ days = 14 } = {}) {
  * 只有后台能调，包含完整明细。limit 仅为兼容旧调用，等价于 pageSize。
  * @returns {{pages:object[], total:number, page:number, pageSize:number, totalPages:number}}
  */
-function pageList({ range = '30d', sort = 'pv', page = 1, pageSize = 10, limit = 0 } = {}) {
-  const RANGE_DAYS = { '7d': 7, '30d': 30, '90d': 90, all: 0 };
-  const days = RANGE_DAYS[range] ?? 30;
-  const from = days ? dayKey(Date.now() - (days - 1) * 86400000) : '0000-00-00';
+function pageList({ range = '30d', start, end, sort = 'pv', page = 1, pageSize = 10, limit = 0 } = {}) {
+  // 与流量统计共用日期区间解析；互动统计的「全部」用哨兵日期覆盖所有历史
+  const { start: from, end: to } = dateRange.resolveRange(
+    { range, start, end },
+    {
+      today: dayKey(),
+      allowed: ['today', 'yesterday', '7d', '30d', '90d', 'all', 'custom'],
+      fallback: '30d',
+      rangeDays: { '7d': 7, '30d': 30, '90d': 90 },
+      allStart: '0000-00-00',
+      allEnd: '9999-12-31',
+    }
+  );
   const size = Math.min(100, Math.max(1, Math.floor(Number(pageSize)) || Number(limit) || 10));
+  const fromTs = from === '0000-00-00' ? 0 : Date.parse(`${from}T00:00:00Z`) - TZ_OFFSET_HOURS * 3600000;
+  const toTs =
+    to === '9999-12-31'
+      ? Number.MAX_SAFE_INTEGER
+      : Date.parse(`${to}T00:00:00Z`) - TZ_OFFSET_HOURS * 3600000 + 86400000;
+
+  const actionRows = db
+    .prepare(`SELECT path, ${ACTIONS_SQL} FROM engage_action WHERE ts >= ? AND ts < ? GROUP BY path`)
+    .all(fromTs, toTs);
+  const actionMap = new Map(actionRows.map((r) => [r.path, r]));
 
   const rows = db
     .prepare(
       `SELECT p.path,
               SUM(p.pv) AS pv,
-              COALESCE(a.likes, 0)    AS likes,
-              COALESCE(a.collects, 0) AS collects,
-              COALESCE(a.useful, 0)   AS useful,
-              COALESCE(a.useless, 0)  AS useless,
               m.title AS title
          FROM page_view p
-         LEFT JOIN (
-           SELECT path, ${ACTIONS_SQL} FROM engage_action GROUP BY path
-         ) a ON a.path = p.path
          LEFT JOIN page_meta m ON m.path = p.path
-        WHERE p.day >= ?
+        WHERE p.day >= ? AND p.day <= ?
         GROUP BY p.path
-        ORDER BY pv DESC
-        LIMIT 500`
+        ORDER BY pv DESC`
     )
-    .all(from);
+    .all(from, to);
 
-  const uvStmt = db.prepare('SELECT COUNT(*) AS uv FROM page_visitor WHERE path = ? AND day >= ?');
+  // 一次聚合出全部页面的 UV，替代逐行 N+1 查询
+  const uvMap = new Map(
+    db
+      .prepare('SELECT path, COUNT(*) AS uv FROM page_visitor WHERE day >= ? AND day <= ? GROUP BY path')
+      .all(from, to)
+      .map((r) => [r.path, r.uv])
+  );
   const list = rows.map((r) => {
-    const uv = uvStmt.get(r.path, from).uv;
-    const decided = r.useful + r.useless;
+    const uv = uvMap.get(r.path) || 0;
+    const a = actionMap.get(r.path) || {};
+    const likes = a.likes || 0;
+    const collects = a.collects || 0;
+    const useful = a.useful || 0;
+    const useless = a.useless || 0;
+    const decided = useful + useless;
     return {
       path: r.path,
       title: r.title || r.path,
       pv: r.pv,
       uv,
-      like: r.likes,
-      collect: r.collects,
-      useful: r.useful,
-      useless: r.useless,
-      usefulRate: decided ? Math.round((r.useful / decided) * 1000) / 10 : null,
+      like: likes,
+      collect: collects,
+      useful,
+      useless,
+      usefulRate: decided ? Math.round((useful / decided) * 1000) / 10 : null,
     };
   });
 

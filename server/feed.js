@@ -253,34 +253,6 @@ async function discoverFeed(siteUrl) {
   throw err;
 }
 
-/** 对方站点上是否挂了指向本站的链接（用于友链互检，仅供参考） */
-async function hasBackLink(siteUrl, myHost) {
-  let origin;
-  try {
-    origin = new URL(siteUrl).origin;
-  } catch {
-    return null;
-  }
-
-  const bare = String(myHost || '')
-    .replace(/^https?:\/\//i, '')
-    .replace(/^www\./i, '')
-    .replace(/\/.*$/, '')
-    .toLowerCase();
-  if (!bare) return null;
-
-  const pages = ['/', '/links/', '/friends/', '/link/'];
-  for (const page of pages) {
-    try {
-      const html = await fetchText(origin + page, 7000);
-      if (html.toLowerCase().includes(bare)) return true;
-    } catch {
-      /* 换下一个 */
-    }
-  }
-  return false;
-}
-
 /** 并发上限控制 */
 async function mapLimit(items, limit, worker) {
   const results = [];
@@ -299,7 +271,6 @@ async function mapLimit(items, limit, worker) {
 module.exports = {
   parseFeed,
   discoverFeed,
-  hasBackLink,
   fetchText,
   mapLimit,
   cleanText,

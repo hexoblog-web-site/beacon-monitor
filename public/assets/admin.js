@@ -1,7 +1,7 @@
 'use strict';
 
 (() => {
-  const $ = (sel) => document.querySelector(sel);
+  const { $, esc, fmtNum, toast, showLogin, api, pad2 } = window.BmAdminShared;
   const STATUS_TEXT = { up: '正常', slow: '较慢', down: '异常', pending: '待检测', maintenance: '维护中' };
   let monitors = [];
   let discoveryInfo = null;
@@ -9,15 +9,36 @@
   // ---------- sidebar navigation ----------
   const PANELS = {
     monitors: { title: '项目监控', desc: '添加、分组并查看各项服务的实时可用性' },
-    stats: { title: '互动统计', desc: '浏览、访客、点赞与文章明细' },
-    friends: { title: '友情链接', desc: '审核友链申请，管理友链墙与互链检测' },
-    moments: { title: '好友动态', desc: '自动抓取友链 RSS，聚合成朋友圈' },
+    stats: { title: '点赞互动', desc: '只负责点赞互动统计：赞、收藏、有用、没用与文章互动明细' },
+    traffic: { title: '流量概览', desc: '负责全站流量统计：站点浏览与访客、搜索词监控、关键词词库、会话与访问明细' },
+    friends: { title: '友情链接', desc: '只负责添加和删减友情链接的博客，含申请审核与互链检测' },
+    moments: { title: '朋友动态', desc: '只负责调用友情链接博客的网站内容，聚合成朋友动态' },
     maintenance: { title: '计划维护', desc: '维护窗口内照常检测，但不告警，也不计入可用率' },
     notify: { title: '通知渠道', desc: '异常、恢复、维护与证书告警的推送配置' },
     cert: { title: '证书到期', desc: 'HTTPS 证书巡检与到期提醒' },
     settings: { title: '站点设置', desc: '公开状态页信息、统计开关与告警策略' },
     embed: { title: '博客接入', desc: '复制粘贴到博客即可，无需改后端' },
   };
+
+  const PANEL_ICONS = {
+    monitors: '<path d="M3 12h4l3-8 4 16 3-8h4" />',
+    stats: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />',
+    traffic: '<path d="M3 17l5-6 4 3 5-7 4 4" /><path d="M3 21h18" />',
+    friends:
+      '<circle cx="9" cy="8" r="3.2" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0" /><path d="M16 5.2a3.2 3.2 0 0 1 0 5.6M18 20a6.5 6.5 0 0 0-1.8-4.5" />',
+    moments:
+      '<path d="M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16" /><circle cx="5" cy="19" r="1.6" fill="currentColor" stroke="none" />',
+    maintenance: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4L14 13l-3-3 3.7-3.7Z" />',
+    notify: '<path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9Z" /><path d="M10 21h4" />',
+    cert: '<path d="M12 3 4 6v6c0 5 3.2 8 8 9 4.8-1 8-4 8-9V6l-8-3Z" /><path d="m9 12 2 2 4-4" />',
+    settings:
+      '<path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h6M14 18h6" /><circle cx="16" cy="6" r="2" /><circle cx="8" cy="12" r="2" /><circle cx="12" cy="18" r="2" />',
+    embed: '<path d="m8 9-4 3 4 3M16 9l4 3-4 3M13 5l-2 14" />',
+  };
+  const panelIconSvg = (key) =>
+    `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${
+      PANEL_ICONS[key] || PANEL_ICONS.monitors
+    }</svg>`;
 
   const sidebarOverlay = $('#sidebarOverlay');
   const sidebarToggle = $('#sidebarToggle');
@@ -40,12 +61,16 @@
       else btn.removeAttribute('aria-current');
     });
     const meta = PANELS[key];
+    const icon = $('#panelIcon');
+    if (icon) icon.innerHTML = panelIconSvg(key);
     const title = $('#panelTitle');
     const desc = $('#panelDesc');
     if (title) title.textContent = meta.title;
     if (desc) desc.textContent = meta.desc;
     document.title = `${meta.title} · 管理后台 · 服务状态`;
     setSidebarOpen(false);
+    // 流量概览面板由独立脚本承载（新增模块，不影响其它面板逻辑）
+    if (key === 'traffic' && window.BmTrafficAdmin) window.BmTrafficAdmin.show();
     if (opts.hash !== false && location.hash !== '#' + key) {
       history.replaceState(null, '', '#' + key);
     }
@@ -70,51 +95,8 @@
   });
   activatePanel(location.hash.replace(/^#/, ''), { hash: false });
 
-  const esc = (v) =>
-    String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({
-      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-    }[c]));
-
   const fmtLatency = (ms) => (ms == null ? '—' : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(2)} s`);
   const fmtPct = (p) => (p == null ? '—' : p >= 99.995 ? '100%' : `${p.toFixed(2)}%`);
-
-  async function api(path, options = {}) {
-    const res = await fetch(path, {
-      method: options.method || 'GET',
-      headers: options.body ? { 'content-type': 'application/json' } : undefined,
-      body: options.body ? JSON.stringify(options.body) : undefined,
-      cache: 'no-store',
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.status === 401 && !path.includes('/login')) {
-      showLogin();
-      throw new Error('登录已过期');
-    }
-    if (!res.ok) {
-      const err = new Error(data.error || `请求失败（${res.status}）`);
-      err.status = res.status;
-      err.code = data.code;
-      err.existing = data.existing;
-      throw err;
-    }
-    return data;
-  }
-
-  let toastTimer = null;
-  function toast(message, isError = false) {
-    const el = $('#toast');
-    el.textContent = message;
-    el.classList.toggle('is-error', isError);
-    el.hidden = false;
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => (el.hidden = true), 2600);
-  }
-
-  function showLogin() {
-    $('#adminView').hidden = true;
-    $('#loginView').hidden = false;
-    setTimeout(() => $('#password').focus(), 60);
-  }
 
   async function showAdmin() {
     $('#loginView').hidden = true;
@@ -435,56 +417,43 @@
     }
   });
 
-  // ---------- 互动统计 ----------
+  // ---------- 点赞互动（只负责互动计数；浏览量 / 访客 / 趋势已并入流量概览） ----------
 
   let statRange = '30d';
-  let statSort = 'pv';
+  let statStart = '';
+  let statEnd = '';
+  let statSort = 'like';
   let statPage = 1;
   let statTotalPages = 1;
   const STAT_PAGE_SIZE = 10;
-
-  const fmtNum = (n) => Number(n || 0).toLocaleString('zh-CN');
+  const STAT_RANGE_TEXT = {
+    today: '今天',
+    yesterday: '昨天',
+    '7d': '近 7 天',
+    '30d': '近 30 天',
+    all: '全部',
+    custom: '自定义',
+  };
 
   async function loadStats() {
     try {
       const data = await api('/api/admin/engage/overview?days=14');
-      renderStatCards(data);
-      renderStatBars(data.trend || []);
+      renderStatCards(data.total || {});
       await loadStatPages();
     } catch (err) {
       toast(err.message, true);
     }
   }
 
-  function renderStatCards(data) {
-    $('#statTodayPv').textContent = fmtNum(data.today?.pv);
-    $('#statTodayUv').textContent = fmtNum(data.today?.uv);
-    $('#statTotalPv').textContent = fmtNum(data.total?.pv);
-    $('#statTotalUv').textContent = fmtNum(data.total?.uv);
-    $('#statTotalLike').textContent = fmtNum(data.total?.like);
-  }
-
-  function renderStatBars(trend) {
-    const box = $('#statBars');
-    if (!trend.length) {
-      box.innerHTML = '';
-      return;
-    }
-    const peak = Math.max(1, ...trend.map((d) => d.pv));
-    $('#statTrendPeak').textContent = peak > 1 ? `峰值 ${fmtNum(peak)} 次` : '';
-
-    box.innerHTML = trend
-      .map((d, i) => {
-        const isToday = i === trend.length - 1;
-        const ratio = d.pv ? Math.max(4, Math.round((d.pv / peak) * 100)) : 0;
-        const label = isToday ? '今天' : d.day.slice(8);
-        const tip = `${d.day} · ${d.pv} 次浏览 / ${d.uv} 位访客`;
-        return `<div class="stat-bar${isToday ? ' is-today' : ''}${d.pv ? '' : ' is-zero'}" title="${tip}">
-          <i style="height:${d.pv ? ratio + '%' : '2px'}"></i>
-          <em>${label}</em>
-        </div>`;
-      })
-      .join('');
+  function renderStatCards(total) {
+    const useful = Number(total.useful || 0);
+    const useless = Number(total.useless || 0);
+    const decided = useful + useless;
+    $('#statTotalLike').textContent = fmtNum(total.like);
+    $('#statTotalCollect').textContent = fmtNum(total.collect);
+    $('#statTotalUseful').textContent = fmtNum(useful);
+    $('#statTotalUseless').textContent = fmtNum(useless);
+    $('#statUsefulRate').textContent = decided ? `${Math.round((useful / decided) * 1000) / 10}%` : '—';
   }
 
   function renderStatPager(data) {
@@ -507,9 +476,17 @@
     const tbody = $('#statRows');
     const target = Math.max(1, Number(page) || 1);
     tbody.innerHTML = '<tr><td colspan="6" class="table-empty">加载中…</td></tr>';
-    const data = await api(
-      `/api/admin/engage/pages?range=${statRange}&sort=${statSort}&page=${target}&pageSize=${STAT_PAGE_SIZE}`
-    );
+    const q = new URLSearchParams({
+      range: statRange,
+      sort: statSort,
+      page: String(target),
+      pageSize: String(STAT_PAGE_SIZE),
+    });
+    if (statRange === 'custom') {
+      q.set('start', statStart);
+      q.set('end', statEnd);
+    }
+    const data = await api('/api/admin/engage/pages?' + q.toString());
     const pages = data.pages || [];
 
     renderStatPager(data);
@@ -525,15 +502,15 @@
         (p) => `
         <tr>
           <td>
-            <div class="stat-title">
+            <div class="sgt-page-title">
               <b title="${esc(p.title)}">${esc(p.title)}</b>
               <code title="${esc(p.path)}">${esc(p.path)}</code>
             </div>
           </td>
-          <td class="num">${fmtNum(p.pv)}</td>
-          <td class="num">${fmtNum(p.uv)}</td>
           <td class="num">${fmtNum(p.like)}</td>
           <td class="num">${fmtNum(p.collect)}</td>
+          <td class="num">${fmtNum(p.useful)}</td>
+          <td class="num">${fmtNum(p.useless)}</td>
           <td class="num">${p.usefulRate == null ? '—' : p.usefulRate + '%'}</td>
         </tr>`
       )
@@ -554,29 +531,91 @@
     loadStatPages(page)
       .then(() => {
         // 翻页后回到文章明细表头，避免停在页面底部看不到新内容
-        const head = $('#panel-stats .stat-list-head');
+        const head = $('#statListHead');
         if (head) head.scrollIntoView({ behavior: 'smooth', block: 'start' });
       })
       .catch((err) => toast(err.message, true));
   }
 
-  $('#statRange').addEventListener('change', (e) => {
-    statRange = e.target.value;
+  function syncStatRangeUi() {
+    document.querySelectorAll('#statRangeSeg [data-stat-range]').forEach((b) => {
+      b.classList.toggle('on', b.dataset.statRange === statRange);
+    });
+    const label = $('#statRangeLabel');
+    if (label) {
+      label.textContent =
+        statRange === 'custom'
+          ? `${statStart || ''} 至 ${statEnd || ''} · 自定义`
+          : `${STAT_RANGE_TEXT[statRange] || ''} · 实时统计`;
+    }
+  }
+
+  function setStatRange(range) {
+    if (!['today', 'yesterday', '7d', '30d', 'all'].includes(range)) return;
+    statRange = range;
     statPage = 1;
+    syncStatRangeUi();
     loadStatPages(1).catch((err) => toast(err.message, true));
+  }
+
+  document.querySelectorAll('#statRangeSeg [data-stat-range]').forEach((btn) => {
+    btn.addEventListener('click', () => setStatRange(btn.dataset.statRange));
   });
 
-  $('#statSort').addEventListener('change', (e) => {
-    statSort = e.target.value;
-    statPage = 1;
-    loadStatPages(1).catch((err) => toast(err.message, true));
+  document.querySelectorAll('#statSortTabs [data-stat-sort]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (btn.dataset.statSort === statSort) return;
+      statSort = btn.dataset.statSort || 'like';
+      document.querySelectorAll('#statSortTabs [data-stat-sort]').forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle('on', on);
+        b.classList.toggle('is-active', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      statPage = 1;
+      loadStatPages(1).catch((err) => toast(err.message, true));
+    });
   });
+
+  const statApplyCustom = $('#statApplyCustom');
+  if (statApplyCustom) {
+    statApplyCustom.addEventListener('click', () => {
+      const s = ($('#statStart') || {}).value || '';
+      const e = ($('#statEnd') || {}).value || '';
+      if (!s || !e) {
+        toast('请选择开始和结束日期', true);
+        return;
+      }
+      if (s > e) {
+        toast('开始日期不能晚于结束日期', true);
+        return;
+      }
+      statRange = 'custom';
+      statStart = s;
+      statEnd = e;
+      statPage = 1;
+      syncStatRangeUi();
+      loadStatPages(1).catch((err) => toast(err.message, true));
+    });
+  }
+
+  (function initStatCustomDates() {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const iso = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const s = $('#statStart');
+    const e = $('#statEnd');
+    if (s && !s.value) s.value = iso;
+    if (e && !e.value) e.value = iso;
+  })();
+
+  syncStatRangeUi();
 
   $('#statPrev').addEventListener('click', () => jumpStatPage(statPage - 1));
   $('#statNext').addEventListener('click', () => jumpStatPage(statPage + 1));
 
   $('#statResetBtn').addEventListener('click', async () => {
-    if (!window.confirm('确认清空所有统计数据？浏览量、点赞、收藏、有用率都会归零，且无法恢复。')) return;
+    if (!window.confirm('确认清空所有统计数据？赞、收藏、有用、没用与全站浏览、访客都会归零，且无法恢复。')) return;
     try {
       await api('/api/admin/engage/reset', { method: 'POST', body: { confirm: 'RESET' } });
       toast('统计数据已清空');
@@ -590,18 +629,48 @@
 
   let friends = [];
   let pendingUpdates = [];
+  let friendSiteUrl = '';
+  const FRIEND_PAGE_SIZE = 10;
+  let friendPage = 1;
 
   const FRIEND_STATUS = {
-    pending: { text: '待审核', cls: 'pill-pending' },
-    approved: { text: '已通过', cls: 'pill-up' },
-    rejected: { text: '已拒绝', cls: 'pill-down' },
+    pending: { text: '待审核', bg: '#f59e0b' },
+    approved: { text: '已通过', bg: '#16a34a' },
+    rejected: { text: '已拒绝', bg: '#dc2626' },
   };
 
   const FEED_STATE = {
-    ok: { text: '正常', cls: 'pill-up' },
-    none: { text: '无 RSS', cls: 'pill-pending' },
-    error: { text: '抓取失败', cls: 'pill-down' },
+    ok: { text: '正常', bg: '#16a34a' },
+    none: { text: '无 RSS', bg: '#94a3b8' },
+    error: { text: '抓取失败', bg: '#dc2626' },
   };
+
+  const FRIEND_FILTER_LABELS = {
+    all: '全部',
+    pending: '待审核',
+    abnormal: '异常',
+    approved: '已通过',
+    rejected: '已拒绝',
+  };
+  const FRIEND_ABN_ORDER = ['无法访问', '未检测', '未互链', '互链未检测', 'RSS 失败'];
+  let friendFilter = 'all';
+  let friendListTotal = 0;
+
+  /** 已通过友情链接的异常原因：无法访问 / 未检测 / 未互链 / 互链未检测 / RSS 抓取失败 */
+  function friendAbnReasons(f) {
+    const reasons = [];
+    if (f.site_state === 'down') reasons.push('无法访问');
+    else if (!f.site_state) reasons.push('未检测');
+    else if (f.site_state === 'ok') {
+      if (f.mutual === 0) reasons.push('未互链');
+      else if (f.mutual == null) reasons.push('互链未检测');
+    }
+    if (f.feed_state === 'error') reasons.push('RSS 失败');
+    return reasons;
+  }
+
+  const sgtTag = (text, bg, title) =>
+    `<span class="sgt-tag"${title ? ` title="${esc(title)}"` : ''} style="background:${bg}">${esc(text)}</span>`;
 
   const fmtDate = (ts) => {
     if (!ts) return '—';
@@ -616,6 +685,9 @@
       const data = await api('/api/admin/friends');
       friends = data.links || [];
       pendingUpdates = data.updates || [];
+      friendSiteUrl = String(data.siteUrl || '').trim();
+      const siteHint = $('#friendSiteHint');
+      if (siteHint) siteHint.hidden = !!friendSiteUrl;
       renderFriendStats(data.stats || {});
       renderFriends();
     } catch (err) {
@@ -625,7 +697,7 @@
 
   function renderFriendStats(stats) {
     const cell = ([label, value]) =>
-      `<div class="stat-cell"><span>${label}</span><strong>${fmtNum(value)}</strong></div>`;
+      `<div class="sgt-kpi"><div class="sgt-kpi-name">${label}</div><div class="sgt-kpi-val">${fmtNum(value)}</div></div>`;
     const linkStats = $('#friendStats');
     if (linkStats) {
       linkStats.innerHTML = [
@@ -641,7 +713,7 @@
       momentStats.innerHTML = [
         ['友圈文章', stats.posts || 0],
         ['抓取失败', stats.broken || 0],
-        ['已通过友链', stats.approved || 0],
+        ['已通过友情链接', stats.approved || 0],
       ]
         .map(cell)
         .join('');
@@ -666,75 +738,175 @@
     return `
       <tr data-upd="${u.id}" class="row-upd">
         <td>
-          <div class="cell-name">${esc(u.name)} <span class="pill pill-pending">更新</span></div>
-          <a class="cell-url" href="${esc(u.url)}" target="_blank" rel="noopener">${esc(u.url)}</a>
-          <div class="cell-note">${esc(diffText(u))}</div>
+          <div class="sgt-kwcell"><b>${esc(u.name)}</b>${sgtTag('更新', '#f59e0b')}</div>
+          <a class="sgt-url" href="${esc(u.url)}" target="_blank" rel="noopener">${esc(u.url)}</a>
+          <div class="sgt-sub-cell" style="margin-top:3px">${esc(diffText(u))}</div>
         </td>
-        <td><span class="pill pill-pending">待确认更新</span></td>
+        <td>${sgtTag('待确认更新', '#f59e0b')}</td>
         <td>—</td>
         <td>—</td>
-        <td class="col-actions"><div class="row-actions">
-          <button class="btn btn-sm btn-primary" data-fact="apply-upd">覆盖</button>
-          <button class="btn btn-sm btn-danger" data-fact="reject-upd">拒绝</button>
+        <td>—</td>
+        <td style="text-align:right"><div class="sgt-actions">
+          <button class="sgt-mini-btn sgt-mini-on" data-fact="apply-upd">覆盖</button>
+          <button class="sgt-mini-btn sgt-mini-danger" data-fact="reject-upd">拒绝</button>
         </div></td>
       </tr>`;
   }
 
+  function renderFriendPager(total) {
+    const pager = $('#friendPager');
+    const totalPages = Math.max(1, Math.ceil(total / FRIEND_PAGE_SIZE));
+    friendPage = Math.min(totalPages, Math.max(1, friendPage));
+    if (!total) {
+      pager.hidden = true;
+      return;
+    }
+    $('#friendPagerInfo').textContent = `共 ${fmtNum(total)} 个友情链接 · 每页 ${FRIEND_PAGE_SIZE} 条`;
+    $('#friendPageNum').textContent = `第 ${friendPage} / ${totalPages} 页`;
+    $('#friendPrev').disabled = friendPage <= 1;
+    $('#friendNext').disabled = friendPage >= totalPages;
+    pager.hidden = false;
+  }
+
+  function jumpFriendPage(page) {
+    const totalPages = Math.max(1, Math.ceil(friendListTotal / FRIEND_PAGE_SIZE));
+    if (page < 1 || page > totalPages || page === friendPage) return;
+    friendPage = page;
+    renderFriends();
+    const head = $('#friendListHead');
+    if (head) head.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  $('#friendPrev').addEventListener('click', () => jumpFriendPage(friendPage - 1));
+  $('#friendNext').addEventListener('click', () => jumpFriendPage(friendPage + 1));
+
+  $('#friendFilterSeg').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-friend-filter]');
+    if (!btn) return;
+    const key = btn.dataset.friendFilter;
+    if (!FRIEND_FILTER_LABELS[key] || key === friendFilter) return;
+    friendFilter = key;
+    friendPage = 1;
+    renderFriends();
+  });
+
   function renderFriends() {
     const tbody = $('#friendRows');
     const order = { pending: 0, approved: 1, rejected: 2 };
-    const list = [...friends].sort(
+    const allList = [...friends].sort(
       (a, b) => (order[a.status] ?? 3) - (order[b.status] ?? 3) || b.created_at - a.created_at
     );
 
-    const updHtml = pendingUpdates.map(renderUpdateRow).join('');
+    // 统计各筛选数量 + 已通过友情链接的异常原因
+    const counts = { all: allList.length, pending: 0, approved: 0, rejected: 0, abnormal: 0 };
+    const reasonCounts = {};
+    for (const r of FRIEND_ABN_ORDER) reasonCounts[r] = 0;
+    const abnormalSet = new Set();
+    for (const f of allList) {
+      if (f.status === 'pending') counts.pending += 1;
+      else if (f.status === 'approved') counts.approved += 1;
+      else if (f.status === 'rejected') counts.rejected += 1;
+      if (f.status !== 'approved') continue;
+      const reasons = friendAbnReasons(f);
+      if (reasons.length) {
+        counts.abnormal += 1;
+        abnormalSet.add(f);
+        for (const r of reasons) reasonCounts[r] = (reasonCounts[r] || 0) + 1;
+      }
+    }
+
+    document.querySelectorAll('#friendFilterSeg [data-friend-filter]').forEach((btn) => {
+      const key = btn.dataset.friendFilter;
+      const on = key === friendFilter;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.innerHTML = `<span>${FRIEND_FILTER_LABELS[key] || key}</span><span class="sgt-seg-count">${fmtNum(
+        counts[key] || 0
+      )}</span>`;
+    });
+    const filterHint = $('#friendFilterHint');
+    if (filterHint) {
+      if (friendFilter === 'abnormal') {
+        const parts = FRIEND_ABN_ORDER.filter((k) => reasonCounts[k] > 0).map((k) => `${k} ${reasonCounts[k]}`);
+        filterHint.textContent = counts.abnormal
+          ? `异常 ${counts.abnormal} 个：${parts.join(' · ')}`
+          : '暂时没有异常的友情链接';
+      } else {
+        filterHint.textContent = '';
+      }
+    }
+
+    const list = allList.filter((f) => {
+      if (friendFilter === 'all') return true;
+      if (friendFilter === 'abnormal') return abnormalSet.has(f);
+      return f.status === friendFilter;
+    });
+    friendListTotal = list.length;
+    renderFriendPager(friendListTotal);
+    const pageList = list.slice((friendPage - 1) * FRIEND_PAGE_SIZE, friendPage * FRIEND_PAGE_SIZE);
+
+    // 待确认更新只在「全部」第 1 页顶部展示，避免重复/干扰筛选结果
+    const updHtml =
+      friendFilter === 'all' && friendPage === 1 ? pendingUpdates.map(renderUpdateRow).join('') : '';
 
     if (!list.length && !updHtml) {
       tbody.innerHTML =
-        '<tr><td colspan="5" class="table-empty">还没有友链，点右上角「添加友链」开始</td></tr>';
+        friendFilter === 'all'
+          ? '<tr><td colspan="6" class="table-empty">还没有友情链接，点右上角「添加友情链接」开始</td></tr>'
+          : friendFilter === 'abnormal'
+            ? '<tr><td colspan="6" class="table-empty">没有异常的友情链接，状态都正常</td></tr>'
+            : '<tr><td colspan="6" class="table-empty">当前筛选下没有友情链接</td></tr>';
       return;
     }
 
     tbody.innerHTML =
       updHtml +
-      list
-      .map((f) => {
+      pageList
+        .map((f) => {
         const status = FRIEND_STATUS[f.status] || FRIEND_STATUS.pending;
         const feed = f.feed_state
           ? FEED_STATE[f.feed_state] || FEED_STATE.error
-          : { text: '未抓取', cls: 'pill-pending' };
+          : { text: '未抓取', bg: '#94a3b8' };
 
         const mutual =
           f.mutual === 1
-            ? '<span class="pill pill-up">已互链</span>'
+            ? sgtTag('已互链', '#16a34a')
             : f.mutual === 0
-              ? '<span class="pill pill-down">未互链</span>'
-              : '<span class="pill pill-pending">未检测</span>';
+              ? sgtTag('未互链', '#dc2626')
+              : sgtTag('未检测', '#94a3b8');
+
+        const site =
+          f.site_state === 'ok'
+            ? sgtTag('可访问', '#16a34a')
+            : f.site_state === 'down'
+              ? sgtTag('无法访问', '#dc2626', f.site_error || '')
+              : sgtTag('未检测', '#94a3b8');
 
         const actions = [];
         if (f.status === 'pending') {
-          actions.push('<button class="btn btn-sm btn-primary" data-fact="approve">通过</button>');
-          actions.push('<button class="btn btn-sm btn-danger" data-fact="reject">拒绝</button>');
+          actions.push('<button class="sgt-mini-btn sgt-mini-on" data-fact="approve">通过</button>');
+          actions.push('<button class="sgt-mini-btn sgt-mini-danger" data-fact="reject">拒绝</button>');
         } else {
           if (f.status === 'rejected') {
-            actions.push('<button class="btn btn-sm btn-primary" data-fact="approve">通过</button>');
+            actions.push('<button class="sgt-mini-btn sgt-mini-on" data-fact="approve">通过</button>');
           } else {
-            actions.push('<button class="btn btn-sm" data-fact="check">检测</button>');
+            actions.push('<button class="sgt-mini-btn" data-fact="check">检测</button>');
           }
-          actions.push('<button class="btn btn-sm" data-fact="edit">编辑</button>');
-          actions.push('<button class="btn btn-sm btn-danger" data-fact="del">删除</button>');
+          actions.push('<button class="sgt-mini-btn" data-fact="edit">编辑</button>');
+          actions.push('<button class="sgt-mini-btn sgt-mini-danger" data-fact="del">删除</button>');
         }
 
         return `
           <tr data-fid="${f.id}">
             <td>
-              <div class="cell-name">${esc(f.name)}</div>
-              <a class="cell-url" href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.url)}</a>
+              <div class="sgt-kwcell"><b>${esc(f.name)}</b></div>
+              <a class="sgt-url" href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.url)}</a>
             </td>
-            <td><span class="pill ${status.cls}">${status.text}</span></td>
+            <td>${sgtTag(status.text, status.bg)}</td>
+            <td>${site}</td>
             <td>${mutual}</td>
-            <td><span class="pill ${feed.cls}" title="${esc(f.feed_error || '')}">${feed.text}</span></td>
-            <td class="col-actions"><div class="row-actions">${actions.join('')}</div></td>
+            <td>${sgtTag(feed.text, feed.bg, f.feed_error || '')}</td>
+            <td style="text-align:right"><div class="sgt-actions">${actions.join('')}</div></td>
           </tr>`;
       })
       .join('');
@@ -756,16 +928,16 @@
     const tr = btn.closest('tr');
     const act = btn.dataset.fact;
 
-    // 待确认更新行：覆盖原友链 / 拒绝
+    // 待确认更新行：覆盖原友情链接 / 拒绝
     if (tr.dataset.upd) {
       const uid = Number(tr.dataset.upd);
       try {
         if (act === 'apply-upd') {
-          if (!window.confirm('确认用这条申请覆盖原友链？申请里没填的字段会保留原值。')) return;
+          if (!window.confirm('确认用这条申请覆盖原友情链接？申请里没填的字段会保留原值。')) return;
           await api(`/api/admin/friends/updates/${uid}/apply`, { method: 'POST' });
-          toast('已覆盖原友链');
+          toast('已覆盖原友情链接');
         } else if (act === 'reject-upd') {
-          if (!window.confirm('确认拒绝这条更新申请？原友链不受影响。')) return;
+          if (!window.confirm('确认拒绝这条更新申请？原友情链接不受影响。')) return;
           await api(`/api/admin/friends/updates/${uid}/reject`, { method: 'POST' });
           toast('已拒绝');
         }
@@ -808,8 +980,16 @@
       btn.textContent = '检测中…';
       try {
         const result = await api(`/api/admin/friends/${id}/check`, { method: 'POST' });
-        if (result.error) toast(`抓取失败：${result.error}`, true);
-        else toast(`检测完成，抓到 ${result.posts} 篇`);
+        const siteMsg = result.site === 'ok' ? '站点可访问' : '站点无法访问';
+        const mutualMsg = result.hostMissing
+          ? '；未填写「站点网址」，互链未检测'
+          : result.mutual === true
+            ? '，已互链'
+            : result.mutual === false
+              ? '，未互链'
+              : '';
+        if (result.error) toast(`${siteMsg}${mutualMsg}；RSS：${result.error}`, true);
+        else toast(`${siteMsg}${mutualMsg}，抓到 ${result.posts} 篇`);
         await Promise.all([loadFriends(), loadMoments()]);
       } catch (err) {
         toast(err.message, true);
@@ -819,31 +999,185 @@
     }
   });
 
-  $('#friendFetchBtn').addEventListener('click', async (e) => {
+  $('#friendCheckAllBtn').addEventListener('click', async (e) => {
     const btn = e.currentTarget;
+    const original = btn.textContent;
     btn.disabled = true;
-    btn.textContent = '抓取中…';
+    btn.textContent = '检测中…';
     try {
-      const result = await api('/api/admin/friends/fetch', { method: 'POST' });
-      if (result.busy) toast('已经在抓了，稍等一下');
-      else
-        toast(
-          `抓取完成 ${result.ok}/${result.total}` + (result.failed ? `，失败 ${result.failed} 个` : ''),
-          result.failed > 0
-        );
-      await Promise.all([loadFriends(), loadMoments()]);
+      const result = await api('/api/admin/friends/check-all', { method: 'POST' });
+      if (result.busy) {
+        toast('已经在检测了，稍等一下');
+      } else if (!result.total) {
+        toast('列表里还没有友情链接可检测');
+      } else {
+        const summary = `检测完成：${result.total} 个站点，${result.alive} 个可访问，${result.down} 个无法访问，${result.mutual} 个已互链`;
+        if (result.hostMissing) toast(`${summary}；未填写「站点网址」，互链未检测`, true);
+        else toast(summary, result.down > 0);
+      }
+      await loadFriends();
     } catch (err) {
       toast(err.message, true);
     } finally {
       btn.disabled = false;
-      btn.textContent = '抓取全部';
+      btn.textContent = original;
     }
   });
 
-  // ---------- 友链编辑 ----------
+  // 即时抓取：流式读取每个站点的抓取进度与结果
+  const fetchLog = $('#fetchLog');
+  const fetchLogGrid = $('#fetchLogGrid');
+  const fetchLogSummary = $('#fetchLogSummary');
+  let fetchLogItems = new Map();
+
+  $('#fetchLogClose').addEventListener('click', () => {
+    fetchLog.hidden = true;
+  });
+
+  function setFetchItemState(el, state, text, title) {
+    if (!el) return;
+    el.classList.remove('is-run', 'is-ok', 'is-fail');
+    if (state) el.classList.add(state);
+    const res = el.querySelector('.sgt-fl-res');
+    if (res) {
+      res.textContent = text;
+      res.title = title || text;
+    }
+  }
+
+  $('#friendFetchBtn').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    if (btn.disabled) return;
+    const original = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '抓取中…';
+
+    const startedAt = Date.now();
+    let total = 0;
+    let okCount = 0;
+    let failCount = 0;
+    let finished = 0;
+    fetchLogItems = new Map();
+    fetchLog.hidden = false;
+    fetchLogGrid.innerHTML = '';
+    fetchLogSummary.textContent = '正在准备即时抓取…';
+
+    const renderSummary = () => {
+      fetchLogSummary.textContent = `即时抓取中 ${finished}/${total}（成功 ${okCount} · 失败 ${failCount}）`;
+    };
+
+    const handle = (evt) => {
+      if (evt.type === 'start') {
+        total = evt.total || 0;
+        fetchLogGrid.innerHTML = (evt.links || [])
+          .map(
+            (l) =>
+              `<div class="sgt-fl-item" data-fid="${l.id}"><i class="sgt-fl-dot"></i><span class="sgt-fl-name" title="${esc(
+                l.url || ''
+              )}">${esc(l.name)}</span><span class="sgt-fl-res">等待中</span></div>`
+          )
+          .join('');
+        for (const el of fetchLogGrid.querySelectorAll('.sgt-fl-item')) {
+          fetchLogItems.set(el.dataset.fid, el);
+        }
+        if (!total) fetchLogSummary.textContent = '还没有已通过的友情链接可抓取';
+        else renderSummary();
+      } else if (evt.type === 'begin') {
+        setFetchItemState(fetchLogItems.get(String(evt.id)), 'is-run', '抓取中…');
+      } else if (evt.type === 'item') {
+        finished = evt.done || finished + 1;
+        if (evt.ok) {
+          okCount += 1;
+          setFetchItemState(fetchLogItems.get(String(evt.id)), 'is-ok', `成功 · ${evt.count} 篇`);
+        } else {
+          failCount += 1;
+          setFetchItemState(
+            fetchLogItems.get(String(evt.id)),
+            'is-fail',
+            `失败：${evt.error || '未知错误'}`,
+            evt.error || ''
+          );
+        }
+        renderSummary();
+      } else if (evt.type === 'busy') {
+        fetchLog.hidden = true;
+        toast('已经在抓了，稍等一下');
+      } else if (evt.type === 'done') {
+        total = evt.total || total;
+        okCount = evt.ok || 0;
+        failCount = evt.failed || 0;
+        if (!total) {
+          fetchLogSummary.textContent = '还没有已通过的友情链接可抓取';
+          toast('还没有已通过的友情链接可抓取');
+        } else {
+          const secs = ((Date.now() - startedAt) / 1000).toFixed(1);
+          fetchLogSummary.textContent = `即时抓取完成：成功 ${okCount} / ${total}，失败 ${failCount}，用时 ${secs} 秒`;
+          toast(`即时抓取完成 ${okCount}/${total}` + (failCount ? `，失败 ${failCount} 个` : ''), failCount > 0);
+        }
+      } else if (evt.type === 'error') {
+        fetchLogSummary.textContent = `抓取中断：${evt.message || '未知错误'}`;
+        toast(evt.message || '抓取失败', true);
+      }
+    };
+
+    try {
+      const res = await fetch('/api/admin/friends/fetch-stream', { method: 'POST', cache: 'no-store' });
+      if (res.status === 401) {
+        showLogin();
+        throw new Error('登录已过期');
+      }
+      const ctype = res.headers.get('content-type') || '';
+      if (!res.ok && ctype.includes('application/json')) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || `请求失败（${res.status}）`);
+      }
+      if (!res.body) throw new Error(`请求失败（${res.status}）`);
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+      let sawDone = false;
+      const handleLine = (line) => {
+        let evt;
+        try {
+          evt = JSON.parse(line);
+        } catch {
+          return;
+        }
+        if (evt.type === 'done') sawDone = true;
+        handle(evt);
+      };
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let idx;
+        while ((idx = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, idx).trim();
+          buf = buf.slice(idx + 1);
+          if (line) handleLine(line);
+        }
+      }
+      if (buf.trim()) handleLine(buf.trim());
+      if (!sawDone && fetchLogSummary.textContent.startsWith('即时抓取中')) {
+        fetchLogSummary.textContent = '连接中断，抓取可能未完成';
+        toast('连接中断，抓取可能未完成', true);
+      }
+      // 抓取后回到第 1 页，直接看到最新抓到的文章
+      await Promise.all([loadFriends(), loadMoments(1)]);
+    } catch (err) {
+      toast(err.message || '抓取失败', true);
+      if (!fetchLogGrid.children.length) fetchLog.hidden = true;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = original;
+    }
+  });
+
+  // ---------- 友情链接编辑 ----------
 
   function openFriendEditor(link = null) {
-    $('#friendEditorTitle').textContent = link ? '编辑友链' : '添加友链';
+    $('#friendEditorTitle').textContent = link ? '编辑友情链接' : '添加友情链接';
     $('#friendId').value = link ? link.id : '';
     $('#friendName').value = link ? link.name : '';
     $('#friendUrl').value = link ? link.url : 'https://';
@@ -894,16 +1228,18 @@
             method: 'POST',
             body: { ...payload, status: 'approved' },
           });
+          friendFilter = 'all'; // 新加的排在第一页最前，切回全部筛选便于看到
+          friendPage = 1;
           toast('已添加，正在抓取文章');
         } catch (err) {
           if (err.code !== 'DUPLICATE' || !err.existing) throw err;
           const ex = err.existing;
           const ok = window.confirm(
-            `「${ex.name || ex.url}」已经在友链里了，是否用当前填写覆盖它的资料？`
+            `「${ex.name || ex.url}」已经在友情链接里了，是否用当前填写覆盖它的资料？`
           );
           if (!ok) throw err;
           await api(`/api/admin/friends/${ex.id}`, { method: 'PUT', body: payload });
-          toast('已覆盖原有友链');
+          toast('已覆盖原有友情链接');
         }
       }
       closeFriendEditor();
@@ -919,15 +1255,49 @@
 
   // ---------- 友圈文章 ----------
 
-  async function loadMoments() {
+  const MOMENT_PAGE_SIZE = 10;
+  let momentPage = 1;
+  let momentTotalPages = 1;
+
+  function renderMomentPager(data) {
+    const pager = $('#momentPager');
+    const total = Number(data.total) || 0;
+    momentTotalPages = Math.max(1, Number(data.totalPages) || 1);
+    momentPage = Math.max(1, Number(data.page) || 1);
+    if (!total) {
+      pager.hidden = true;
+      return;
+    }
+    $('#momentPagerInfo').textContent = `共 ${fmtNum(total)} 篇 · 每页 ${data.pageSize || MOMENT_PAGE_SIZE} 条`;
+    $('#momentPageNum').textContent = `第 ${momentPage} / ${momentTotalPages} 页`;
+    $('#momentPrev').disabled = momentPage <= 1;
+    $('#momentNext').disabled = momentPage >= momentTotalPages;
+    pager.hidden = false;
+  }
+
+  async function loadMoments(page = momentPage) {
     try {
-      const data = await api('/api/admin/moments?limit=40');
+      const target = Math.max(1, Number(page) || 1);
+      const data = await api(`/api/admin/moments?page=${target}&pageSize=${MOMENT_PAGE_SIZE}`);
       renderMoments(data.posts || []);
+      renderMomentPager(data);
       $('#momentCount').textContent = `共 ${fmtNum(data.stats?.posts || 0)} 篇`;
     } catch (err) {
       toast(err.message, true);
     }
   }
+
+  function jumpMomentPage(page) {
+    if (page < 1 || page > momentTotalPages || page === momentPage) return;
+    loadMoments(page).then(() => {
+      // 翻页后回到标题，避免停在页面底部看不到新内容
+      const head = $('#momentListHead');
+      if (head) head.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
+  $('#momentPrev').addEventListener('click', () => jumpMomentPage(momentPage - 1));
+  $('#momentNext').addEventListener('click', () => jumpMomentPage(momentPage + 1));
 
   function renderMoments(posts) {
     const tbody = $('#momentRows');
@@ -940,12 +1310,12 @@
       .map(
         (p) => `
         <tr data-mid="${p.id}">
-          <td><a class="moment-title" href="${esc(p.url)}" target="_blank" rel="noopener" title="${esc(
+          <td><a class="sgt-kw-link moment-title" href="${esc(p.url)}" target="_blank" rel="noopener" title="${esc(
             p.title
           )}">${esc(p.title)}</a></td>
           <td>${esc(p.friend?.name || '')}</td>
-          <td>${fmtDate(p.publishedAt)}</td>
-          <td class="col-actions"><button class="btn btn-sm btn-danger" data-mact="del">删除</button></td>
+          <td class="sgt-nowrap">${fmtDate(p.publishedAt)}</td>
+          <td style="text-align:right"><button class="sgt-mini-btn sgt-mini-danger" data-mact="del">删除</button></td>
         </tr>`
       )
       .join('');
@@ -970,7 +1340,6 @@
 
   let mwInfo = { windows: [], monitors: [] };
 
-  const pad2 = (n) => String(n).padStart(2, '0');
   const toLocalInput = (ts) => {
     const d = new Date(ts);
     return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
@@ -1413,6 +1782,7 @@
         },
       });
       toast('设置已保存');
+      loadFriends();
     } catch (err) {
       toast(err.message, true);
     } finally {
@@ -1441,7 +1811,7 @@
       snipMoments: `<div data-moments></div>`,
       snipFriendsWall: `<div data-friends data-apply></div>`,
       snipApply: `<div data-friend-apply
-  data-title="申请友链"
+  data-title="申请友情链接"
   data-note="先把我加上，再来提交，我看到会尽快回访"></div>`,
       snipApplyPage: `${base}/apply`,
       snipFriends: `${base}/api/e/friends.json`,

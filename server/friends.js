@@ -56,6 +56,12 @@ CREATE INDEX IF NOT EXISTS idx_friend_post_link ON friend_post (link_id);
   if (!cols.includes('group_name')) {
     db.exec("ALTER TABLE friend_link ADD COLUMN group_name TEXT NOT NULL DEFAULT '未分组'");
   }
+  if (!cols.includes('site_state')) {
+    db.exec('ALTER TABLE friend_link ADD COLUMN site_state TEXT');
+  }
+  if (!cols.includes('site_error')) {
+    db.exec('ALTER TABLE friend_link ADD COLUMN site_error TEXT');
+  }
   // 历史数据：从 note 里的「分组:X」回填（仅处理仍是默认分组的行，幂等可重复执行）
   const rows = db
     .prepare(
@@ -126,7 +132,7 @@ function myHost() {
   const raw = String(getSetting('site_url') || process.env.SITE_URL || '').trim();
   if (!raw) return '';
   try {
-    return new URL(raw).host;
+    return new URL(raw).hostname;
   } catch {
     return '';
   }
@@ -408,22 +414,59 @@ function review(id, status, note) {
 
 // ---------- 检测与抓取 ----------
 
-/** 互链检测 + 发现 feed，一次搞定，结果落库 */
+function stripHost(raw) {
+  return String(raw || '')
+    .replace(/^https?:\/\//i, '')
+    .replace(/^www\./i, '')
+    .replace(/\/.*$/, '')
+    .toLowerCase();
+}
+
+/** 站点是否存在（首页可访问）+ 首页 / 友链页是否带本站链接；不抓 RSS */
+async function checkSiteAndBackLink(siteUrl, myHost) {
+  let origin;
+  try {
+    origin = new URL(siteUrl).origin;
+  } catch {
+    return { site: 'down', siteError: '地址不合法', mutual: null };
+  }
+  const bare = stripHost(myHost);
+  try {
+    const home = await feed.fetchText(origin + '/', 8000);
+    if (!bare) return { site: 'ok', siteError: null, mutual: null };
+    if (home.toLowerCase().includes(bare)) return { site: 'ok', siteError: null, mutual: true };
+    for (const page of ['/links/', '/friends/', '/link/']) {
+      try {
+        const html = await feed.fetchText(origin + page, 7000);
+        if (html.toLowerCase().includes(bare)) return { site: 'ok', siteError: null, mutual: true };
+      } catch {
+        /* 换下一个 */
+      }
+    }
+    return { site: 'ok', siteError: null, mutual: false };
+  } catch (err) {
+    return { site: 'down', siteError: cleanStr(err.message || '无法访问', 200), mutual: null };
+  }
+}
+
+/** 单条检测：站点可访问性 + 互链 + 发现 feed，一次搞定，结果落库 */
 async function check(id) {
   const link = getLink(id);
   if (!link) throw new Error('友链不存在');
 
   const host = myHost();
-  const [mutual, found] = await Promise.all([
-    host ? feed.hasBackLink(link.url, host).catch(() => null) : Promise.resolve(null),
+  const [site, found] = await Promise.all([
+    checkSiteAndBackLink(link.url, host),
     feed.discoverFeed(link.url).catch((err) => ({ error: err.message, code: err.code })),
   ]);
 
   const noFeed = found.error && found.code === 'NO_FEED';
   const patch = {
     id: Number(id),
-    mutual: mutual === null ? null : mutual ? 1 : 0,
+    mutual: site.mutual === null ? null : site.mutual ? 1 : 0,
     checked_at: Date.now(),
+    site_state: site.site,
+    site_error: site.siteError,
     rss: found.feedUrl || link.rss || null,
     feed_state: found.error ? (noFeed ? 'none' : 'error') : 'ok',
     feed_error: found.error ? cleanStr(found.error, 200) : null,
@@ -431,8 +474,9 @@ async function check(id) {
 
   db.prepare(
     `UPDATE friend_link
-        SET mutual = @mutual, checked_at = @checked_at, rss = @rss,
-            feed_state = @feed_state, feed_error = @feed_error
+        SET mutual = @mutual, checked_at = @checked_at,
+            site_state = @site_state, site_error = @site_error,
+            rss = @rss, feed_state = @feed_state, feed_error = @feed_error
       WHERE id = @id`
   ).run(patch);
 
@@ -441,7 +485,46 @@ async function check(id) {
     db.prepare('UPDATE friend_link SET feed_fetched_at = ? WHERE id = ?').run(Date.now(), Number(id));
   }
 
-  return { mutual, feedUrl: found.feedUrl || null, posts: found.posts?.length || 0, error: found.error || null };
+  return {
+    mutual: site.mutual,
+    site: site.site,
+    siteError: site.siteError,
+    hostMissing: !host,
+    feedUrl: found.feedUrl || null,
+    posts: found.posts?.length || 0,
+    error: found.error || null,
+  };
+}
+
+let checkingAll = false;
+
+/** 一键检测：检查所有友链站点能否访问 + 是否含本站链接（不抓 RSS） */
+async function checkAll() {
+  if (checkingAll) return { busy: true };
+  checkingAll = true;
+  try {
+    const links = db.prepare('SELECT id, name, url FROM friend_link ORDER BY id ASC').all();
+    const host = myHost();
+    const results = await feed.mapLimit(links, 3, async (link) => {
+      const res = await checkSiteAndBackLink(link.url, host);
+      db.prepare(
+        `UPDATE friend_link
+            SET mutual = ?, checked_at = ?, site_state = ?, site_error = ?
+          WHERE id = ?`
+      ).run(res.mutual === null ? null : res.mutual ? 1 : 0, Date.now(), res.site, res.siteError, link.id);
+      return { id: link.id, name: link.name, url: link.url, ...res };
+    });
+    return {
+      total: results.length,
+      alive: results.filter((r) => r.site === 'ok').length,
+      down: results.filter((r) => r.site !== 'ok').length,
+      mutual: results.filter((r) => r.mutual === true).length,
+      hostMissing: !host,
+      results,
+    };
+  } finally {
+    checkingAll = false;
+  }
 }
 
 function savePosts(linkId, posts) {
@@ -504,10 +587,18 @@ async function fetchOne(link) {
 
 let fetching = false;
 
-/** 抓所有已通过的友链 */
-async function fetchAll({ forceDiscover = false } = {}) {
+/** 抓所有已通过的友链；可通过 onStart / onBegin / onResult 回调解出即时进度（供流式接口用） */
+async function fetchAll({ forceDiscover = false, onStart = null, onBegin = null, onResult = null } = {}) {
   if (fetching) return { busy: true };
   fetching = true;
+  const safeCall = (fn, ...args) => {
+    if (typeof fn !== 'function') return;
+    try {
+      fn(...args);
+    } catch {
+      /* 回调异常不影响抓取本身 */
+    }
+  };
 
   try {
     const links = db
@@ -515,7 +606,16 @@ async function fetchAll({ forceDiscover = false } = {}) {
       .all()
       .map((link) => (forceDiscover ? { ...link, rss: null } : link));
 
-    const results = await feed.mapLimit(links, FETCH_CONCURRENCY, fetchOne);
+    safeCall(onStart, links.map((l) => ({ id: l.id, name: l.name, url: l.url })));
+
+    let finished = 0;
+    const results = await feed.mapLimit(links, FETCH_CONCURRENCY, async (link) => {
+      safeCall(onBegin, { id: link.id, name: link.name, url: link.url });
+      const r = await fetchOne(link);
+      finished += 1;
+      safeCall(onResult, r, { done: finished, total: links.length });
+      return r;
+    });
     trimPosts();
 
     return {
@@ -590,6 +690,42 @@ function latestPosts(limit = 40, linkId = null) {
   }));
 }
 
+/** 后台友圈文章分页（按时间倒序，稳定排序带 id 兜底） */
+function postsPage(page = 1, pageSize = 10) {
+  const size = Math.min(50, Math.max(1, Number(pageSize) || 10));
+  const total = db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM friend_post p JOIN friend_link l ON l.id = p.link_id
+        WHERE l.status = 'approved'`
+    )
+    .get().n;
+  const totalPages = Math.max(1, Math.ceil(total / size));
+  const cur = Math.min(totalPages, Math.max(1, Number(page) || 1));
+  const rows = db
+    .prepare(
+      `SELECT p.*, l.name AS friend_name, l.url AS friend_url, l.avatar AS friend_avatar
+         FROM friend_post p JOIN friend_link l ON l.id = p.link_id
+        WHERE l.status = 'approved'
+        ORDER BY COALESCE(p.published_at, p.fetched_at) DESC, p.id DESC
+        LIMIT ? OFFSET ?`
+    )
+    .all(size, (cur - 1) * size);
+  return {
+    posts: rows.map((r) => ({
+      id: r.id,
+      title: r.title,
+      url: r.url,
+      summary: r.summary,
+      publishedAt: r.published_at || r.fetched_at,
+      friend: { name: r.friend_name, url: r.friend_url, avatar: r.friend_avatar },
+    })),
+    total,
+    page: cur,
+    pageSize: size,
+    totalPages,
+  };
+}
+
 /** 朋友圈页面用：每个朋友一张卡，卡里放他那几条最新文章 */
 function momentCards({ perFriend = 3, limit = 30 } = {}) {
   const friends = db
@@ -654,6 +790,11 @@ function randomPost() {
   };
 }
 
+/** 后台删除单条友圈文章 */
+function deletePost(id) {
+  return db.prepare('DELETE FROM friend_post WHERE id = ?').run(Number(id)).changes > 0;
+}
+
 function stats() {
   const pending = db
     .prepare("SELECT COUNT(*) AS n FROM friend_link WHERE status = 'pending'")
@@ -684,9 +825,12 @@ module.exports = {
   rejectUpdate,
   review,
   check,
+  checkAll,
   fetchAll,
   publicLinks,
   latestPosts,
+  postsPage,
+  deletePost,
   momentCards,
   randomPost,
   stats,
