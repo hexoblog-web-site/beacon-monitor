@@ -944,27 +944,15 @@
       <div class="settings-head">
         <div>
           <h2>站点设置</h2>
-          <p>这些信息会展示在公开状态页上</p>
+          <p>站点名称、简介会展示在公开状态页，下面六项同时作为「友链素材」展示在 /apply 申请页左侧站长卡片与复制面板</p>
         </div>
         <button class="btn btn-primary" id="saveSettingsBtn" type="button">保存设置</button>
       </div>
       <div class="form-grid">
         <label class="field">
-          <span>站点标题（状态页标题）</span>
+          <span>站点名称（状态页标题 / 友链素材）</span>
           <input type="text" id="siteTitleInput" maxlength="60" placeholder="Manim Blog 服务状态" />
         </label>
-        <label class="field">
-          <span>站点副标题（状态页副标题）</span>
-          <input type="text" id="siteDescInput" maxlength="80" placeholder="实时监控博客与各项服务的可用性" />
-        </label>
-        <label class="field field-full">
-          <span>页脚文字（可留空）</span>
-          <input type="text" id="footerInput" maxlength="200" placeholder="例如：本站服务由 MoeWah 提供运维支持" />
-        </label>
-        <div class="field-full" style="margin:6px 0 -2px;padding-top:14px;border-top:1px dashed rgba(15,23,42,.1);font-size:13.5px;font-weight:650;color:#334155">
-          友链素材 / 申请页展示
-          <span style="margin-left:8px;font-size:12px;font-weight:400;color:#94a3b8">展示在 /apply 左侧站长卡片与「友链素材」面板；名称与简介直接取上方「站点标题 / 站点副标题」</span>
-        </div>
         <label class="field">
           <span>站点地址（互链检测 / 申请页主站链接）</span>
           <input type="url" id="siteUrlInput" placeholder="https://www.manimblog.cn" />
@@ -974,12 +962,20 @@
           <input type="url" id="siteAvatarInput" maxlength="500" placeholder="https://example.com/avatar.png" />
         </label>
         <label class="field">
-          <span>站点 RSS 地址（选填）</span>
+          <span>站点简介（状态页副标题 / 友链素材）</span>
+          <input type="text" id="siteDescInput" maxlength="80" placeholder="实时监控博客与各项服务的可用性" />
+        </label>
+        <label class="field">
+          <span>站点 RSS 地址（选填，友链素材）</span>
           <input type="url" id="siteRssInput" maxlength="500" placeholder="https://example.com/rss.xml" />
         </label>
         <label class="field">
           <span>网站封面（选填，友链素材展示）</span>
           <input type="url" id="siteCoverInput" maxlength="500" placeholder="https://example.com/cover.jpg" />
+        </label>
+        <label class="field field-full">
+          <span>页脚文字（可留空）</span>
+          <input type="text" id="footerInput" maxlength="200" placeholder="例如：本站服务由 MoeWah 提供运维支持" />
         </label>
         <label class="field field-full">
           <span>异常通知 Webhook（支持 Bark / 企业微信 / 飞书 / 钉钉 / 自定义）</span>

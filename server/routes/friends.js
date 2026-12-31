@@ -64,7 +64,8 @@ router.get('/api/e/friend-check', (req, res) => {
 });
 
 router.get('/api/e/friends.json', (req, res) => {
-  res.set('cache-control', 'public, max-age=300');
+  // 申请页每次加载都要拿到后台最新设置，禁止浏览器与反代缓存
+  res.set('cache-control', 'no-store');
   // site / name 是公开信息（博客首页本来就有），申请页用来展示站长信息与友链素材
   res.json({
     site: db.getSetting('site_url') || '',

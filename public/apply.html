@@ -491,7 +491,7 @@
     });
   }
 
-  fetch('/api/e/friends.json', { credentials: 'omit' })
+  fetch('/api/e/friends.json', { credentials: 'omit', cache: 'no-store' })
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (data) {
       if (!data) return;
