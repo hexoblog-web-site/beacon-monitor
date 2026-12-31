@@ -401,10 +401,10 @@ html[data-theme="dark"] .snippet-code code .tk-p { color: #64748b; }
 .snippet-demo {
   position: relative;
   display: flex;
-  align-items: center;
-  justify-content: center;
+  align-items: stretch;
+  justify-content: stretch;
   min-width: 0;
-  padding: 26px 12px 16px;
+  padding: 0;
   overflow: hidden;
   border: 1px solid var(--sp-line);
   border-radius: 14px;
@@ -413,29 +413,32 @@ html[data-theme="dark"] .snippet-code code .tk-p { color: #64748b; }
 }
 .demo-tag {
   position: absolute;
-  top: 9px;
-  right: 10px;
-  z-index: 2;
+  top: 10px;
+  right: 12px;
+  z-index: 3;
   display: inline-flex;
   align-items: center;
   gap: 5px;
   padding: 2px 9px;
   border-radius: 999px;
-  border: 1px solid var(--sp-line);
-  background: var(--sp-chip);
-  color: var(--muted);
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  background: rgba(255, 255, 255, 0.86);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  color: #7a8496;
   font-size: 10.5px;
   font-weight: 550;
   letter-spacing: 0.02em;
   line-height: 1.6;
+  white-space: nowrap;
 }
 .demo-tag::before {
   content: '';
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--muted-2);
-  opacity: 0.7;
+  background: #8b95a8;
+  opacity: 0.8;
 }
 
 .demo-stage {
@@ -455,7 +458,7 @@ html[data-theme="dark"] .snippet-code code .tk-p { color: #64748b; }
   position: relative;
   z-index: 1;
   width: 100%;
-  max-width: 400px;
+  height: 100%;
   color: var(--d-ink);
   font-family: var(--font);
   font-size: 12px;
@@ -464,6 +467,29 @@ html[data-theme="dark"] .snippet-code code .tk-p { color: #64748b; }
   -webkit-font-smoothing: antialiased;
 }
 .demo-stage svg { width: 13px; height: 13px; flex: none; }
+.demo-stage > .dz-card,
+.demo-stage > .dz-browser,
+.demo-stage > .dz-json {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.demo-stage > .dz-article,
+.demo-stage > .dz-imgcard,
+.demo-stage > .dz-status,
+.demo-stage > .dz-traffic,
+.demo-stage > .dz-post,
+.demo-stage > .dz-list,
+.demo-stage > .dz-feed,
+.demo-stage > .dz-form,
+.demo-stage > .dz-browser,
+.demo-stage > .dz-json {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
 
 .dz-card {
   background: #fff;
@@ -537,7 +563,7 @@ html[data-theme="dark"] .snippet-code code .tk-p { color: #64748b; }
 
 /* ③ 整块状态卡片 */
 .dz-status { padding: 13px 15px 7px; }
-.dz-status-head { display: flex; align-items: center; gap: 7px; }
+.dz-status-head { display: flex; align-items: center; gap: 7px; padding-right: 92px; }
 .dz-status-head b { font-size: 12.5px; font-weight: 660; }
 .dz-status-time { margin-left: auto; font-size: 10.5px; color: var(--d-faint); }
 .dz-status-group { margin: 10px 0 1px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; color: var(--d-faint); }
@@ -561,7 +587,7 @@ html[data-theme="dark"] .snippet-code code .tk-p { color: #64748b; }
 .dz-tr-foot { display: flex; justify-content: space-between; margin-top: 9px; font-size: 10.5px; color: var(--d-faint); }
 
 /* 全站脚本接管 */
-.dz-hub { display: flex; flex-direction: column; gap: 10px; }
+.dz-hub { display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 32px 12px 16px; }
 .dz-hub-core {
   align-self: center;
   display: inline-flex;
@@ -624,7 +650,7 @@ html[data-theme="dark"] .snippet-code code .tk-p { color: #64748b; }
 .dz-act.is-star svg { color: #f0a020; }
 
 /* 列表页只读数字 */
-.dz-list { padding: 3px 15px; }
+.dz-list { padding: 30px 15px 6px; }
 .dz-list-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; }
 .dz-list-row + .dz-list-row { border-top: 1px solid #f0f2f6; }
 .dz-list-main { min-width: 0; }
@@ -675,7 +701,7 @@ html[data-theme="dark"] .snippet-code code .tk-p { color: #64748b; }
 }
 
 /* 友链墙 */
-.dz-wall { padding: 11px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.dz-wall { padding: 30px 11px 11px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-content: center; }
 .dz-link {
   display: flex;
   align-items: center;
@@ -719,8 +745,8 @@ html[data-theme="dark"] .snippet-code code .tk-p { color: #64748b; }
   display: flex;
   align-items: center;
   gap: 9px;
-  height: 30px;
-  padding: 0 10px;
+  height: 32px;
+  padding: 0 78px 0 11px;
   background: #f2f4f8;
   border-bottom: 1px solid var(--d-line);
 }
@@ -746,7 +772,7 @@ html[data-theme="dark"] .snippet-code code .tk-p { color: #64748b; }
 }
 .dz-urlbar svg { width: 9px; height: 9px; color: #16a34a; }
 .dz-urlbar b { font-weight: 600; color: var(--d-ink); }
-.dz-browser-body { padding: 12px; background: linear-gradient(180deg, #fdfdff, #f6f7fb); }
+.dz-browser-body { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 12px; background: linear-gradient(180deg, #fdfdff, #f6f7fb); }
 .dz-mini-hero {
   display: flex;
   align-items: center;
@@ -808,7 +834,7 @@ html[data-theme="dark"] .snippet-code code .tk-p { color: #64748b; }
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 8px 12px;
+  padding: 9px 102px 9px 12px;
   border-bottom: 1px solid rgba(148, 163, 184, 0.16);
   color: #94a3b8;
   font-family: var(--mono);
@@ -826,6 +852,7 @@ html[data-theme="dark"] .snippet-code code .tk-p { color: #64748b; }
 }
 .dz-json-status { margin-left: auto; color: #6ee7b7; font-weight: 600; }
 .dz-json-body {
+  flex: 1;
   margin: 0;
   padding: 11px 12px 12px;
   font-family: var(--mono);
@@ -840,7 +867,7 @@ html[data-theme="dark"] .snippet-code code .tk-p { color: #64748b; }
 .dz-json-body .p { color: #64748b; }
 
 /* 朋友动态流 */
-.dz-feed { padding: 3px 14px; }
+.dz-feed { padding: 30px 14px 6px; }
 .dz-moment { display: flex; gap: 10px; padding: 11px 0; }
 .dz-moment + .dz-moment { border-top: 1px solid #f0f2f6; }
 .dz-m-body { min-width: 0; flex: 1; }
@@ -852,7 +879,7 @@ html[data-theme="dark"] .snippet-code code .tk-p { color: #64748b; }
 
 @media (max-width: 760px) {
   .snippet { grid-template-columns: 1fr; row-gap: 12px; }
-  .snippet-demo { padding: 26px 12px 16px; }
+  .snippet-demo { min-height: 220px; }
 }
 
 /* ---------------- 版本与更新 ---------------- */
