@@ -55,11 +55,11 @@
   .hero::before{
     content:'';position:absolute;inset:0;background-image:var(--hero-cover);
     background-size:cover;background-position:center;
-    filter:blur(16px) saturate(1.05);transform:scale(1.14);opacity:.62;pointer-events:none;
+    filter:blur(16px) saturate(1.05);transform:scale(1.14);opacity:.85;pointer-events:none;
   }
   .hero::after{
     content:'';position:absolute;inset:0;pointer-events:none;
-    background:linear-gradient(105deg,rgba(255,255,255,.7),rgba(255,255,255,.28));
+    background:linear-gradient(105deg,rgba(255,255,255,.5),rgba(255,255,255,.16));
   }
   @media (prefers-color-scheme: dark){
     .hero::after{background:linear-gradient(105deg,rgba(15,19,24,.42),rgba(15,19,24,.72));}
@@ -128,7 +128,7 @@
     display:flex;align-items:center;gap:12px;padding:10px 0;
   }
   .asset-main{flex:1;min-width:0;display:flex;align-items:baseline;gap:10px;font-size:13.5px;line-height:1.6}
-  .asset-label{flex:none;color:var(--muted)}
+  .asset-label{flex:none;color:var(--muted);font-weight:500}
   .asset-val{min-width:0;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .copy-btn{
     flex:none;width:28px;height:28px;display:grid;place-items:center;border-radius:8px;
@@ -192,6 +192,8 @@
     border:1px dashed var(--line);border-radius:14px;
   }
   .foot{margin-top:26px;text-align:center;font-size:12px;color:var(--muted)}
+  /* ----- 樱花飘落 ----- */
+  .sakura{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:40}
 
   @media (max-width:920px){
     .layout{grid-template-columns:1fr;align-items:start}
@@ -279,6 +281,8 @@
 
   <p class="foot">由 Beacon Monitor 提供</p>
 </div>
+
+<canvas class="sakura" id="sakura" aria-hidden="true"></canvas>
 
 <script src="/e/apply.js" defer></script>
 <script>
@@ -507,6 +511,99 @@
       renderLinks(data.links || []);
     })
     .catch(function () {});
+})();
+</script>
+<script>
+/* 樱花飘落：canvas 绘制五瓣小花与单瓣花瓣，飘过整页 */
+(function () {
+  var cv = document.getElementById('sakura');
+  if (!cv || !cv.getContext) return;
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  var ctx = cv.getContext('2d');
+  var COLORS = ['#fff7fb', '#ffe3ee', '#ffc9d9', '#ffd8e5', '#ffffff', '#ffb8cf'];
+  var W = 0, H = 0, DPR = 1, petals = [], started = false;
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+  function make(init) {
+    var flower = Math.random() < 0.35;
+    return {
+      x: rnd(0, W), y: init ? rnd(-H, H) : rnd(-60, -10),
+      s: flower ? rnd(6.5, 11) : rnd(6, 10.5),
+      vx: rnd(-0.35, 0.35), vy: rnd(0.35, 0.95),
+      rot: rnd(0, Math.PI * 2), vr: rnd(-0.02, 0.02),
+      sway: rnd(0.4, 1.2), phase: rnd(0, Math.PI * 2),
+      alpha: rnd(0.55, 0.95), flower: flower,
+      color: COLORS[(Math.random() * COLORS.length) | 0]
+    };
+  }
+  function layout(reinit) {
+    W = window.innerWidth; H = window.innerHeight;
+    DPR = Math.min(2, window.devicePixelRatio || 1);
+    cv.width = Math.max(1, Math.round(W * DPR));
+    cv.height = Math.max(1, Math.round(H * DPR));
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    var n = Math.max(18, Math.min(52, Math.round((W * H) / 30000)));
+    if (reinit || !petals.length) {
+      petals = [];
+      for (var i = 0; i < n; i++) petals.push(make(true));
+    } else if (petals.length !== n) {
+      while (petals.length < n) petals.push(make(false));
+      if (petals.length > n) petals.length = n;
+    }
+  }
+  function drawPetal(p) {
+    var s = p.s;
+    ctx.beginPath();
+    ctx.moveTo(0, s);
+    ctx.bezierCurveTo(-s * 0.95, s * 0.35, -s * 0.78, -s * 0.72, 0, -s);
+    ctx.bezierCurveTo(s * 0.78, -s * 0.72, s * 0.95, s * 0.35, 0, s);
+    ctx.closePath();
+    ctx.fill();
+  }
+  function drawFlower(p) {
+    var s = p.s, i;
+    for (i = 0; i < 5; i++) {
+      ctx.save();
+      ctx.rotate((Math.PI * 2 / 5) * i);
+      ctx.beginPath();
+      ctx.ellipse(0, -s * 0.55, s * 0.42, s * 0.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.fillStyle = 'rgba(255,255,255,.85)';
+    ctx.beginPath();
+    ctx.arc(0, 0, s * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  var last = 0;
+  function tick(now) {
+    var dt = last ? Math.min(2, (now - last) / 16.667) : 1;
+    last = now;
+    ctx.clearRect(0, 0, W, H);
+    for (var i = 0; i < petals.length; i++) {
+      var p = petals[i];
+      p.y += p.vy * dt;
+      p.x += (p.vx + Math.sin(p.phase) * p.sway) * dt;
+      p.phase += 0.012 * dt;
+      p.rot += p.vr * dt;
+      if (p.y > H + 30) { petals[i] = make(false); continue; }
+      if (p.x < -30) p.x = W + 20;
+      else if (p.x > W + 30) p.x = -20;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.globalAlpha = p.alpha;
+      ctx.fillStyle = p.color;
+      if (p.flower) drawFlower(p); else drawPetal(p);
+      ctx.restore();
+    }
+    window.requestAnimationFrame(tick);
+  }
+  layout(true);
+  window.addEventListener('resize', function () { layout(false); });
+  if (!started) {
+    started = true;
+    window.requestAnimationFrame(tick);
+  }
 })();
 </script>
 </body>
