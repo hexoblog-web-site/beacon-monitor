@@ -1255,6 +1255,38 @@
 
   // ---------- 从 link.yml 批量导入 ----------
 
+  const friendImportModal = $('#friendImportModal');
+
+  function openFriendImport() {
+    if (!friendImportModal) return;
+    friendImportModal.hidden = false;
+    document.body.style.overflow = 'hidden';
+    const result = $('#friendImportResult');
+    if (result) result.hidden = true;
+    setTimeout(() => {
+      const text = $('#friendImportText');
+      if (text) text.focus();
+    }, 60);
+  }
+
+  function closeFriendImport() {
+    if (!friendImportModal) return;
+    friendImportModal.hidden = true;
+    document.body.style.overflow = '';
+  }
+
+  if ($('#friendImportOpenBtn')) {
+    $('#friendImportOpenBtn').addEventListener('click', openFriendImport);
+  }
+  if (friendImportModal) {
+    friendImportModal.addEventListener('click', (e) => {
+      if (e.target.closest('[data-ficlose]')) closeFriendImport();
+    });
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && friendImportModal && !friendImportModal.hidden) closeFriendImport();
+  });
+
   const friendImportFile = $('#friendImportFile');
   const friendImportText = $('#friendImportText');
   const friendImportApprove = $('#friendImportApprove');

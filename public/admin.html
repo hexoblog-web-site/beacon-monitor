@@ -810,6 +810,7 @@
               <button class="sgt-btn sgt-btn-sm" id="friendCheckAllBtn" type="button">一键检测</button>
               <a class="sgt-btn sgt-btn-ghost sgt-btn-sm" id="applyLink" href="/apply" target="_blank" rel="noopener">申请页</a>
               <button class="sgt-btn sgt-btn-primary sgt-btn-sm" id="addFriendBtn" type="button">添加友情链接</button>
+              <button class="sgt-btn sgt-btn-sm" id="friendImportOpenBtn" type="button">批量导入友链</button>
             </div>
           </div>
           <div class="sgt-toolbar sgt-friend-filter" id="friendFilterBar">
@@ -845,24 +846,6 @@
             <span id="friendPageNum"></span>
             <button type="button" id="friendNext">下一页</button>
           </div>
-        </div>
-
-        <div class="sgt-card">
-          <div class="sgt-card-title">导入 link.yml <small>粘贴或上传主题原来的 link.yml，批量写入并自动去重</small></div>
-          <div class="sgt-fhint" style="margin:0 0 12px">支持 Hexo / Butterfly 等主题的 <code>link.yml</code> 格式（<code>class_name</code> / <code>link_list</code>）、扁平列表以及 JSON。已存在的站点 URL 与文件内重复项会自动跳过，不会覆盖原有资料；单条新增仍用上方「添加友情链接」。</div>
-          <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
-            <input type="file" id="friendImportFile" accept=".yml,.yaml,.json,text/yaml,text/plain,application/json" />
-            <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#334155;cursor:pointer">
-              <input type="checkbox" id="friendImportApprove" checked />
-              直接通过审核（不勾选则进入待审核）
-            </label>
-          </div>
-          <textarea id="friendImportText" class="sgt-textarea" rows="7" style="max-width:100%" placeholder="在这里粘贴 link.yml 内容，例如：&#10;- class_name: 推荐博客&#10;  class_desc: 值得推荐的博客&#10;  link_list:&#10;    - name: 张三&#10;      link: https://example.com&#10;      avatar: https://example.com/avatar.png&#10;      descr: 一句话简介"></textarea>
-          <div style="display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap">
-            <button class="sgt-btn sgt-btn-primary sgt-btn-sm" id="friendImportBtn" type="button">开始导入</button>
-            <span class="sgt-fhint" id="friendImportHint" style="margin:0"></span>
-          </div>
-          <div class="sgt-warn" id="friendImportResult" hidden style="margin:12px 0 0"></div>
         </div>
 
         <div class="sgt-card">
@@ -1408,6 +1391,39 @@
         </div>
       </div>
     </form>
+  </div>
+
+  <!-- 批量导入友链弹窗 -->
+  <div class="modal" id="friendImportModal" hidden>
+    <div class="modal-mask" data-ficlose></div>
+    <div class="modal-panel friend-import-panel" role="dialog" aria-modal="true" aria-labelledby="friendImportTitle">
+      <header class="modal-head">
+        <div>
+          <h2 id="friendImportTitle">批量导入友链</h2>
+          <div class="sgt-fhint" style="margin:4px 0 0">粘贴或上传主题原来的 link.yml，批量写入并自动去重</div>
+        </div>
+        <button class="btn btn-ghost btn-icon" type="button" data-ficlose aria-label="关闭">
+          <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+      </header>
+      <div class="modal-body">
+        <div class="sgt-fhint" style="margin:0 0 12px">支持 Hexo / Butterfly 等主题的 <code>link.yml</code> 格式（<code>class_name</code> / <code>link_list</code>）、扁平列表以及 JSON。已存在的站点 URL 与文件内重复项会自动跳过，不会覆盖原有资料；单条新增仍用「添加友情链接」。</div>
+        <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+          <input type="file" id="friendImportFile" accept=".yml,.yaml,.json,text/yaml,text/plain,application/json" />
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#334155;cursor:pointer">
+            <input type="checkbox" id="friendImportApprove" checked />
+            直接通过审核（不勾选则进入待审核）
+          </label>
+        </div>
+        <textarea id="friendImportText" class="sgt-textarea" style="max-width:100%" rows="10" placeholder="在这里粘贴 link.yml 内容，例如：&#10;- class_name: 推荐博客&#10;  class_desc: 值得推荐的博客&#10;  link_list:&#10;    - name: 张三&#10;      link: https://example.com&#10;      avatar: https://example.com/avatar.png&#10;      descr: 一句话简介"></textarea>
+        <div style="display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap">
+          <button class="sgt-btn sgt-btn-primary sgt-btn-sm" id="friendImportBtn" type="button">开始导入</button>
+          <button class="sgt-btn sgt-btn-sm" type="button" data-ficlose>取消</button>
+          <span class="sgt-fhint" id="friendImportHint" style="margin:0"></span>
+        </div>
+        <div class="sgt-warn" id="friendImportResult" hidden style="margin:12px 0 0"></div>
+      </div>
+    </div>
   </div>
 
   <div class="toast" id="toast" hidden></div>

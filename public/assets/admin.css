@@ -247,6 +247,7 @@ tr.row-upd > td { background: color-mix(in srgb, var(--brand) 5%, transparent); 
 /* ---------------- editor ---------------- */
 
 .editor-panel { width: min(620px, 100%); }
+.friend-import-panel { width: min(760px, 100%); }
 .editor-actions {
   display: flex;
   justify-content: flex-end;
