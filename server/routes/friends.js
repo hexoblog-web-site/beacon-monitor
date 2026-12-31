@@ -68,9 +68,9 @@ router.get('/api/e/friends.json', (req, res) => {
   // site / name 是公开信息（博客首页本来就有），申请页用来展示站长信息与友链素材
   res.json({
     site: db.getSetting('site_url') || '',
-    name: db.getSetting('site_title') || '',
+    name: db.getSetting('site_name') || db.getSetting('site_title') || '',
     avatar: db.getSetting('site_avatar') || '',
-    desc: db.getSetting('site_description') || '',
+    desc: db.getSetting('site_bio') || db.getSetting('site_description') || '',
     rss: db.getSetting('site_rss') || '',
     cover: db.getSetting('site_cover') || '',
     links: friends.publicLinks(),
