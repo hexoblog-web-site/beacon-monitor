@@ -14,12 +14,23 @@
  *
  * 即：nginx 反代 / Docker 反代 → 自动记录真实访客 IP；公网直连 → 自动防 XFF 伪造，
  * 两种场景都不需要改任何配置。
+ *
+ * 关于 XFF 取值：nginx 的 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for`
+ * 会把客户端自带的 XFF 追加在真实来源**前面**（形如「攻击者伪造, 真实IP」）。
+ * 因此只能取最右侧由最近一层可信代理追加的那一段（或 nginx 强制覆盖的 X-Real-IP），
+ * 取第一段等于直接采信攻击者伪造值，可绕过所有按 IP 限流。
  */
+
+const net = require('node:net');
 
 const LOOPBACK_SET = new Set(['127.0.0.1', '::1', '0:0:0:0:0:0:0:1']);
 
 function stripV4Mapped(ip) {
   return String(ip || '').replace(/^::ffff:/i, '');
+}
+
+function isIp(s) {
+  return net.isIP(String(s || '')) !== 0;
 }
 
 function isLoopback(ip) {
@@ -44,16 +55,24 @@ function trustProxy(socketIp) {
   return isTrustedLocalProxy(socketIp);
 }
 
-/** 统一的访客来源 IP：优先取可信链路上反代传来的 XFF 第一段，否则用 TCP 层地址 */
+/** 统一的访客来源 IP：可信链路只取最近一层代理追加的最右侧地址，防客户端伪造 XFF */
 function clientIp(req) {
   const socketIp = stripV4Mapped((req && req.socket && req.socket.remoteAddress) || '');
   if (trustProxy(socketIp)) {
-    const xff = String((req && req.headers && req.headers['x-forwarded-for']) || '')
-      .split(',')[0]
-      .trim();
-    if (xff) return stripV4Mapped(xff);
+    const headers = (req && req.headers) || {};
+    // 1) XFF 最后一段：由最近一层可信代理（nginx $proxy_add_x_forwarded_for）追加，
+    //    客户端自带的伪造值只会在更左侧，不会被采信。
+    const parts = String(headers['x-forwarded-for'] || '')
+      .split(',')
+      .map((s) => stripV4Mapped(s.trim()))
+      .filter(Boolean);
+    const last = parts[parts.length - 1];
+    if (last && isIp(last)) return last;
+    // 2) 没有 XFF 时回退到 X-Real-IP（nginx 用 $remote_addr 强制覆盖，同样不可伪造）
+    const realIp = stripV4Mapped(String(headers['x-real-ip'] || '').trim());
+    if (realIp && isIp(realIp)) return realIp;
   }
-  return socketIp || String((req && req.ip) || '');
+  return socketIp || stripV4Mapped(String((req && req.ip) || ''));
 }
 
 module.exports = { isLoopback, trustProxy, clientIp, stripV4Mapped };

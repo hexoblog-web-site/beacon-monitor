@@ -19,6 +19,7 @@
 const crypto = require('crypto');
 const { db, getSetting, setSetting } = require('./db');
 const geo = require('./geo');
+const feed = require('./feed');
 const { validDay, shiftDay, diffDays, resolveRange: resolveDayRange } = require('./date-range');
 
 /** 缓存 prepared statement：traffic.js 的所有 SQL 都是固定/有限变体，避免每次调用重复编译 */
@@ -146,6 +147,7 @@ CREATE TABLE IF NOT EXISTS traffic_event (
   ip      TEXT    NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_tev_day ON traffic_event (day, type);
+CREATE INDEX IF NOT EXISTS idx_tev_uvid ON traffic_event (uvid, ts);
 
 CREATE TABLE IF NOT EXISTS traffic_peer (
   site     TEXT    NOT NULL,
@@ -1165,6 +1167,12 @@ function titleIdeas(kw, cat, zero = 0) {
   return out;
 }
 
+/** 词库自动入库上限：防止公开搜索接口被灌入海量垃圾词导致后台卡顿/膨胀 */
+function kwlibAutoMax() {
+  const n = Number(process.env.TRAFFIC_KWLIB_MAX);
+  return Number.isFinite(n) && n > 0 ? Math.trunc(n) : 5000;
+}
+
 /** 词库写入：存在则累计次数，不存在则自动分类后新增 */
 function kwlibUpsert(kwRaw, kwlRaw, zero = false, source = 'auto', now = nowSec()) {
   const kwl = kwLower(kwlRaw || kwRaw);
@@ -1175,6 +1183,10 @@ function kwlibUpsert(kwRaw, kwlRaw, zero = false, source = 'auto', now = nowSec(
   if (existing) {
     stmt('UPDATE traffic_kw SET hits = hits + 1, zero = zero + ?, last_time = ?, keyword = ? WHERE norm = ?').run(z, now, kw, kwl);
     return true;
+  }
+  if (source !== 'manual') {
+    const total = Number(stmt('SELECT COUNT(*) AS c FROM traffic_kw').get().c) || 0;
+    if (total >= kwlibAutoMax()) return false;
   }
   stmt(
     `INSERT INTO traffic_kw (keyword, norm, category, source, star, status, hits, zero, first_time, last_time, note)
@@ -1522,12 +1534,13 @@ function recordSearch(p) {
 /**
  * 供站点 / 主题在搜索前调用：返回该词是否应被拦截（命中自动识别规则或兜底屏蔽词）。
  * 命中时会顺便记录识别结果并隐藏对应历史记录。
+ * 公开接口只返回是否拦截与粗粒度原因，不回传命中的具体规则词 / 分类，避免暴露屏蔽词库。
  */
 function searchCheck(q) {
   const kw = normalizeKeyword(q);
-  if (!kw) return { blocked: false, reason: null, word: '' };
+  if (!kw) return { blocked: false, reason: null };
   const manualHit = findBlockMatch(kw, manualBlocks());
-  if (manualHit) return { blocked: true, reason: 'block', word: manualHit };
+  if (manualHit) return { blocked: true, reason: 'block' };
   const hit = autoDetect(kw);
   if (hit) {
     autoBlock(hit.word, hit.cat);
@@ -1535,11 +1548,9 @@ function searchCheck(q) {
     return {
       blocked: true,
       reason: hit.kind === 'sensitive' ? 'sensitive' : 'auto',
-      category: hit.cat,
-      word: hit.word,
     };
   }
-  return { blocked: false, reason: null, word: '' };
+  return { blocked: false, reason: null };
 }
 
 /* ================================================================
@@ -1634,6 +1645,11 @@ function beaconHandle(input, req) {
     if (!target || !/^(https?:\/\/|\/)/i.test(target)) return { ok: false, e: 'target' };
     const last = stmtLastRow.get(uvid);
     const ts = nowSec();
+    // 同一访客 30 秒内重复上报同一事件（外链/下载）直接去重，避免刷量灌表
+    const dup = stmt(
+      'SELECT 1 AS x FROM traffic_event WHERE uvid = ? AND type = ? AND page = ? AND target = ? AND ts > ? LIMIT 1'
+    ).get(uvid, type, page, target, ts - 30);
+    if (dup) return { ok: true, dedup: 1 };
     stmtEventInsert.run(ts, dayKey(ts), type, uvid, (last && last.session) || '', page, target, privacyIp(ip));
     return { ok: true };
   }
@@ -2444,9 +2460,18 @@ function siteKey() {
   return h.replace(/[^a-z0-9.\-_]/g, '').slice(0, 64) || 'site';
 }
 
-async function httpPost(url, body, contentType = 'application/json', timeoutMs = 6000, extraHeaders = {}) {
+async function httpPost(url, body, contentType = 'application/json', timeoutMs = 6000, extraHeaders = {}, depth = 0) {
   const target = String(url || '').trim();
   if (!/^https?:\/\//i.test(target)) return { ok: false, error: '推送地址无效（需 http/https）' };
+  // 防 SSRF：Webhook / 中心站地址可配置，必须拒绝内网、回环与云元数据等保留地址；
+  // 内网互推场景可设 ALLOW_PRIVATE_FETCH=1 放开。
+  if (!feed.allowPrivateFetch()) {
+    try {
+      await feed.assertPublicHost(target);
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || '推送地址被拒绝' };
+    }
+  }
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
@@ -2454,8 +2479,23 @@ async function httpPost(url, body, contentType = 'application/json', timeoutMs =
       method: 'POST',
       headers: { 'content-type': contentType, 'user-agent': `beacon-monitor-traffic/${VERSION}`, ...extraHeaders },
       body,
+      // 手动跟随重定向：每一跳都重新校验目标地址，防止 302 跳转到内网绕过检查
+      redirect: 'manual',
       signal: ctrl.signal,
     });
+    if ([301, 302, 303, 307, 308].includes(res.status)) {
+      res.body?.cancel?.().catch(() => {});
+      const loc = res.headers.get('location');
+      if (!loc) return { ok: false, status: res.status, error: `HTTP ${res.status}` };
+      if (depth >= 3) return { ok: false, error: '重定向次数过多' };
+      let next;
+      try {
+        next = new URL(loc, target).toString();
+      } catch {
+        return { ok: false, error: '重定向地址不合法' };
+      }
+      return httpPost(next, body, contentType, timeoutMs, extraHeaders, depth + 1);
+    }
     const text = await res.text().catch(() => '');
     if (res.status < 200 || res.status >= 300) {
       return { ok: false, status: res.status, error: `HTTP ${res.status}：${cut(text, 120)}` };

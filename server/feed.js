@@ -159,7 +159,10 @@ function looksLikeFeed(text) {
 // 友链申请者提交的 URL 会被服务端直接 fetch（站点检测 / feed 发现），
 // 必须拒绝指向内网 / 回环 / 链路本地等保留地址的请求，否则可用来探测内网拓扑。
 // 自托管内网互检场景可设 ALLOW_PRIVATE_FETCH=1 放开。
-const ALLOW_PRIVATE_FETCH = process.env.ALLOW_PRIVATE_FETCH === '1';
+// 用函数实时读取，便于测试与运行时开关。
+function allowPrivateFetch() {
+  return process.env.ALLOW_PRIVATE_FETCH === '1';
+}
 
 function privateFetchError(message) {
   const err = new Error(message);
@@ -213,7 +216,7 @@ async function assertPublicHost(rawUrl) {
 }
 
 async function fetchText(url, timeoutMs = 8000, depth = 0) {
-  if (!ALLOW_PRIVATE_FETCH) await assertPublicHost(url);
+  if (!allowPrivateFetch()) await assertPublicHost(url);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -344,5 +347,8 @@ module.exports = {
   mapLimit,
   cleanText,
   absolutize,
+  assertPublicHost,
+  isPrivateIp,
+  allowPrivateFetch,
   UA,
 };

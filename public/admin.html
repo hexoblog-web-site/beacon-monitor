@@ -639,7 +639,7 @@
           </div>
           <div class="sgt-card">
             <div class="sgt-card-title">怎么让分站上报到这里</div>
-            <div class="sgt-kwhint" style="margin:0">在子站「统计设置 → 多站汇总」填写中心站地址与中心站的 API 令牌，子站每天汇总出昨日数据后自动上报一次（失败每小时重试）；中心站通过 <code>/api/t/api?action=ingest&amp;token=令牌</code> 接收。</div>
+            <div class="sgt-kwhint" style="margin:0">在子站「统计设置 → 多站汇总」填写中心站地址与中心站的 API 令牌，子站每天汇总出昨日数据后自动上报一次（失败每小时重试）；中心站通过请求头 <code>X-Traffic-Token</code> 鉴权接收 <code>/api/t/api?action=ingest</code>。</div>
           </div>
         </div>
 

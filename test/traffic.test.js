@@ -131,15 +131,22 @@ test('privacyIp / clientIp / visitorId', () => {
   const req = fakeReq(CHROME, '203.0.113.9', { 'x-forwarded-for': '114.114.114.114, 10.0.0.1' });
   // 默认自动识别：公网直连不信任 XFF，取 TCP 层来源地址，防伪造
   assert.equal(traffic.clientIp(req), '203.0.113.9');
-  // 来自本机回环（nginx 等本机反代）→ 自动信任它传来的 XFF 第一段
-  const loopbackReq = fakeReq(CHROME, '127.0.0.1', { 'x-forwarded-for': '114.114.114.114, 10.0.0.1' });
-  assert.equal(traffic.clientIp(loopbackReq), '114.114.114.114');
+  // 来自本机回环（nginx 等本机反代）→ 只取 XFF 最右侧一段（nginx 追加的真实来源），
+  // 左侧客户端伪造值被忽略，无法绕过按 IP 限流
+  const loopbackReq = fakeReq(CHROME, '127.0.0.1', { 'x-forwarded-for': '1.2.3.4, 203.0.113.9' });
+  assert.equal(traffic.clientIp(loopbackReq), '203.0.113.9');
+  // nginx 强制覆盖的 X-Real-IP 同样可信（XFF 缺失时回退使用）
+  const realIpReq = fakeReq(CHROME, '127.0.0.1', { 'x-real-ip': '198.51.100.7' });
+  assert.equal(traffic.clientIp(realIpReq), '198.51.100.7');
+  // 畸形 XFF / X-Real-IP 回退到 TCP 层地址，不采信非法值
+  const badReq = fakeReq(CHROME, '127.0.0.1', { 'x-forwarded-for': 'not-an-ip', 'x-real-ip': 'bad' });
+  assert.equal(traffic.clientIp(badReq), '127.0.0.1');
   // Docker 网桥网关（宿主机 nginx 经 127.0.0.1 端口映射进来）→ 自动信任真实访客 IP
   const bridgeReq = fakeReq(CHROME, '::ffff:172.20.0.1', { 'x-forwarded-for': '114.114.114.114' });
   assert.equal(traffic.clientIp(bridgeReq), '114.114.114.114');
-  // 显式声明在可信反代之后才采信 XFF
+  // 显式声明在可信反代之后才采信 XFF（仍取最右侧，不采信伪造首段）
   process.env.TRUST_PROXY = '1';
-  assert.equal(traffic.clientIp(req), '114.114.114.114');
+  assert.equal(traffic.clientIp(req), '10.0.0.1');
   // 显式声明永不信任：即使回环来源也不采信
   process.env.TRUST_PROXY = '0';
   assert.equal(traffic.clientIp(loopbackReq), '127.0.0.1');
@@ -367,7 +374,10 @@ test('自动识别：敏感词、拆字 / 繁体、广告引流、垃圾词', ()
 
   const adCheck = traffic.searchCheck('加微信送资料');
   assert.equal(adCheck.blocked, true);
-  assert.equal(adCheck.category, '广告引流');
+  assert.equal(adCheck.reason, 'auto');
+  // 公开接口不回传命中的具体规则词与分类，避免暴露屏蔽词库
+  assert.equal(adCheck.word, undefined);
+  assert.equal(adCheck.category, undefined);
   assert.equal(traffic.searchCheck('https://spam.example.xyz/abc').blocked, true);
   assert.equal(traffic.searchCheck('联系 13800138000').blocked, true);
 
@@ -693,7 +703,21 @@ test('peerIngest / peers: 多站数据写入与聚合', () => {
   assert.ok(p.updatedAt > 0);
 });
 
+test('webhookSend / hubReport: 默认拒绝内网与云元数据地址（防 SSRF）', async () => {
+  traffic.saveSettings({
+    webhook_enabled: true,
+    webhook_url: 'http://169.254.169.254/latest/meta-data/',
+    webhook_type: 'json',
+  });
+  const r = await traffic.webhookSend(traffic.dayKey(), true);
+  assert.equal(r.ok, false);
+  assert.match(r.error, /内网|保留|拒绝/);
+  traffic.saveSettings({ webhook_enabled: false, webhook_url: '' });
+});
+
 test('webhookSend / hubReport: 本地 HTTP 服务接收推送', async () => {
+  // 本用例推送目标是本机回环，需显式放开内网访问（生产默认拦截内网地址）
+  process.env.ALLOW_PRIVATE_FETCH = '1';
   const received = [];
   const server = http.createServer((req, res) => {
     let raw = '';
@@ -754,6 +778,7 @@ test('webhookSend / hubReport: 本地 HTTP 服务接收推送', async () => {
     assert.equal(bad.ok, false);
   } finally {
     await new Promise((resolve) => server.close(resolve));
+    delete process.env.ALLOW_PRIVATE_FETCH;
     traffic.saveSettings({ webhook_enabled: false, webhook_url: '', hub_url: '', hub_token: '' });
   }
 });

@@ -6,6 +6,7 @@
  */
 
 const crypto = require('crypto');
+const { clientIp } = require('./ip-trust');
 
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
 const COOKIE_NAME = 'lh_token';
@@ -40,7 +41,14 @@ function parseCookies(header) {
   (header || '').split(';').forEach((pair) => {
     const idx = pair.indexOf('=');
     if (idx < 0) return;
-    out[pair.slice(0, idx).trim()] = decodeURIComponent(pair.slice(idx + 1).trim());
+    const raw = pair.slice(idx + 1).trim();
+    let val = raw;
+    try {
+      val = decodeURIComponent(raw);
+    } catch {
+      /* 畸形百分号编码保持原样，避免 500 */
+    }
+    out[pair.slice(0, idx).trim()] = val;
   });
   return out;
 }
@@ -75,16 +83,33 @@ const loginCleanupTimer = setInterval(() => {
 }, 10 * 60 * 1000);
 loginCleanupTimer.unref?.();
 
+// 全站失败上限：防分布式爆破（正常管理员不会触发；成功后不计入失败）
+let globalFail = { first: 0, count: 0 };
+function globalFailExceeded() {
+  const now = Date.now();
+  if (!globalFail.first || now - globalFail.first > 10 * 60 * 1000) {
+    globalFail = { first: now, count: 0 };
+  }
+  globalFail.count += 1;
+  return globalFail.count > 300;
+}
+
 function login(req, res) {
-  // 登录限流固定用 TCP 层来源地址，不受 trust proxy / XFF 伪造影响
-  const ip = (req.socket && req.socket.remoteAddress) || req.ip || 'unknown';
+  // 按真实访客 IP 限流：反代 / Docker 场景由 ip-trust 自动解析出真实来源，
+  // 不再共用 TCP 层代理地址导致「一人输错、全站被锁」。
+  const ip = clientIp(req) || 'unknown';
   if (rateLimited(ip)) return res.status(429).json({ error: '尝试次数过多，请 10 分钟后再试' });
 
   const password = String(req.body?.password || '');
   const a = Buffer.from(password);
   const b = Buffer.from(ADMIN_PASSWORD);
   const ok = a.length === b.length && crypto.timingSafeEqual(a, b);
-  if (!ok) return res.status(401).json({ error: '密码错误' });
+  if (!ok) {
+    if (globalFailExceeded()) {
+      return res.status(429).json({ error: '登录失败次数过多，请稍后再试' });
+    }
+    return res.status(401).json({ error: '密码错误' });
+  }
 
   loginAttempts.delete(ip);
   res.cookie(COOKIE_NAME, issueToken(), {

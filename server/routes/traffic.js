@@ -34,13 +34,36 @@ function scheduleTrafficMaint() {
   });
 }
 
+// 写入防护：按 IP 限流 + 全站熔断（防止换 IP / 换 vid 刷量灌库）
+function envInt(name, def) {
+  const n = Number(process.env[name]);
+  return Number.isFinite(n) && n > 0 ? Math.trunc(n) : def;
+}
+const LIMITS = {
+  beaconPerIp: envInt('TRAFFIC_RATE_PER_IP', 300),
+  beaconGlobal: envInt('TRAFFIC_RATE_GLOBAL', 3000),
+  searchPerIp: envInt('TRAFFIC_SEARCH_RATE_PER_IP', 60),
+  searchGlobal: envInt('TRAFFIC_SEARCH_RATE_GLOBAL', 300),
+  searchCheckPerIp: envInt('TRAFFIC_SEARCH_CHECK_PER_IP', 300),
+  apiFailPerIp: 20,
+};
+
 // 公开埋点：只接收计数与搜索词，不返回明细。
 router.post('/api/t/beacon', trafficTextBody, (req, res) => {
   res.set('cache-control', 'no-store');
   let out = { ok: false };
   try {
-    if (!engage.hitLimit(`tb:${traffic.clientIp(req)}`, 900)) {
-      out = traffic.beaconHandle(trafficBody(req), req) || { ok: false };
+    const body = trafficBody(req);
+    const ip = traffic.clientIp(req);
+    const action = String(body.a || '');
+    const overIp = engage.hitLimit(`tb:${ip}`, LIMITS.beaconPerIp);
+    const overGlobal = engage.hitLimit('tb:global', LIMITS.beaconGlobal);
+    const overSearch =
+      action === 'search' &&
+      (engage.hitLimit(`tbs:${ip}`, LIMITS.searchPerIp) ||
+        engage.hitLimit('tbs:global', LIMITS.searchGlobal));
+    if (!overIp && !overGlobal && !overSearch) {
+      out = traffic.beaconHandle(body, req) || { ok: false };
       if (out && out.ok) scheduleTrafficMaint();
     }
   } catch (err) {
@@ -54,24 +77,36 @@ router.post('/api/t/beacon', trafficTextBody, (req, res) => {
 router.post('/api/t/search-check', trafficTextBody, (req, res) => {
   res.set('cache-control', 'no-store');
   try {
-    if (engage.hitLimit(`ts:${traffic.clientIp(req)}`, 600)) return res.json({ blocked: false, reason: null, word: '' });
+    if (engage.hitLimit(`ts:${traffic.clientIp(req)}`, LIMITS.searchCheckPerIp)) {
+      return res.json({ blocked: false, reason: null });
+    }
     res.json(traffic.searchCheck(trafficBody(req).q));
   } catch (err) {
-    res.json({ blocked: false, reason: null, word: '' });
+    res.json({ blocked: false, reason: null });
   }
 });
 
-// 令牌开放接口：/api/t/api?action=overview|daily|pages|sources|bots|search|keywords|sessions|ingest&token=xxx
+// 令牌开放接口：令牌只从请求头读取（X-Traffic-Token / X-Sgt-Token / X-Api-Token），
+// 不接受 URL query，避免令牌进入 nginx 日志、浏览器历史与 Referer。
 function trafficApi(req, res) {
   res.set('cache-control', 'no-store');
   const body = trafficBody(req);
   const params = Object.assign({}, req.query || {}, body);
   const action = params.action;
-  const token = params.token || req.headers['x-traffic-token'] || req.headers['x-sgt-token'] || req.headers['x-api-token'] || '';
+  const token = String(
+    req.headers['x-traffic-token'] || req.headers['x-sgt-token'] || req.headers['x-api-token'] || ''
+  ).trim();
   delete params.token;
   delete params.action;
+  if (!traffic.tokenOk(token)) {
+    // 无效令牌按 IP 限流，防暴力枚举
+    if (engage.hitLimit(`ta:${traffic.clientIp(req)}`, LIMITS.apiFailPerIp)) {
+      return res.status(429).json({ error: '尝试次数过多，请稍后再试' });
+    }
+    return res.status(401).json({ error: '令牌无效' });
+  }
   try {
-    const out = traffic.publicApi(action, params, String(token || ''));
+    const out = traffic.publicApi(action, params, token);
     if (String(action) === 'ingest') scheduleTrafficMaint();
     res.json(out);
   } catch (err) {

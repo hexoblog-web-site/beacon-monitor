@@ -676,7 +676,9 @@
     }
     const base = location.origin;
     const example = $('#tfApiExample');
-    if (example) example.textContent = `${base}/api/t/api?action=overview&range=7d&token=${s.api_token || ''}`;
+    if (example) {
+      example.textContent = `curl -H "X-Traffic-Token: ${s.api_token || ''}" "${base}/api/t/api?action=overview&range=7d"`;
+    }
 
     const geo = s.geo || {};
     const gs = $('#tfGeoStatus');

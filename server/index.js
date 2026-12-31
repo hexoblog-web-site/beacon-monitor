@@ -31,6 +31,15 @@ const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 
 const app = express();
 app.disable('x-powered-by');
+// 基础安全响应头：防 MIME 嗅探、点击劫持与 Referer 泄露
+app.use((req, res, next) => {
+  res.set('x-content-type-options', 'nosniff');
+  res.set('x-frame-options', 'SAMEORIGIN');
+  res.set('content-security-policy', "frame-ancestors 'self'");
+  res.set('referrer-policy', 'strict-origin-when-cross-origin');
+  res.set('permissions-policy', 'geolocation=(), microphone=(), camera=()');
+  next();
+});
 // 访客 IP 自动识别：请求来自本机回环（nginx 等本机反代）才信任它传来的 XFF，
 // 公网直连不信任，防伪造。两种部署形态零配置，详见 server/ip-trust.js
 app.set('trust proxy', trustProxy);

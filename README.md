@@ -527,7 +527,7 @@ Markdown、邮件、任何不能跑脚本的地方都能用：
 - **外链点击与文件下载**：站外链接记 `out`，压缩包 / 文档 / 音视频等直链记 `dl`，在「会话分析」里查看
 - **访客标识**：与点赞共用 `localStorage.bm_vid`，同一访客前后端口径一致
 
-搜索前拦截（可选）：主题可以在执行搜索前调用 `POST /api/t/search-check`（`content-type: text/plain` 或 `application/json`，body `{"q":"关键词"}`），返回 `{ blocked, reason, word, category }`；命中自动识别规则（敏感词 / 广告引流 / 垃圾词）或兜底屏蔽词时 `blocked=true`，主题可据此提示并阻止搜索。不接也不影响统计。
+搜索前拦截（可选）：主题可以在执行搜索前调用 `POST /api/t/search-check`（`content-type: text/plain` 或 `application/json`，body `{"q":"关键词"}`），返回 `{ blocked, reason }`（`reason` 为 `block` / `sensitive` / `auto` 或 `null`，不回传命中的具体规则词）；命中自动识别规则（敏感词 / 广告引流 / 垃圾词）或兜底屏蔽词时 `blocked=true`，主题可据此提示并阻止搜索。不接也不影响统计。
 
 ```js
 fetch('https://你的统计服务域名/api/t/search-check', {
@@ -593,8 +593,9 @@ fetch('https://你的统计服务域名/api/t/search-check', {
 后台「统计设置」里可复制 / 重置 API 令牌。调用方式：
 
 ```bash
-curl "https://你的统计服务域名/api/t/api?action=overview&range=7d&token=令牌"
-# 也可以把令牌放请求头：X-Traffic-Token: 令牌（POST 时 token 也可放在 body）
+curl -H "X-Traffic-Token: 令牌" "https://你的统计服务域名/api/t/api?action=overview&range=7d"
+# 令牌只从请求头读取（X-Traffic-Token / X-Sgt-Token / X-Api-Token），不接受 URL query 或 body，
+# 避免令牌进入 nginx 日志、浏览器历史与 Referer
 ```
 
 | action | 参数 | 返回 |
@@ -623,7 +624,7 @@ curl "https://你的统计服务域名/api/t/api?action=overview&range=7d&token=
 ### 多站汇总
 
 - **子站**：设置里填「中心站地址」（如 `https://hub.example.com/api/t/api`）与「中心站 API 令牌」；子站每天汇总出昨日数据后自动 POST 上报（自动补 `?action=ingest`，请求头 `X-Traffic-Token`），失败每小时重试。
-- **中心站**：无需额外配置，用 `/api/t/api?action=ingest&token=自己的令牌` 接收；后台「多站汇总」按站点聚合 PV / UV / 真人 / 会话 / 跳出率 / 平均停留 / 蜘蛛 / AI / 扫描。
+- **中心站**：无需额外配置，用 `/api/t/api?action=ingest` 配合请求头 `X-Traffic-Token` 接收；后台「多站汇总」按站点聚合 PV / UV / 真人 / 会话 / 跳出率 / 平均停留 / 蜘蛛 / AI / 扫描。
 - 所有站点用同一套程序即可；从 sgtraffic（Z-BlogPHP 版）迁移过来的子站用 `X-Sgt-Token` 头同样兼容。
 
 ### IP 隐私与离线地域解析
@@ -1190,8 +1191,8 @@ beacon-monitor/
 | GET | `/api/admin/update?force=1` | 检查新版本（需登录，结果缓存 30 分钟） |
 | GET | `/t.js` | 流量统计埋点脚本（公开，CORS；与 `/assets/traffic.js` 同一份） |
 | POST | `/api/t/beacon` | 流量埋点上报：`arrive / engage / event / search`（公开，CORS，静默 204） |
-| POST | `/api/t/search-check` | 搜索词拦截检查，返回 `{blocked, reason, word}`（公开，CORS） |
-| GET/POST | `/api/t/api?action=&token=` | 流量统计开放接口（令牌鉴权，见上文「开放接口」） |
+| POST | `/api/t/search-check` | 搜索词拦截检查，返回 `{blocked, reason}`（公开，CORS） |
+| GET/POST | `/api/t/api?action=` | 流量统计开放接口（请求头令牌鉴权，见上文「开放接口」） |
 | GET | `/api/admin/traffic/overview?range=` | 数据概览（需登录；`sessions / search / kwlib / detail / bots / peers / settings` 同前缀） |
 | GET | `/api/admin/traffic/detail.csv?range=` | 访问明细 CSV 导出（需登录） |
 | PUT | `/api/admin/traffic/settings` | 保存流量统计设置 / 重置令牌 / 清理数据（需登录） |
