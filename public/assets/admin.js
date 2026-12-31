@@ -1868,8 +1868,6 @@
     $('#webhookInput').value = settings.webhook_url || '';
     $('#retentionInput').value = settings.retention_days || 90;
     $('#siteUrlInput').value = settings.site_url || '';
-    $('#siteNameInput').value = settings.site_name || '';
-    $('#siteBioInput').value = settings.site_bio || '';
     $('#siteAvatarInput').value = settings.site_avatar || '';
     $('#siteRssInput').value = settings.site_rss || '';
     $('#siteCoverInput').value = settings.site_cover || '';
@@ -1897,8 +1895,6 @@
           webhook_url: $('#webhookInput').value.trim(),
           retention_days: Number($('#retentionInput').value) || 90,
           site_url: $('#siteUrlInput').value.trim(),
-          site_name: $('#siteNameInput').value.trim(),
-          site_bio: $('#siteBioInput').value.trim(),
           site_avatar: $('#siteAvatarInput').value.trim(),
           site_rss: $('#siteRssInput').value.trim(),
           site_cover: $('#siteCoverInput').value.trim(),

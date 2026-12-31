@@ -162,9 +162,7 @@ CREATE TABLE IF NOT EXISTS cert_state (
 const DEFAULT_SETTINGS = {
   site_title: process.env.SITE_TITLE || '站点服务状态',
   site_description: process.env.SITE_DESCRIPTION || '实时监控站点与各项服务的可用性',
-  // 友链素材 / 申请页站长信息（site_url 复用站点网址）
-  site_name: process.env.SITE_NAME || '',
-  site_bio: process.env.SITE_BIO || '',
+  // 友链素材 / 申请页站长信息（名称、简介复用 site_title / site_description）
   site_avatar: process.env.SITE_AVATAR || '',
   site_rss: process.env.SITE_RSS || '',
   site_cover: process.env.SITE_COVER || '',

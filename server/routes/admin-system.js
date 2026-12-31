@@ -47,8 +47,6 @@ router.put('/api/admin/settings', requireAdmin, (req, res) => {
     'stat_enabled',
     'stat_show_pv',
     'site_url',
-    'site_name',
-    'site_bio',
     'site_avatar',
     'site_rss',
     'site_cover',
