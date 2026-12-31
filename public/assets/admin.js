@@ -1920,6 +1920,19 @@
 
   // ---------- 博客接入代码 ----------
 
+  // 轻量 HTML 代码高亮：标签 / 属性 / 字符串 / 标点分色，纯文本 URL 按字符串处理
+  function highlightSnippet(src) {
+    const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    if (src.indexOf('<') === -1) return '<span class="tk-str">' + esc(src) + '</span>';
+    let out = esc(src);
+    out = out.replace(/([a-zA-Z][\w-]*)(=)("[^"]*")/g,
+      '<span class="tk-attr">$1</span><span class="tk-p">$2</span><span class="tk-str">$3</span>');
+    out = out.replace(/(&lt;\/?)([a-zA-Z][\w-]*)/g,
+      '<span class="tk-p">$1</span><span class="tk-tag">$2</span>');
+    out = out.replace(/(\/)?&gt;/g, '<span class="tk-p">$1&gt;</span>');
+    return out;
+  }
+
   function renderSnippets() {
     const base = location.origin;
     const code = {
@@ -1946,7 +1959,7 @@
     };
     for (const [id, text] of Object.entries(code)) {
       const el = document.getElementById(id);
-      if (el) el.textContent = text;
+      if (el) el.innerHTML = highlightSnippet(text);
     }
   }
 
