@@ -688,11 +688,6 @@
         : '离线地域库不可用，地域统计将为空';
     }
 
-    const snippet = $('#tfSnippet');
-    if (snippet) {
-      const close = '<' + '/script>';
-      snippet.textContent = `<script src="${base}/t.js" data-server="${base}" data-results-selector=".search-result" defer>${close}`;
-    }
   }
 
   async function saveSettings(e) {
@@ -885,8 +880,6 @@
         } finally {
           btn.disabled = false;
         }
-      } else if (act === 'snippet-copy') {
-        copyText(($('#tfSnippet') || {}).textContent || '', '已复制接入代码');
       } else if (act === 'clear-bot') {
         if (!window.confirm('清空全部蜘蛛 / AI 爬虫 / 扫描器记录？该操作不可恢复。')) return;
         await post('/api/admin/traffic/clear', { scope: 'bot' });

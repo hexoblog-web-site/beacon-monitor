@@ -286,6 +286,23 @@ tr.row-upd > td { background: color-mix(in srgb, var(--brand) 5%, transparent); 
 
 /* ---------------- 博客接入 ---------------- */
 
+.embed-tabs { margin: -2px 0 18px; }
+.embed-note {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: var(--muted);
+}
+.embed-note code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+
 .snippets {
   display: grid;
   gap: 12px;

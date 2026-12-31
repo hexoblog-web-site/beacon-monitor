@@ -273,25 +273,6 @@
         </div>
 
         <div class="sgt-card">
-          <div class="sgt-card-title">接入代码 <small>按需复制到主题</small></div>
-          <div class="sgt-snippet">
-            <pre class="sgt-pre"><code id="snipEngage"></code></pre>
-            <button class="sgt-btn" type="button" data-copy="snipEngage">复制</button>
-          </div>
-          <div class="sgt-fhint" style="margin:10px 0 20px">① 全站引入 · 就这一行：放在所有页面底部。点赞互动、流量概览、朋友动态、友情链接申请全部由它按需接管，不用再引别的脚本</div>
-          <div class="sgt-snippet">
-            <pre class="sgt-pre"><code id="snipEngageBtn"></code></pre>
-            <button class="sgt-btn" type="button" data-copy="snipEngageBtn">复制</button>
-          </div>
-          <div class="sgt-fhint" style="margin:10px 0 20px">② 文章页按钮：放在正文结束处；内部留空时会自动渲染图标和数字</div>
-          <div class="sgt-snippet">
-            <pre class="sgt-pre"><code id="snipEngageCount"></code></pre>
-            <button class="sgt-btn" type="button" data-copy="snipEngageCount">复制</button>
-          </div>
-          <div class="sgt-fhint" style="margin:10px 0 0">③ 列表页只读数字：首页、归档卡片里用，只显示数字，点了不发请求</div>
-        </div>
-
-        <div class="sgt-card">
           <div class="sgt-card-title">数据维护 <small>操作不可恢复，请谨慎</small></div>
           <div class="sgt-maint">
             <button class="sgt-btn sgt-danger" id="statResetBtn" type="button">清空统计</button>
@@ -772,15 +753,6 @@
           </form>
 
           <div class="sgt-card">
-            <div class="sgt-card-title">Hexo 博客接入 <small>放到主题里即可开始统计</small></div>
-            <div class="sgt-snippet">
-              <pre class="sgt-pre"><code id="tfSnippet"></code></pre>
-              <button class="sgt-btn" type="button" data-tf-act="snippet-copy">复制代码</button>
-            </div>
-            <div class="sgt-fhint" style="margin-top:12px">放在主题 <code>layout/_partial/footer.ejs</code>（或 <code>after_footer.ejs</code>）的 <code>&lt;/body&gt;</code> 之前；<code>data-server</code> 填本统计服务地址；<code>data-results-selector</code> 填主题搜索结果条目的 CSS 选择器（如 <code>.search-result</code>），用来判断「搜索无结果」的关键词。PJAX / SPA 主题会自动跟随路由切换。</div>
-          </div>
-
-          <div class="sgt-card">
             <div class="sgt-card-title">数据清理 <small>操作不可恢复，请谨慎</small></div>
             <div class="sgt-maint">
               <button class="sgt-btn" type="button" data-tf-act="clear-bot">清空蜘蛛记录</button>
@@ -849,32 +821,8 @@
         </div>
 
         <div class="sgt-card">
-          <div class="sgt-card-title">友情链接展示与申请 <small>放在友情链接页或主题里</small></div>
-          <div class="sgt-snippet">
-            <pre class="sgt-pre"><code id="snipApply"></code></pre>
-            <button class="sgt-btn" type="button" data-copy="snipApply">复制</button>
-          </div>
-          <div class="sgt-fhint" style="margin:10px 0 20px">友情链接申请表单 · 只放容器：放在友情链接页上，同样不用额外引脚本。换行里的属性可以调标题和说明</div>
-          <div class="sgt-snippet">
-            <pre class="sgt-pre"><code id="snipFriendsWall"></code></pre>
-            <button class="sgt-btn" type="button" data-copy="snipFriendsWall">复制</button>
-          </div>
-          <div class="sgt-fhint" style="margin:10px 0 20px">友情链接页（替代 link.yml）· 只放容器：放在友情链接页，数据直接来自这里，加友情链接不用再改 yml、不用重新部署</div>
-          <div class="sgt-snippet">
-            <pre class="sgt-pre"><code id="snipApplyPage"></code></pre>
-            <button class="sgt-btn" type="button" data-copy="snipApplyPage">复制</button>
-          </div>
-          <div class="sgt-fhint" style="margin:10px 0 20px">申请页直链 · 零改动：不想改主题就用这个地址，自带表单和已收录站点墙</div>
-          <div class="sgt-snippet">
-            <pre class="sgt-pre"><code id="snipFriends"></code></pre>
-            <button class="sgt-btn" type="button" data-copy="snipFriends">复制</button>
-          </div>
-          <div class="sgt-fhint" style="margin:10px 0 0">友情链接数据接口：纯 JSON，给主题模板或自己写的组件用</div>
-        </div>
-
-        <div class="sgt-card">
           <div class="sgt-card-title">说明</div>
-          <div class="sgt-kwhint" style="margin:0">申请会先进入待审核，通过后才出现在友情链接墙和数据接口里；互链检测只抓对方首页与 /links /friends /link，不会打扰对方。</div>
+          <div class="sgt-kwhint" style="margin:0">申请会先进入待审核，通过后才出现在友情链接墙和数据接口里；互链检测只抓对方首页与 /links /friends /link，不会打扰对方。申请表单、友链墙、申请页直链与 JSON 接口的接入代码统一在侧边栏「博客接入 → 友情链接」中复制。</div>
         </div>
 
         <div class="sgt-foot">Beacon 友情链接管理 · 申请先审核后展示 · 互链检测不打扰对方</div>
@@ -922,17 +870,8 @@
         </div>
 
         <div class="sgt-card">
-          <div class="sgt-card-title">朋友动态页面 <small>只放容器</small></div>
-          <div class="sgt-snippet">
-            <pre class="sgt-pre"><code id="snipMoments"></code></pre>
-            <button class="sgt-btn" type="button" data-copy="snipMoments">复制</button>
-          </div>
-          <div class="sgt-fhint" style="margin-top:12px">放到 Hexo 的独立页面里。不要再引脚本，全站引入的 e.js（在「点赞互动」面板复制）会自动发现这个容器并渲染</div>
-        </div>
-
-        <div class="sgt-card">
           <div class="sgt-card-title">说明</div>
-          <div class="sgt-kwhint" style="margin:0">先在「点赞互动」面板把全站引入脚本放到所有页面底部；没提供 RSS 的站点会标灰，不会反复重试，抓取失败会标红并写明原因。</div>
+          <div class="sgt-kwhint" style="margin:0">全站引入脚本与朋友动态页面容器的接入代码统一在侧边栏「博客接入 → 点赞互动 / 朋友动态」中复制；没提供 RSS 的站点会标灰，不会反复重试，抓取失败会标红并写明原因。</div>
         </div>
 
         <div class="sgt-foot">Beacon 朋友动态 · 点「即时抓取」立刻抓取全部友情链接的最新文章，后台每 3 小时自动刷新一次</div>
@@ -1255,40 +1194,154 @@
       <div class="settings-head">
         <div>
           <h2>博客接入</h2>
-          <p>三种方式，复制粘贴到博客即可，无需改后端</p>
+          <p>各类代码调用方案，按需切换标签页复制到博客即可，无需改后端</p>
         </div>
       </div>
 
-      <div class="snippets">
-        <article class="snippet">
-          <header>
-            <div class="snippet-title">
-              <b>① 一行 script</b>
-              <span class="tag-rec">推荐</span>
-            </div>
-            <p>自动在当前位置渲染「● 所有业务正常」，跟随博客文字颜色</p>
-            <button class="btn btn-sm" type="button" data-copy="snipDot">复制</button>
-          </header>
-          <pre><code id="snipDot"></code></pre>
-        </article>
+      <div class="sgt-tabs embed-tabs" id="embedTabs" role="tablist" aria-label="接入类型">
+        <button class="tf-tab on is-active" type="button" role="tab" aria-selected="true" data-embed-tab="status">状态展示</button>
+        <button class="tf-tab" type="button" role="tab" aria-selected="false" data-embed-tab="traffic">流量统计</button>
+        <button class="tf-tab" type="button" role="tab" aria-selected="false" data-embed-tab="engage">点赞互动</button>
+        <button class="tf-tab" type="button" role="tab" aria-selected="false" data-embed-tab="friends">友情链接</button>
+        <button class="tf-tab" type="button" role="tab" aria-selected="false" data-embed-tab="moments">朋友动态</button>
+      </div>
 
-        <article class="snippet">
-          <header>
-            <div class="snippet-title"><b>② 一张图片</b></div>
-            <p>完全不用 JS，Markdown 也能直接用；圆点按状态变色</p>
-            <button class="btn btn-sm" type="button" data-copy="snipImg">复制</button>
-          </header>
-          <pre><code id="snipImg"></code></pre>
-        </article>
+      <div class="embed-pane" data-embed-pane="status">
+        <div class="snippets">
+          <article class="snippet">
+            <header>
+              <div class="snippet-title">
+                <b>① 一行 script</b>
+                <span class="tag-rec">推荐</span>
+              </div>
+              <p>自动在当前位置渲染「● 所有业务正常」，跟随博客文字颜色</p>
+              <button class="btn btn-sm" type="button" data-copy="snipDot">复制</button>
+            </header>
+            <pre><code id="snipDot"></code></pre>
+          </article>
 
-        <article class="snippet">
-          <header>
-            <div class="snippet-title"><b>③ 整块卡片嵌入</b></div>
-            <p>iframe 嵌入分组卡片与心跳条，适合独立状态页</p>
-            <button class="btn btn-sm" type="button" data-copy="snipIframe">复制</button>
-          </header>
-          <pre><code id="snipIframe"></code></pre>
-        </article>
+          <article class="snippet">
+            <header>
+              <div class="snippet-title"><b>② 一张图片</b></div>
+              <p>完全不用 JS，Markdown 也能直接用；圆点按状态变色</p>
+              <button class="btn btn-sm" type="button" data-copy="snipImg">复制</button>
+            </header>
+            <pre><code id="snipImg"></code></pre>
+          </article>
+
+          <article class="snippet">
+            <header>
+              <div class="snippet-title"><b>③ 整块卡片嵌入</b></div>
+              <p>iframe 嵌入分组卡片与心跳条，适合独立状态页</p>
+              <button class="btn btn-sm" type="button" data-copy="snipIframe">复制</button>
+            </header>
+            <pre><code id="snipIframe"></code></pre>
+          </article>
+        </div>
+      </div>
+
+      <div class="embed-pane" data-embed-pane="traffic" hidden>
+        <div class="snippets">
+          <article class="snippet">
+            <header>
+              <div class="snippet-title">
+                <b>流量统计脚本</b>
+                <span class="tag-rec">全站</span>
+              </div>
+              <p>放到主题底部即可开始统计全站流量</p>
+              <button class="btn btn-sm" type="button" data-copy="tfSnippet">复制</button>
+            </header>
+            <pre><code id="tfSnippet"></code></pre>
+          </article>
+        </div>
+        <p class="embed-note">放在主题 <code>layout/_partial/footer.ejs</code>（或 <code>after_footer.ejs</code>）的 <code>&lt;/body&gt;</code> 之前；<code>data-server</code> 填本统计服务地址；<code>data-results-selector</code> 填主题搜索结果条目的 CSS 选择器（如 <code>.search-result</code>），用来判断「搜索无结果」的关键词。PJAX / SPA 主题会自动跟随路由切换。</p>
+      </div>
+
+      <div class="embed-pane" data-embed-pane="engage" hidden>
+        <div class="snippets">
+          <article class="snippet">
+            <header>
+              <div class="snippet-title">
+                <b>① 全站引入 · 就这一行</b>
+                <span class="tag-rec">推荐</span>
+              </div>
+              <p>放在所有页面底部。点赞互动、流量概览、朋友动态、友情链接申请全部由它按需接管，不用再引别的脚本</p>
+              <button class="btn btn-sm" type="button" data-copy="snipEngage">复制</button>
+            </header>
+            <pre><code id="snipEngage"></code></pre>
+          </article>
+
+          <article class="snippet">
+            <header>
+              <div class="snippet-title"><b>② 文章页按钮</b></div>
+              <p>放在正文结束处；内部留空时会自动渲染图标和数字</p>
+              <button class="btn btn-sm" type="button" data-copy="snipEngageBtn">复制</button>
+            </header>
+            <pre><code id="snipEngageBtn"></code></pre>
+          </article>
+
+          <article class="snippet">
+            <header>
+              <div class="snippet-title"><b>③ 列表页只读数字</b></div>
+              <p>首页、归档卡片里用，只显示数字，点了不发请求</p>
+              <button class="btn btn-sm" type="button" data-copy="snipEngageCount">复制</button>
+            </header>
+            <pre><code id="snipEngageCount"></code></pre>
+          </article>
+        </div>
+      </div>
+
+      <div class="embed-pane" data-embed-pane="friends" hidden>
+        <div class="snippets">
+          <article class="snippet">
+            <header>
+              <div class="snippet-title"><b>友情链接申请表单</b></div>
+              <p>只放容器：放在友情链接页上，同样不用额外引脚本。换行里的属性可以调标题和说明</p>
+              <button class="btn btn-sm" type="button" data-copy="snipApply">复制</button>
+            </header>
+            <pre><code id="snipApply"></code></pre>
+          </article>
+
+          <article class="snippet">
+            <header>
+              <div class="snippet-title"><b>友情链接页（替代 link.yml）</b></div>
+              <p>只放容器：放在友情链接页，数据直接来自这里，加友情链接不用再改 yml、不用重新部署</p>
+              <button class="btn btn-sm" type="button" data-copy="snipFriendsWall">复制</button>
+            </header>
+            <pre><code id="snipFriendsWall"></code></pre>
+          </article>
+
+          <article class="snippet">
+            <header>
+              <div class="snippet-title"><b>申请页直链</b></div>
+              <p>零改动：不想改主题就用这个地址，自带表单和已收录站点墙</p>
+              <button class="btn btn-sm" type="button" data-copy="snipApplyPage">复制</button>
+            </header>
+            <pre><code id="snipApplyPage"></code></pre>
+          </article>
+
+          <article class="snippet">
+            <header>
+              <div class="snippet-title"><b>友情链接数据接口</b></div>
+              <p>纯 JSON，给主题模板或自己写的组件用</p>
+              <button class="btn btn-sm" type="button" data-copy="snipFriends">复制</button>
+            </header>
+            <pre><code id="snipFriends"></code></pre>
+          </article>
+        </div>
+      </div>
+
+      <div class="embed-pane" data-embed-pane="moments" hidden>
+        <div class="snippets">
+          <article class="snippet">
+            <header>
+              <div class="snippet-title"><b>朋友动态页面</b></div>
+              <p>放到 Hexo 的独立页面里。不要再引脚本，全站引入的 e.js（在「点赞互动」标签页复制）会自动发现这个容器并渲染</p>
+              <button class="btn btn-sm" type="button" data-copy="snipMoments">复制</button>
+            </header>
+            <pre><code id="snipMoments"></code></pre>
+          </article>
+        </div>
       </div>
     </section>
     </section>

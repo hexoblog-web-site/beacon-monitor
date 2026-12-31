@@ -1928,6 +1928,7 @@
       snipIframe: `<iframe src="${base}/?embed=1" loading="lazy"
   style="width:100%;height:460px;border:0;border-radius:12px"></iframe>`,
       snipEngage: `<script src="${base}/e.js" data-server="${base}" defer></script>`,
+      tfSnippet: `<script src="${base}/t.js" data-server="${base}" data-results-selector=".search-result" defer><` + `/script>`,
       snipEngageBtn: `<div class="post-actions">
   <button data-engage="like"></button>
   <button data-engage="collect"></button>
@@ -1950,6 +1951,21 @@
   }
 
   document.addEventListener('click', async (e) => {
+    const embedTab = e.target.closest('[data-embed-tab]');
+    if (embedTab) {
+      const key = embedTab.dataset.embedTab;
+      document.querySelectorAll('[data-embed-tab]').forEach((btn) => {
+        const on = btn === embedTab;
+        btn.classList.toggle('on', on);
+        btn.classList.toggle('is-active', on);
+        btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      document.querySelectorAll('[data-embed-pane]').forEach((pane) => {
+        pane.hidden = pane.dataset.embedPane !== key;
+      });
+      return;
+    }
+
     const btn = e.target.closest('[data-copy]');
     if (!btn) return;
     const codeEl = document.getElementById(btn.dataset.copy);
