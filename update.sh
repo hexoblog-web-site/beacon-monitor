@@ -28,10 +28,6 @@ PORT="$(grep -E '^HOST_PORT=' .env 2>/dev/null | cut -d= -f2- || true)"
 [ -n "${PORT}" ] || PORT=8080
 
 AUTO_UPDATE="$(grep -E '^AUTO_UPDATE=' .env 2>/dev/null | cut -d= -f2- || true)"
-PROFILE_ARGS=""
-if [ "${AUTO_UPDATE}" = "1" ]; then
-  PROFILE_ARGS="--profile auto-update"
-fi
 
 before="$(curl -fsS --max-time 5 "http://127.0.0.1:${PORT}/api/version" 2>/dev/null | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' || true)"
 
@@ -45,27 +41,33 @@ fi
 info "→ 获取新版本"
 if [ "${FORCE_BUILD}" = "0" ] && ${COMPOSE} pull --quiet beacon 2>/dev/null; then
   ok "已拉取最新镜像"
-  # shellcheck disable=SC2086
-  ${COMPOSE} ${PROFILE_ARGS} up -d --remove-orphans
+  ${COMPOSE} up -d --no-build beacon
 else
   [ "${FORCE_BUILD}" = "0" ] && warn "镜像拉取失败（可能还没发布或仓库为私有），改用本地构建"
-  # shellcheck disable=SC2086
-  ${COMPOSE} ${PROFILE_ARGS} up -d --build --remove-orphans
+  ${COMPOSE} up -d --build beacon
+fi
+
+# 自动更新容器单独启动，拉取失败不影响主服务
+if [ "${AUTO_UPDATE}" = "1" ]; then
+  if ${COMPOSE} --profile auto-update up -d watchtower >/dev/null 2>&1; then
+    ok "自动更新容器运行中"
+  else
+    warn "自动更新容器启动失败（可能 Docker Hub 不可达），主服务不受影响"
+  fi
 fi
 
 # ---------- 3. 等待就绪 ----------
 info "→ 等待服务就绪"
 READY=0
 for _ in $(seq 1 40); do
-  if curl -fsS "http://127.0.0.1:${PORT}/healthz" >/dev/null 2>&1; then READY=1; break; fi
+  if curl -fsS --max-time 3 "http://127.0.0.1:${PORT}/healthz" >/dev/null 2>&1; then READY=1; break; fi
   sleep 2
 done
 
 if [ "${READY}" != "1" ]; then
   warn "健康检查未通过，最近日志："
-  # shellcheck disable=SC2086
-  ${COMPOSE} ${PROFILE_ARGS} logs --tail=40 || true
-  die "更新失败，可用 docker compose up -d --build 重试"
+  ${COMPOSE} logs --tail=40 beacon || true
+  die "更新失败，可用 docker compose up -d --build beacon 重试"
 fi
 
 after="$(curl -fsS --max-time 5 "http://127.0.0.1:${PORT}/api/version" 2>/dev/null | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' || true)"

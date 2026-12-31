@@ -7,10 +7,12 @@
 [![Node](https://img.shields.io/badge/Node.js-20%2B-339933.svg)](package.json)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hexoblog-web-site/beacon-monitor/main/install.sh | bash
+curl -fsSL https://cdn.jsdelivr.net/gh/hexoblog-web-site/beacon-monitor@main/install.sh | bash
 ```
 
-装完打开 `http://服务器IP:8080/` 就是状态页，`/admin` 是后台（密码在安装输出和 `.env` 里）。
+装完打开 `http://服务器IP:8080/` 就是状态页，`/admin` 是后台（密码在安装输出和 `.env` 里），绑定域名反代到该端口即可。
+
+> GitHub 直连较快的机器也可以用：`curl -fsSL https://raw.githubusercontent.com/hexoblog-web-site/beacon-monitor/main/install.sh | bash`
 
 挂到博客上也只要一行：
 
@@ -60,27 +62,33 @@ curl -fsSL https://raw.githubusercontent.com/hexoblog-web-site/beacon-monitor/ma
 
 ### 方式一：一行命令（推荐）
 
+复制到服务器 SSH 窗口回车即可，全程自动：
+
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hexoblog-web-site/beacon-monitor/main/install.sh | bash
+curl -fsSL https://cdn.jsdelivr.net/gh/hexoblog-web-site/beacon-monitor@main/install.sh | bash
 ```
+
+> GitHub 直连较快的机器也可用：`curl -fsSL https://raw.githubusercontent.com/hexoblog-web-site/beacon-monitor/main/install.sh | bash`
 
 脚本自动完成：
 
-1. 检测 / 安装 Docker（已装则跳过）
-2. 下载代码到 `/opt/beacon-monitor`（无权限时退到 `~/beacon-monitor`）
-3. 生成 `.env`，**随机 12 位管理密码**
-4. 挑一个没被占用的端口（8080 → 8081 → 8090 → 18080）
-5. `docker compose up -d --build` 构建并启动
-6. 等健康检查通过，打印访问地址和密码
+1. 检测 / 安装 Docker（已装则跳过，国内默认走阿里云镜像源）
+2. 下载代码到 `/opt/beacon-monitor`（无权限时退到 `~/beacon-monitor`；GitHub 直连失败自动切换镜像源）
+3. 生成 `.env`（权限 600），**随机 12 位管理密码**
+4. 挑一个没被占用的端口（8080 → 8081 → 8090 → 18080 → 28080 → 38080）
+5. 优先拉取 CI 预构建镜像启动（失败自动回退本地构建）
+6. 单独启动自动更新容器（Docker Hub 不可达时自动关闭开关，不影响主服务）
+7. 自动尝试放行本机 ufw / firewalld 端口，等健康检查通过
+8. 打印访问地址、管理密码、以及绑定域名的 nginx 反代示例
 
-自定义密码和端口：
+自定义密码和端口（密码仅支持字母数字和 `._@%+=:,/-`）：
 
 ```bash
 ADMIN_PASSWORD=my-secret HOST_PORT=8080 \
-  bash <(curl -fsSL https://raw.githubusercontent.com/hexoblog-web-site/beacon-monitor/main/install.sh)
+  bash <(curl -fsSL https://cdn.jsdelivr.net/gh/hexoblog-web-site/beacon-monitor@main/install.sh)
 ```
 
-> 不想让脚本自动装 Docker：加 `SKIP_DOCKER_INSTALL=1`。
+> 不想让脚本自动装 Docker：加 `SKIP_DOCKER_INSTALL=1`；不想用预构建镜像、强制本地构建：加 `INSTALL_BUILD=1`。
 
 ### 方式二：docker run（镜像由 CI 构建）
 
@@ -192,7 +200,7 @@ docker run -d --name twikoo -p 127.0.0.1:8080:8080 \
 
 ```bash
 # 1. 一行安装（缺 Docker 会自动装）
-curl -fsSL https://raw.githubusercontent.com/hexoblog-web-site/beacon-monitor/main/install.sh | bash
+curl -fsSL https://cdn.jsdelivr.net/gh/hexoblog-web-site/beacon-monitor@main/install.sh | bash
 
 # 2. 看日志确认在跑
 cd /opt/beacon-monitor && docker compose logs -f --tail=50
