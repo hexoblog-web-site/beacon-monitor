@@ -220,22 +220,23 @@
       '.bma{max-width:100%;font-size:14px;line-height:1.6;color:inherit}' +
       '.bma-title{margin:0 0 6px;font-size:17px;font-weight:600}' +
       '.bma-note{margin:0 0 18px;font-size:13px;opacity:.62}' +
-      '.bma-row{display:flex;align-items:flex-start;gap:14px;margin-bottom:13px}' +
-      '.bma-row label{flex:0 0 46px;margin:0;padding-top:9px;font-size:13.5px;font-weight:600;' +
-      'opacity:.86;line-height:1.4}' +
-      '.bma-row label b{color:#e0245e;font-weight:400;margin-left:2px}' +
+      '.bma-row{display:flex;align-items:flex-start;gap:12px;margin-bottom:14px}' +
+      '.bma-row label{flex:0 0 28px;margin:0;padding-top:10px;font-size:14px;font-weight:600;' +
+      'opacity:.92;line-height:1.4;white-space:nowrap}' +
+      '.bma-row label b{display:none}' +
       '.bma-row input{flex:1 1 auto;min-width:0;width:100%;box-sizing:border-box;height:40px;' +
-      'padding:8px 12px;border-radius:8px;border:1px solid rgba(128,128,128,.26);' +
-      'background:rgba(128,128,128,.04);color:inherit;font:inherit;font-size:13.5px;outline:none;' +
+      'padding:8px 13px;border-radius:10px;border:1px solid rgba(128,128,128,.22);' +
+      'background:transparent;color:inherit;font:inherit;font-size:13.5px;outline:none;' +
       'transition:border-color .18s,box-shadow .18s,background .18s}' +
       '.bma-row input:focus{border-color:#18a999;box-shadow:0 0 0 3px rgba(24,169,153,.14);' +
-      'background:rgba(255,255,255,.5)}' +
-      '.bma-row input::placeholder{color:rgba(128,128,128,.72)}' +
-      '.bma-paste{margin-top:16px}' +
-      '.bma-paste label{display:block;margin:0 0 7px;font-size:12.5px;line-height:1.6;opacity:.64}' +
-      '.bma-paste textarea{width:100%;box-sizing:border-box;min-height:86px;padding:10px 12px;' +
-      'border-radius:8px;border:1px solid rgba(128,128,128,.26);background:rgba(128,128,128,.04);' +
-      'color:inherit;font:inherit;font-size:13px;line-height:1.7;resize:vertical;outline:none}' +
+      'background:rgba(128,128,128,.03)}' +
+      '.bma-row input::placeholder{color:rgba(128,128,128,.62)}' +
+      '.bma-paste{margin-top:16px;margin-left:40px}' +
+      '.bma-paste label{display:block;margin:0 0 7px;font-size:12.5px;line-height:1.6;' +
+      'color:rgba(24,169,153,.92);opacity:.9}' +
+      '.bma-paste textarea{width:100%;box-sizing:border-box;min-height:108px;padding:11px 13px;' +
+      'border-radius:10px;border:1px solid rgba(128,128,128,.22);background:rgba(128,128,128,.025);' +
+      'color:inherit;font:inherit;font-size:13px;line-height:1.75;resize:vertical;outline:none}' +
       '.bma-paste textarea:focus{border-color:#18a999;box-shadow:0 0 0 3px rgba(24,169,153,.14)}' +
       '.bma-paste textarea::placeholder{color:rgba(128,128,128,.72)}' +
       '.bma-fill{display:block;margin-top:6px;font-size:12px;color:#18a999;min-height:1em}' +
@@ -255,6 +256,7 @@
       '.bma-done span{font-size:13px;opacity:.66}' +
       '@media (max-width:480px){' +
       '.bma-row{display:block}.bma-row label{display:block;padding-top:0;margin-bottom:5px}' +
+      '.bma-paste{margin-left:0}' +
       '}';
     var tag = document.createElement('style');
     tag.id = 'beacon-apply-style';
@@ -276,7 +278,6 @@
         f.name +
         '">' +
         esc(f.label) +
-        (required ? '<b>*</b>' : '') +
         '</label>' +
         '<input id="bma-' +
         f.name +
@@ -298,7 +299,7 @@
     var pasteBox =
       '<div class="bma-paste">' +
       '<label for="bma-paste">✧ 粘贴友链信息，自动识别填充（名称、网址、头像、RSS、简介、邮箱）</label>' +
-      '<textarea id="bma-paste" rows="4" placeholder="把友链信息整段粘进来即可，例如：&#10;名称：张三的小站&#10;网址：https://example.com&#10;头像：https://example.com/avatar.png&#10;也支持 Markdown / yaml 格式的友链块"></textarea>' +
+      '<textarea id="bma-paste" rows="4" placeholder="把友链信息整段粘进来即可，例如：&#10;名称：张三的小站&#10;网址：https://example.com&#10;也支持 Markdown / yaml 格式的友链块"></textarea>' +
       '<span class="bma-fill" data-fill></span>' +
       '</div>';
 
