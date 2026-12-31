@@ -361,8 +361,8 @@ function apply(input, { ipHash, overwrite = false } = {}) {
 
   const info = db
     .prepare(
-      `INSERT INTO friend_link (name, url, avatar, desc, email, ip_hash, status, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)`
+      `INSERT INTO friend_link (name, url, avatar, desc, email, rss, ip_hash, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
     )
     .run(
       name,
@@ -370,6 +370,7 @@ function apply(input, { ipHash, overwrite = false } = {}) {
       cleanStr(input.avatar, 300) || null,
       cleanStr(input.desc, 120) || null,
       email || null,
+      cleanStr(input.rss, 300) || null,
       ipHash || null,
       Date.now()
     );

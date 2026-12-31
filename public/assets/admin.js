@@ -1868,6 +1868,9 @@
     $('#webhookInput').value = settings.webhook_url || '';
     $('#retentionInput').value = settings.retention_days || 90;
     $('#siteUrlInput').value = settings.site_url || '';
+    $('#siteAvatarInput').value = settings.site_avatar || '';
+    $('#siteRssInput').value = settings.site_rss || '';
+    $('#siteCoverInput').value = settings.site_cover || '';
     $('#statEnabledInput').checked = settings.stat_enabled !== '0';
     $('#statShowPvInput').checked = settings.stat_show_pv !== '0';
     $('#friendApplyInput').checked = settings.friend_apply_enabled !== '0';
@@ -1892,6 +1895,9 @@
           webhook_url: $('#webhookInput').value.trim(),
           retention_days: Number($('#retentionInput').value) || 90,
           site_url: $('#siteUrlInput').value.trim(),
+          site_avatar: $('#siteAvatarInput').value.trim(),
+          site_rss: $('#siteRssInput').value.trim(),
+          site_cover: $('#siteCoverInput').value.trim(),
           stat_enabled: $('#statEnabledInput').checked ? '1' : '0',
           stat_show_pv: $('#statShowPvInput').checked ? '1' : '0',
           friend_apply_enabled: $('#friendApplyInput').checked ? '1' : '0',

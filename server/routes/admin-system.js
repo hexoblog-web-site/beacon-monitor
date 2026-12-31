@@ -47,6 +47,9 @@ router.put('/api/admin/settings', requireAdmin, (req, res) => {
     'stat_enabled',
     'stat_show_pv',
     'site_url',
+    'site_avatar',
+    'site_rss',
+    'site_cover',
     'friend_apply_enabled',
     'friend_group_name',
     'friend_group_desc',
@@ -84,6 +87,9 @@ router.put('/api/admin/settings', requireAdmin, (req, res) => {
         } catch {
           value = 'Asia/Shanghai';
         }
+      } else if (key === 'site_avatar' || key === 'site_rss' || key === 'site_cover') {
+        const v = String(value || '').trim().slice(0, 500);
+        value = v && !/^https?:\/\//i.test(v) ? '' : v;
       }
       db.setSetting(key, String(value ?? '').slice(0, 1000));
     }

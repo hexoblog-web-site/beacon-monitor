@@ -1,5 +1,5 @@
 /*!
- * Beacon 友链申请 0.1.0 — 在博客里嵌一个申请表单
+ * Beacon 友链申请 0.2.0 — 在博客里嵌一个申请表单
  *
  * 两种用法，二选一：
  *   1) 嵌进现有页面：<div data-friend-apply></div>  然后，e.js 会自动加载本文件
@@ -38,35 +38,41 @@
   var FIELDS = [
     {
       name: 'name',
-      label: '站点名称',
-      placeholder: '比如：某某的小站',
+      label: '名称',
+      placeholder: '网站名称',
       maxlength: 40,
       required: true,
     },
     {
       name: 'url',
-      label: '站点地址',
-      placeholder: 'https://example.com',
+      label: '网址',
+      placeholder: 'https://',
       type: 'url',
       maxlength: 200,
       required: true,
     },
     {
       name: 'avatar',
-      label: '头像地址',
-      placeholder: 'https://example.com/avatar.png（选填）',
+      label: '头像',
+      placeholder: '头像 / Logo 地址（选填）',
+      maxlength: 300,
+    },
+    {
+      name: 'rss',
+      label: 'RSS',
+      placeholder: 'RSS 地址（选填）',
       maxlength: 300,
     },
     {
       name: 'desc',
-      label: '一句话介绍',
-      placeholder: '这个站在写什么（选填）',
+      label: '简介',
+      placeholder: '一句话介绍（选填）',
       maxlength: 120,
     },
     {
       name: 'email',
       label: '邮箱',
-      placeholder: '只有站长能看到（选填）',
+      placeholder: '接收审核结果（选填，不填用账号邮箱）',
       type: 'email',
       maxlength: 120,
     },
@@ -78,36 +84,178 @@
     });
   }
 
+  // ---------- 粘贴文本自动识别 ----------
+
+  var KEY_ALIASES = {
+    name: ['名称', '站点名称', '网站名称', '站名', 'name', 'title', 'sitename'],
+    url: ['网址', '站点地址', '网站地址', '地址', '链接', 'url', 'link', 'site', 'website', 'href'],
+    avatar: ['头像', '站点头像', '头像地址', '头像/logo', 'logo', 'avatar', 'icon'],
+    rss: ['rss', 'rss地址', '订阅', '订阅地址', 'feed', 'feedurl'],
+    desc: ['简介', '站点简介', '描述', '一句话介绍', '一句话简介', 'desc', 'description', 'descr', 'bio', 'intro'],
+    email: ['邮箱', '电子邮箱', 'email', 'mail', 'e-mail'],
+  };
+
+  var ALIAS_MAP = {};
+  Object.keys(KEY_ALIASES).forEach(function (key) {
+    KEY_ALIASES[key].forEach(function (alias) {
+      ALIAS_MAP[alias.toLowerCase()] = key;
+    });
+  });
+
+  function normalizeKey(raw) {
+    var k = String(raw || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[\s*_\-]+/g, '');
+    return ALIAS_MAP[k] || '';
+  }
+
+  function stripWrapping(v) {
+    return String(v == null ? '' : v)
+      .trim()
+      .replace(/^["'“”‘’`]+|["'“”‘’`]+$/g, '')
+      .trim();
+  }
+
+  function cleanUrlValue(v) {
+    var s = stripWrapping(v).replace(/[，。；;、]+$/g, '');
+    var md = s.match(/^\[[^\]]*\]\((https?:\/\/[^)\s]+)\)$/i) || s.match(/\((https?:\/\/[^)\s]+)\)/i);
+    if (md) s = md[1];
+    if (/^https?:\/\/\S+$/i.test(s)) return s;
+    return '';
+  }
+
+  function parsePaste(raw) {
+    var out = {};
+    var text = String(raw == null ? '' : raw).replace(/\r\n?/g, '\n').trim();
+    if (!text) return out;
+
+    // JSON 贴入
+    if (/^[\[{]/.test(text)) {
+      try {
+        var parsed = JSON.parse(text);
+        var obj = Array.isArray(parsed) ? parsed[0] : parsed;
+        if (obj && typeof obj === 'object') {
+          var jsonGot = false;
+          ['name', 'url', 'link', 'avatar', 'rss', 'desc', 'descr', 'description', 'email'].forEach(function (k) {
+            var target = k === 'link' ? 'url' : k === 'descr' || k === 'description' ? 'desc' : k;
+            if (obj[k] == null || out[target]) return;
+            if (target === 'url' || target === 'avatar' || target === 'rss') {
+              var clean = cleanUrlValue(obj[k]);
+              if (clean) {
+                out[target] = clean;
+                jsonGot = true;
+              }
+            } else if (String(obj[k]).trim()) {
+              out[target] = String(obj[k]).trim();
+              jsonGot = true;
+            }
+          });
+          if (jsonGot) return out;
+        }
+      } catch (err) {
+        /* 不是 JSON，继续按行解析 */
+      }
+    }
+
+    var lines = text.split('\n');
+    for (var i = 0; i < lines.length; i += 1) {
+      var line = lines[i].trim();
+      if (!line) continue;
+      line = line.replace(/^[-*•·]\s*/, '').replace(/\*\*|__/g, '').trim();
+      if (!line) continue;
+
+      // Markdown 链接：[名称](https://...)
+      var mdOnly = line.match(/^\[([^\]]{1,80})\]\((https?:\/\/[^)\s]+)\)$/i);
+      if (mdOnly) {
+        if (!out.name) out.name = mdOnly[1].trim();
+        if (!out.url) out.url = mdOnly[2];
+        continue;
+      }
+
+      var m = line.match(/^([^:：]{1,24})\s*[:：]\s*(.*)$/);
+      if (m) {
+        var key = normalizeKey(m[1]);
+        if (key && m[2] != null) {
+          var rawVal = m[2].trim();
+          if (!rawVal) continue;
+          if (key === 'url' || key === 'avatar' || key === 'rss') {
+            var u = cleanUrlValue(rawVal);
+            if (u && !out[key]) out[key] = u;
+            continue;
+          }
+          if (key === 'name') {
+            var mdName = rawVal.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/i);
+            if (mdName) {
+              if (!out.name) out.name = mdName[1].trim();
+              if (!out.url) out.url = mdName[2];
+            } else if (!out.name) {
+              out.name = stripWrapping(rawVal);
+            }
+            continue;
+          }
+          if (key === 'email') {
+            var em = stripWrapping(rawVal);
+            if (em && !out.email) out.email = em;
+            continue;
+          }
+          if (key === 'desc') {
+            if (!out.desc) out.desc = stripWrapping(rawVal);
+            continue;
+          }
+        }
+      }
+
+      // 独立一行 URL
+      if (/^https?:\/\/\S+$/i.test(line)) {
+        if (!out.url) out.url = line;
+      }
+    }
+    return out;
+  }
+
   function injectStyle() {
     if (document.getElementById('beacon-apply-style')) return;
     var css =
-      '.bma{max-width:560px;font-size:14px;line-height:1.6;color:inherit}' +
+      '.bma{max-width:100%;font-size:14px;line-height:1.6;color:inherit}' +
       '.bma-title{margin:0 0 6px;font-size:17px;font-weight:600}' +
       '.bma-note{margin:0 0 18px;font-size:13px;opacity:.62}' +
-      '.bma-row{margin-bottom:13px}' +
-      '.bma-row label{display:block;margin-bottom:5px;font-size:12.5px;opacity:.72}' +
+      '.bma-row{display:flex;align-items:flex-start;gap:14px;margin-bottom:13px}' +
+      '.bma-row label{flex:0 0 46px;margin:0;padding-top:9px;font-size:13.5px;font-weight:600;' +
+      'opacity:.86;line-height:1.4}' +
       '.bma-row label b{color:#e0245e;font-weight:400;margin-left:2px}' +
-      '.bma-row input{width:100%;box-sizing:border-box;padding:9px 12px;border-radius:9px;' +
-      'border:1px solid rgba(128,128,128,.3);background:rgba(128,128,128,.06);color:inherit;' +
-      'font:inherit;font-size:13.5px;outline:none;transition:border-color .18s,background .18s}' +
-      '.bma-row input:focus{border-color:rgba(128,128,128,.62);background:rgba(128,128,128,.1)}' +
+      '.bma-row input{flex:1 1 auto;min-width:0;width:100%;box-sizing:border-box;height:40px;' +
+      'padding:8px 12px;border-radius:8px;border:1px solid rgba(128,128,128,.26);' +
+      'background:rgba(128,128,128,.04);color:inherit;font:inherit;font-size:13.5px;outline:none;' +
+      'transition:border-color .18s,box-shadow .18s,background .18s}' +
+      '.bma-row input:focus{border-color:#18a999;box-shadow:0 0 0 3px rgba(24,169,153,.14);' +
+      'background:rgba(255,255,255,.5)}' +
       '.bma-row input::placeholder{color:rgba(128,128,128,.72)}' +
-      '.bma-foot{display:flex;align-items:center;gap:12px;margin-top:16px;flex-wrap:wrap}' +
-      // 别用 background:currentColor —— 同一规则里又设了 color 时，currentColor
-      // 会解析成刚设的那个颜色，结果白底白字，按钮直接隐形。
-      '.bma-btn{display:inline-flex;align-items:center;justify-content:center;padding:9px 20px;' +
-      'border-radius:9px;border:1px solid rgba(128,128,128,.4);background:rgba(128,128,128,.18);' +
-      'color:inherit;font:inherit;font-size:13.5px;font-weight:500;cursor:pointer;' +
-      'transition:background .18s,border-color .18s,transform .12s}' +
-      '.bma-btn:hover{background:rgba(128,128,128,.3);border-color:rgba(128,128,128,.58)}' +
-      '.bma-btn:active{transform:scale(.98)}' +
-      '.bma-btn[disabled]{opacity:.5;cursor:default}' +
-      '.bma-msg{font-size:12.5px;line-height:1.5}' +
+      '.bma-paste{margin-top:16px}' +
+      '.bma-paste label{display:block;margin:0 0 7px;font-size:12.5px;line-height:1.6;opacity:.64}' +
+      '.bma-paste textarea{width:100%;box-sizing:border-box;min-height:86px;padding:10px 12px;' +
+      'border-radius:8px;border:1px solid rgba(128,128,128,.26);background:rgba(128,128,128,.04);' +
+      'color:inherit;font:inherit;font-size:13px;line-height:1.7;resize:vertical;outline:none}' +
+      '.bma-paste textarea:focus{border-color:#18a999;box-shadow:0 0 0 3px rgba(24,169,153,.14)}' +
+      '.bma-paste textarea::placeholder{color:rgba(128,128,128,.72)}' +
+      '.bma-fill{display:block;margin-top:6px;font-size:12px;color:#18a999;min-height:1em}' +
+      '.bma-foot{display:block;margin-top:16px}' +
+      '.bma-btn{display:inline-flex;align-items:center;justify-content:center;width:100%;padding:11px 20px;' +
+      'border-radius:10px;border:1px solid #18a999;background:#18a999;' +
+      'color:#fff;font:inherit;font-size:14px;font-weight:600;cursor:pointer;letter-spacing:.2px;' +
+      'transition:background .18s,border-color .18s,transform .12s,box-shadow .18s}' +
+      '.bma-btn:hover{background:#139488;border-color:#139488;box-shadow:0 6px 16px rgba(24,169,153,.22)}' +
+      '.bma-btn:active{transform:scale(.99)}' +
+      '.bma-btn[disabled]{opacity:.55;cursor:default;box-shadow:none}' +
+      '.bma-msg{display:block;margin-top:9px;font-size:12.5px;line-height:1.5}' +
       '.bma-msg.is-error{color:#dc2626}' +
       '.bma-msg.is-ok{color:#16a34a}' +
       '.bma-done{padding:22px 18px;border-radius:12px;border:1px dashed rgba(128,128,128,.34);text-align:center}' +
       '.bma-done strong{display:block;margin-bottom:6px;font-size:15px}' +
-      '.bma-done span{font-size:13px;opacity:.66}';
+      '.bma-done span{font-size:13px;opacity:.66}' +
+      '@media (max-width:480px){' +
+      '.bma-row{display:block}.bma-row label{display:block;padding-top:0;margin-bottom:5px}' +
+      '}';
     var tag = document.createElement('style');
     tag.id = 'beacon-apply-style';
     tag.textContent = css;
@@ -147,12 +295,20 @@
       );
     }).join('');
 
+    var pasteBox =
+      '<div class="bma-paste">' +
+      '<label for="bma-paste">✧ 粘贴友链信息，自动识别填充（名称、网址、头像、RSS、简介、邮箱）</label>' +
+      '<textarea id="bma-paste" rows="4" placeholder="把友链信息整段粘进来即可，例如：&#10;名称：张三的小站&#10;网址：https://example.com&#10;头像：https://example.com/avatar.png&#10;也支持 Markdown / yaml 格式的友链块"></textarea>' +
+      '<span class="bma-fill" data-fill></span>' +
+      '</div>';
+
     return (
       (title ? '<h3 class="bma-title">' + esc(title) + '</h3>' : '') +
       (note ? '<p class="bma-note">' + esc(note) + '</p>' : '') +
       rows +
+      pasteBox +
       '<div class="bma-foot">' +
-      '<button class="bma-btn" type="submit">提交申请</button>' +
+      '<button class="bma-btn" type="submit">✈ 提交申请</button>' +
       '<span class="bma-msg" data-msg></span>' +
       '</div>'
     );
@@ -170,6 +326,44 @@
 
     var button = form.querySelector('.bma-btn');
     var msg = form.querySelector('[data-msg]');
+    var fillHint = form.querySelector('[data-fill]');
+    var pasteArea = form.querySelector('#bma-paste');
+
+    function setField(name, value) {
+      var el = form.querySelector('[name="' + name + '"]');
+      if (el && value) el.value = value;
+    }
+
+    // 粘贴/输入友链信息 → 自动识别填充
+    if (pasteArea) {
+      var timer = null;
+      var lastText = '';
+      var autoFill = function () {
+        var text = pasteArea.value;
+        if (!text.trim() || text === lastText) return;
+        lastText = text;
+        var data = parsePaste(text);
+        var filled = [];
+        FIELDS.forEach(function (f) {
+          if (data[f.name]) {
+            setField(f.name, data[f.name]);
+            filled.push(f.label);
+          }
+        });
+        if (fillHint) {
+          fillHint.textContent = filled.length
+            ? '已自动识别并填充：' + filled.join('、')
+            : '没有识别到友链字段，可直接手动填写上方表单';
+        }
+      };
+      pasteArea.addEventListener('input', function () {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(autoFill, 180);
+      });
+      pasteArea.addEventListener('paste', function () {
+        setTimeout(autoFill, 30);
+      });
+    }
 
     // 输入网址失焦时即时查重，提前告诉用户「该站点已存在」
     var urlInput = form.querySelector('[name="url"]');
@@ -274,7 +468,7 @@
               '\n\n是否申请更新它的资料？站长确认后才会生效。';
             if (!window.confirm(tip)) {
               button.disabled = false;
-              button.textContent = '提交申请';
+              button.textContent = '✈ 提交申请';
               msg.className = 'bma-msg';
               msg.textContent = '已取消';
               return null;
@@ -290,7 +484,7 @@
         })
         .catch(function (err) {
           button.disabled = false;
-          button.textContent = '提交申请';
+          button.textContent = '✈ 提交申请';
           fail(err.message || '网络不给力，稍后再试');
         });
     });
@@ -304,8 +498,9 @@
   }
 
   window.BeaconApply = {
-    version: '0.1.0',
+    version: '0.2.0',
     server: SERVER,
+    parsePaste: parsePaste,
     reload: boot,
   };
 
