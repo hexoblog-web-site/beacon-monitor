@@ -1253,6 +1253,95 @@
     }
   });
 
+  // ---------- 从 link.yml 批量导入 ----------
+
+  const friendImportFile = $('#friendImportFile');
+  const friendImportText = $('#friendImportText');
+  const friendImportApprove = $('#friendImportApprove');
+  const friendImportBtn = $('#friendImportBtn');
+  const friendImportHint = $('#friendImportHint');
+  const friendImportResult = $('#friendImportResult');
+
+  function renderFriendImportResult(res) {
+    if (!friendImportResult) return;
+    const lines = [
+      `共解析 ${res.total} 条：导入 ${res.imported} 条，跳过 ${res.skipped} 条（已存在或重复），失败 ${res.failed} 条。`,
+    ];
+    if (Array.isArray(res.errors) && res.errors.length) {
+      lines.push('失败明细（最多显示 20 条）：');
+      res.errors.forEach((e) => {
+        lines.push(`· ${e.name || '(未命名)'} ${e.url || ''}：${e.error}`);
+      });
+    }
+    friendImportResult.textContent = '';
+    lines.forEach((line) => {
+      const div = document.createElement('div');
+      div.textContent = line;
+      friendImportResult.appendChild(div);
+    });
+    friendImportResult.hidden = false;
+  }
+
+  if (friendImportFile) {
+    friendImportFile.addEventListener('change', async () => {
+      const file = friendImportFile.files && friendImportFile.files[0];
+      if (!file) return;
+      if (file.size > 512 * 1024) {
+        toast('文件太大，最大支持 512 KB', true);
+        friendImportFile.value = '';
+        return;
+      }
+      try {
+        friendImportText.value = await file.text();
+        if (friendImportHint) friendImportHint.textContent = `已读取文件：${file.name}`;
+        if (friendImportResult) friendImportResult.hidden = true;
+      } catch {
+        toast('读取文件失败，请重试或直接粘贴内容', true);
+      }
+      friendImportFile.value = '';
+    });
+  }
+
+  if (friendImportBtn) {
+    friendImportBtn.addEventListener('click', async () => {
+      const content = friendImportText.value;
+      if (!content.trim()) {
+        toast('请先粘贴 link.yml 内容或选择文件', true);
+        friendImportText.focus();
+        return;
+      }
+      const approve = friendImportApprove ? friendImportApprove.checked : true;
+      const ok = window.confirm(
+        approve
+          ? '确定导入吗？已存在的站点会自动跳过，新站点将直接通过审核。'
+          : '确定导入吗？已存在的站点会自动跳过，新站点将进入待审核。'
+      );
+      if (!ok) return;
+      friendImportBtn.disabled = true;
+      const oldText = friendImportBtn.textContent;
+      friendImportBtn.textContent = '导入中…';
+      try {
+        const res = await api('/api/admin/friends/import', {
+          method: 'POST',
+          body: { content, approve },
+        });
+        renderFriendImportResult(res);
+        toast(`导入完成：新增 ${res.imported} 条`);
+        if (res.imported > 0) {
+          friendFilter = 'all';
+          friendPage = 1;
+          await Promise.all([loadFriends(), loadMoments()]);
+          api('/api/admin/friends/fetch', { method: 'POST' }).catch(() => {});
+        }
+      } catch (err) {
+        toast(err.message, true);
+      } finally {
+        friendImportBtn.disabled = false;
+        friendImportBtn.textContent = oldText;
+      }
+    });
+  }
+
   // ---------- 友圈文章 ----------
 
   const MOMENT_PAGE_SIZE = 10;

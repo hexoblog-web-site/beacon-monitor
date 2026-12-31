@@ -43,7 +43,7 @@ app.use((req, res, next) => {
 // 访客 IP 自动识别：请求来自本机回环（nginx 等本机反代）才信任它传来的 XFF，
 // 公网直连不信任，防伪造。两种部署形态零配置，详见 server/ip-trust.js
 app.set('trust proxy', trustProxy);
-app.use(express.json({ limit: '128kb' }));
+app.use(express.json({ limit: '1mb' }));
 
 // ---------- 跨域规则 ----------
 // 公开只读接口允许外部页面（博客、README 徽章）跨域调用

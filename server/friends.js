@@ -10,6 +10,7 @@
 const crypto = require('crypto');
 const { db, getSetting } = require('./db');
 const feed = require('./feed');
+const { parseLinkYml } = require('./link-yml');
 
 const POST_PER_FRIEND = 20;
 const POST_TOTAL = 500;
@@ -235,6 +236,51 @@ function createLink(input, { overwrite = false } = {}) {
     .run(row);
 
   return getLink(info.lastInsertRowid);
+}
+
+/**
+ * 批量导入 link.yml：解析文本 → 校验 URL → 自动去重（已存在或文件内重复的跳过）→ 写入。
+ * approve=true 直接通过审核，否则进入待审核队列。返回导入统计与失败明细。
+ */
+function importLinks(text, { approve = false } = {}) {
+  const items = parseLinkYml(text);
+  if (items.length > 2000) throw new Error('一次最多导入 2000 条友链，请拆分文件后重试');
+
+  const result = { total: items.length, imported: 0, skipped: 0, failed: 0, errors: [] };
+  const seen = new Set();
+  const status = approve ? 'approved' : 'pending';
+
+  for (const item of items) {
+    if (seen.has(item.url)) {
+      result.skipped += 1;
+      continue;
+    }
+    seen.add(item.url);
+    try {
+      createLink(
+        {
+          name: item.name,
+          url: item.url,
+          avatar: item.avatar,
+          desc: item.desc,
+          group_name: item.group,
+          status,
+        },
+        { overwrite: false }
+      );
+      result.imported += 1;
+    } catch (err) {
+      if (err.code === 'DUPLICATE') {
+        result.skipped += 1;
+      } else {
+        result.failed += 1;
+        if (result.errors.length < 20) {
+          result.errors.push({ name: item.name || '', url: item.url || '', error: err.message });
+        }
+      }
+    }
+  }
+  return result;
 }
 
 function updateLink(id, input) {
@@ -828,6 +874,7 @@ module.exports = {
   listLinks,
   getLink,
   createLink,
+  importLinks,
   updateLink,
   deleteLink,
   apply,

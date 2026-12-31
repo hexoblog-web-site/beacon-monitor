@@ -680,15 +680,18 @@ curl -H "X-Traffic-Token: 令牌" "https://你的统计服务域名/api/t/api?ac
 
 两个面板各管一摊：**友链**只负责添加和删减友情链接的博客（申请审核、友链墙、互链检测、申请页），**朋友圈**只负责调用友链博客的网站内容（抓取已通过友链的 RSS 并聚合成朋友圈）。把「写好友链 → 提交 JSON 给朋友圈程序 → 它去抓 RSS」这套流程，收进同一个容器。
 
-### 三种来源，可以混用
+### 四种来源，可以混用
 
 | 来源 | 做法 |
 | --- | --- |
 | 公开申请 | 博客友链页放个表单，提交后进待审队列，你后台点「通过」才会出现 |
 | 后台录入 | 后台「添加友链」直接填，默认就是已通过 |
+| 批量导入 | 后台「导入 link.yml」粘贴或上传原来的 `link.yml`，自动去重、可选直接通过审核 |
 | 别人给 RSS | 编辑友链时手填 RSS 地址，跳过自动发现 |
 
 申请接口是 `POST /api/e/friend-apply`，字段 `name` / `url` / `desc` / `avatar` / `email`（后三个可选）。同一站点不能重复提交，同一 IP 十分钟最多 5 次。
+
+**从 link.yml 批量导入**：后台「友情链接」页的「导入 link.yml」卡片里，可以上传 `.yml` 文件或直接粘贴内容，支持 Hexo / Butterfly 主题的 `class_name` + `link_list` 结构、扁平列表（每项直接带 `name` / `link` / `avatar` / `descr` / `group`）以及 JSON。未勾选「直接通过审核」时新站点进入待审核队列；已存在的站点 URL 和文件内重复项自动跳过，不会覆盖原有资料；逐条新增仍用右上角「添加友情链接」。导入接口：`POST /api/admin/friends/import`，请求体 `{ "content": "link.yml 文本", "approve": true }`，返回 `{ total, imported, skipped, failed, errors }`。
 
 ### 审核与互链检测
 
@@ -1181,6 +1184,7 @@ beacon-monitor/
 | GET | `/e/apply.js` | 友链申请表单模块（通常由 `e.js` 按需加载，公开，CORS） |
 | GET | `/e/friends.js` | 友链墙渲染模块，可替代主题的 link.yml（通常由 `e.js` 按需加载） |
 | GET/POST | `/api/admin/friends` | 友链列表 / 手动新增（需登录） |
+| POST | `/api/admin/friends/import` | 从 link.yml 批量导入，自动去重，可设 `approve` 直接通过审核（需登录） |
 | PUT/DELETE | `/api/admin/friends/:id` | 修改 / 删除（连带删文章） |
 | POST | `/api/admin/friends/:id/review` | 审核通过 / 拒绝 |
 | POST | `/api/admin/friends/:id/check` | 互链检测 + 自动发现 RSS |
