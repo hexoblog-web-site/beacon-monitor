@@ -25,6 +25,10 @@ services:
       SITE_DESCRIPTION: ${SITE_DESCRIPTION:-实时监控站点与各项服务的可用性}
       FOOTER_TEXT: ${FOOTER_TEXT:-}
       WEBHOOK_URL: ${WEBHOOK_URL:-}
+      # 访客 IP 识别方式，默认 auto 自动识别（本机反代自动取真实 IP，直连自动防伪造），无需改动
+      TRUST_PROXY: ${TRUST_PROXY:-auto}
+      # 友链检测允许访问内网地址（自托管内网互检才开启，默认关闭以防护 SSRF）
+      ALLOW_PRIVATE_FETCH: ${ALLOW_PRIVATE_FETCH:-0}
       # 自动发现：1 开启（默认），0 关闭
       AUTO_DISCOVER: ${AUTO_DISCOVER:-1}
       # 自动更新：1 表示已启用 watchtower（后台会提示"会自动升级"），0 只能手动更新

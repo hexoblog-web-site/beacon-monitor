@@ -18,6 +18,7 @@
  */
 
 const http = require('http');
+const https = require('https');
 const net = require('net');
 
 const db = require('./db');
@@ -153,33 +154,94 @@ function decodeEntities(str) {
     .trim();
 }
 
-async function probeHttp(url, timeout = 4500) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeout);
-  try {
-    const res = await fetch(url, {
-      redirect: 'follow',
-      signal: controller.signal,
-      headers: { 'user-agent': UA, accept: 'text/html,application/json;q=0.9,*/*;q=0.8' },
+/**
+ * 原生模块探测（不用 fetch）：https 端口上的证书 CN 不可能是 host.docker.internal，
+ * fetch 会校验证书导致 443/8443 的握手必然失败、端口永远发现不了，这里放行证书不匹配。
+ * 跟随最多 3 次重定向，响应体只取前 30KB 用于提取标题。
+ */
+/**
+ * 是否允许忽略证书校验的目标：仅限本机/内网地址（host.docker.internal、IP、localhost 等）。
+ * 公网域名仍严格校验证书——否则坏证书站点会被收录成监控项，随后在常规探测里持续报 DOWN 误告警。
+ */
+function isLocalishHost(u) {
+  const h = String(u.hostname || '').replace(/^\[|\]$/g, '');
+  return h === GATEWAY || h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal') || net.isIP(h) !== 0;
+}
+
+function rawProbe(targetUrl, timeout, depth = 0) {
+  return new Promise((resolve) => {
+    let u;
+    try {
+      u = new URL(targetUrl);
+    } catch {
+      return resolve(null);
+    }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return resolve(null);
+    const mod = u.protocol === 'https:' ? https : http;
+    const req = mod.request(
+      {
+        hostname: u.hostname,
+        port: u.port || (u.protocol === 'https:' ? 443 : 80),
+        path: (u.pathname || '/') + (u.search || ''),
+        method: 'GET',
+        timeout,
+        rejectUnauthorized: !isLocalishHost(u), // 本机/内网地址放行自签，公网域名仍严格校验
+        headers: { 'user-agent': UA, accept: 'text/html,application/json;q=0.9,*/*;q=0.8' },
+      },
+      (res) => {
+        if (
+          res.statusCode >= 300 &&
+          res.statusCode < 400 &&
+          res.headers.location &&
+          depth < 3
+        ) {
+          res.resume();
+          let next;
+          try {
+            next = new URL(res.headers.location, u).toString();
+          } catch {
+            return resolve(null);
+          }
+          return resolve(rawProbe(next, timeout, depth + 1));
+        }
+        const contentType = res.headers['content-type'] || '';
+        if (!/text\/html|text\/plain|application\/xhtml/i.test(contentType)) {
+          res.resume();
+          return resolve({ status: res.statusCode, title: '', contentType });
+        }
+        let data = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => {
+          data += chunk;
+          if (data.length > 30000) req.destroy();
+        });
+        res.on('end', () => {
+          const match = data.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+          resolve({
+            status: res.statusCode,
+            title: match ? decodeEntities(match[1]).slice(0, 40) : '',
+            contentType,
+          });
+        });
+        res.on('error', () => resolve(null));
+      }
+    );
+    req.on('timeout', () => {
+      req.destroy();
+      resolve(null);
     });
-    if (res.status >= 400) {
-      res.body?.cancel().catch(() => {});
-      return null;
-    }
-    const type = res.headers.get('content-type') || '';
-    let title = '';
-    if (/text\/html|text\/plain|application\/xhtml/i.test(type)) {
-      const text = (await res.text()).slice(0, 30000);
-      const match = text.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-      if (match) title = decodeEntities(match[1]).slice(0, 40);
-    } else {
-      res.body?.cancel().catch(() => {});
-    }
-    return { status: res.status, title, contentType: type };
+    req.on('error', () => resolve(null));
+    req.end();
+  });
+}
+
+async function probeHttp(url, timeout = 4500) {
+  try {
+    const out = await rawProbe(url, timeout);
+    if (!out || out.status >= 400) return null;
+    return out;
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
   }
 }
 

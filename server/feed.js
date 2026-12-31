@@ -5,6 +5,9 @@
  * 目标不是「完整实现规范」，而是把各类博客的 feed 尽量都读出来。
  */
 
+const dns = require('node:dns').promises;
+const net = require('node:net');
+
 const UA =
   'Mozilla/5.0 (compatible; BeaconMonitor/1.0; +https://github.com/hexoblog-web-site/beacon-monitor)';
 
@@ -152,7 +155,65 @@ function looksLikeFeed(text) {
   return /<(rss|feed|channel)[\s>]/i.test(text);
 }
 
-async function fetchText(url, timeoutMs = 8000) {
+// ---------- SSRF 防护 ----------
+// 友链申请者提交的 URL 会被服务端直接 fetch（站点检测 / feed 发现），
+// 必须拒绝指向内网 / 回环 / 链路本地等保留地址的请求，否则可用来探测内网拓扑。
+// 自托管内网互检场景可设 ALLOW_PRIVATE_FETCH=1 放开。
+const ALLOW_PRIVATE_FETCH = process.env.ALLOW_PRIVATE_FETCH === '1';
+
+function privateFetchError(message) {
+  const err = new Error(message);
+  err.code = 'SSRF_BLOCKED';
+  return err;
+}
+
+function isPrivateIpv4(ip) {
+  const parts = ip.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+  const [a, b] = parts;
+  if (a === 0 || a === 10 || a === 127) return true; // 未指定 / 内网 / 回环
+  if (a === 169 && b === 254) return true; // 链路本地
+  if (a === 172 && b >= 16 && b <= 31) return true; // 内网
+  if (a === 192 && b === 168) return true; // 内网
+  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+  return false;
+}
+
+function isPrivateIp(ip) {
+  if (net.isIPv4(ip)) return isPrivateIpv4(ip);
+  const low = String(ip).toLowerCase().replace(/^\[|\]$/g, '');
+  if (low === '::' || low === '::1') return true; // 未指定 / 回环
+  if (/^f[cd]/.test(low)) return true; // fc00::/7 唯一本地 + fe80::/10 链路本地
+  const mapped = low.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/); // IPv4 映射地址
+  if (mapped) return isPrivateIpv4(mapped[1]);
+  return false;
+}
+
+/** 请求前校验目标主机：字面 IP 直接判，域名先解析再判所有地址 */
+async function assertPublicHost(rawUrl) {
+  let u;
+  try {
+    u = new URL(rawUrl);
+  } catch {
+    throw privateFetchError('地址不合法');
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+    throw privateFetchError('地址不合法');
+  }
+  const host = u.hostname.replace(/^\[|\]$/g, '');
+  if (net.isIP(host)) {
+    if (isPrivateIp(host)) throw privateFetchError('目标地址指向内网或保留地址，已被拒绝');
+    return;
+  }
+  const addrs = await dns.lookup(host, { all: true }).catch(() => null);
+  if (!addrs || !addrs.length) throw privateFetchError('无法解析目标域名');
+  if (addrs.some((a) => isPrivateIp(a.address))) {
+    throw privateFetchError('目标地址指向内网或保留地址，已被拒绝');
+  }
+}
+
+async function fetchText(url, timeoutMs = 8000, depth = 0) {
+  if (!ALLOW_PRIVATE_FETCH) await assertPublicHost(url);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -161,15 +222,23 @@ async function fetchText(url, timeoutMs = 8000) {
         'user-agent': UA,
         accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, text/html, */*',
       },
-      redirect: 'follow',
+      // 手动跟随 30x：每一跳重新过一遍内网地址检查，防止重定向到内网绕过校验
+      redirect: 'manual',
       signal: controller.signal,
     });
+    if ([301, 302, 303, 307, 308].includes(res.status) && res.headers.get('location')) {
+      res.body?.cancel().catch(() => {});
+      if (depth >= 4) throw new Error('重定向次数过多');
+      const next = new URL(res.headers.get('location'), url).toString();
+      return await fetchText(next, timeoutMs, depth + 1);
+    }
     if (!res.ok) throw new Error(`对方返回 HTTP ${res.status}`);
     return await res.text();
   } catch (err) {
     if (err && (err.name === 'AbortError' || err.code === 'ABORT_ERR')) {
       throw new Error(`请求超时（${Math.round(timeoutMs / 1000)} 秒）`);
     }
+    if (err && err.code === 'SSRF_BLOCKED') throw err;
     if (err && /fetch failed|ENOTFOUND|ECONNREFUSED|CERT/i.test(err.message || '')) {
       throw new Error('无法连接到对方站点');
     }

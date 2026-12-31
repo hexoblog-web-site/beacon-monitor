@@ -302,12 +302,27 @@ async function dispatch(event, opts = {}) {
   if (!channels.length) return [];
 
   const results = [];
+  // 各渠道并行发送：单个渠道超时重试（最坏约 25s）不再拖慢排在后面的渠道
+  const tasks = [];
   for (const channel of channels) {
     if (inCooldown(channel, event, now)) {
       console.log(`[notify] 冷却中跳过 channel#${channel.id} ${event.kind}`);
       continue;
     }
-    const result = await sendWithRetry(channel, event);
+    tasks.push(
+      sendWithRetry(channel, event)
+        .then((result) => ({ channel, result }))
+        .catch((err) => ({ channel, result: { ok: false, error: err.message || '发送失败' } }))
+    );
+  }
+  // 按 Promise.allSettled 汇总，单渠道异常不影响其它渠道的结果
+  const settled = await Promise.allSettled(tasks);
+  for (const item of settled) {
+    if (item.status !== 'fulfilled') {
+      console.warn(`[notify] 渠道发送异常: ${item.reason && item.reason.message}`);
+      continue;
+    }
+    const { channel, result } = item.value;
     logNotification(channel, event, result, opts.monitorId);
     markChannelHealth(channel, result);
     if (!result.ok) {

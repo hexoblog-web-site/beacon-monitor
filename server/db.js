@@ -12,6 +12,7 @@ db.pragma('journal_mode = WAL');
 db.pragma('synchronous = NORMAL');
 db.pragma('foreign_keys = ON');
 
+function migrateCore() {
 db.exec(`
 CREATE TABLE IF NOT EXISTS monitors (
   id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -130,7 +131,6 @@ CREATE TABLE IF NOT EXISTS cert_state (
 `);
 
 // ---------- 轻量迁移（兼容旧数据库） ----------
-(function migrate() {
   const cols = db.prepare('PRAGMA table_info(monitors)').all().map((c) => c.name);
   if (!cols.includes('source')) {
     db.exec("ALTER TABLE monitors ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'");
@@ -151,7 +151,13 @@ CREATE TABLE IF NOT EXISTS cert_state (
   if (!checkCols.includes('in_maint')) {
     db.exec('ALTER TABLE checks ADD COLUMN in_maint INTEGER NOT NULL DEFAULT 0');
   }
-})();
+
+  getSettingStmt = db.prepare("SELECT value FROM settings WHERE key = ?");
+  setSettingStmt = db.prepare(
+    "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+  );
+}
+
 
 const DEFAULT_SETTINGS = {
   site_title: process.env.SITE_TITLE || '站点服务状态',
@@ -167,13 +173,11 @@ const DEFAULT_SETTINGS = {
   cert_alert_days: '30,14,7,3,1',
   cert_check_hours: '6',
   // ---- 维护窗口 ----
-  maint_timezone: 'Asia/Shanghai',
+  maint_timezone: process.env.TZ || 'Asia/Shanghai',
 };
 
-const getSettingStmt = db.prepare('SELECT value FROM settings WHERE key = ?');
-const setSettingStmt = db.prepare(
-  'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
-);
+let getSettingStmt = null;
+let setSettingStmt = null;
 
 function getSetting(key, fallback = null) {
   const row = getSettingStmt.get(key);
@@ -395,6 +399,7 @@ function ensureSeed() {
 }
 
 module.exports = {
+  migrateCore,
   db,
   DATA_DIR,
   getSetting,

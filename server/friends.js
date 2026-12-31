@@ -15,6 +15,7 @@ const POST_PER_FRIEND = 20;
 const POST_TOTAL = 500;
 const FETCH_CONCURRENCY = 3;
 
+function migrateSchema() {
 db.exec(`
 CREATE TABLE IF NOT EXISTS friend_link (
   id              INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -51,7 +52,7 @@ CREATE INDEX IF NOT EXISTS idx_friend_post_link ON friend_post (link_id);
   `);
 
 // ---------- 轻量迁移：friend_link 增加 group_name 分组列 ----------
-(function migrateFriendLink() {
+// 轻量迁移：friend_link 增加分组等列（仅执行一次，幂等）
   const cols = db.prepare('PRAGMA table_info(friend_link)').all().map((c) => c.name);
   if (!cols.includes('group_name')) {
     db.exec("ALTER TABLE friend_link ADD COLUMN group_name TEXT NOT NULL DEFAULT '未分组'");
@@ -68,21 +69,21 @@ CREATE INDEX IF NOT EXISTS idx_friend_post_link ON friend_post (link_id);
       "SELECT id, note FROM friend_link WHERE (group_name IS NULL OR group_name = '未分组') AND note LIKE '%分组:%'"
     )
     .all();
-  if (!rows.length) return;
-  const upd = db.prepare('UPDATE friend_link SET group_name = ? WHERE id = ?');
-  const tx = db.transaction(() => {
-    for (const r of rows) {
-      const i = r.note.indexOf('分组:');
-      if (i < 0) continue;
-      let g = r.note.slice(i + 3);
-      const bar = g.indexOf(' | ');
-      if (bar >= 0) g = g.slice(0, bar);
-      g = g.trim();
-      if (g) upd.run(g, r.id);
-    }
-  });
-  tx();
-})();
+  if (rows.length) {
+    const upd = db.prepare('UPDATE friend_link SET group_name = ? WHERE id = ?');
+    const tx = db.transaction(() => {
+      for (const r of rows) {
+        const i = r.note.indexOf('分组:');
+        if (i < 0) continue;
+        let g = r.note.slice(i + 3);
+        const bar = g.indexOf(' | ');
+        if (bar >= 0) g = g.slice(0, bar);
+        g = g.trim();
+        if (g) upd.run(g, r.id);
+      }
+    });
+    tx();
+  }
 
 // ---------- 待确认更新队列 ----------
 // 同一个 URL 只想改个别字段（头像/简介等）时，不直接覆盖原记录，
@@ -104,6 +105,8 @@ CREATE TABLE IF NOT EXISTS friend_link_update (
 );
 CREATE INDEX IF NOT EXISTS idx_friend_link_update_link ON friend_link_update (link_id);
 `);
+
+}
 
 const STATUSES = ['pending', 'approved', 'rejected'];
 
@@ -140,12 +143,15 @@ function myHost() {
 
 // ---------- 友链 CRUD ----------
 
-const listAllStmt = db.prepare(
+let listAllStmt, listByStatus, getStmt, getByUrlStmt;
+function prepareFriendStmts() {
+listAllStmt = db.prepare(
   'SELECT * FROM friend_link WHERE status = ? ORDER BY created_at DESC'
 );
-const listByStatus = db.prepare('SELECT * FROM friend_link ORDER BY created_at DESC');
-const getStmt = db.prepare('SELECT * FROM friend_link WHERE id = ?');
-const getByUrlStmt = db.prepare('SELECT * FROM friend_link WHERE url = ?');
+listByStatus = db.prepare('SELECT * FROM friend_link ORDER BY created_at DESC');
+getStmt = db.prepare('SELECT * FROM friend_link WHERE id = ?');
+getByUrlStmt = db.prepare('SELECT * FROM friend_link WHERE url = ?');
+}
 
 function listLinks(status) {
   if (status && STATUSES.includes(status)) return listAllStmt.all(status);
@@ -812,7 +818,13 @@ function stats() {
   return { pending, approved, posts, broken, updates };
 }
 
+function migrate() {
+  migrateSchema();
+  prepareFriendStmts();
+}
+
 module.exports = {
+  migrate,
   listLinks,
   getLink,
   createLink,

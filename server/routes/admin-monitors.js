@@ -1,0 +1,118 @@
+'use strict';
+
+/** 监控项 / 自动发现 / 证书 管理路由 */
+
+const express = require('express');
+const db = require('../db');
+const { statusOf } = require('../checker');
+const scheduler = require('../scheduler');
+const discovery = require('../discovery');
+const certwatch = require('../certwatch');
+const { requireAdmin } = require('../auth');
+const { invalidateStatusCache } = require('../status-service');
+
+const router = express.Router();
+
+function assertUrl(raw) {
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error('URL 格式不正确');
+  }
+  if (!/^https?:$/.test(url.protocol)) throw new Error('只支持 http / https 地址');
+  return url.toString();
+}
+
+router.get('/api/admin/monitors', requireAdmin, (req, res) => {
+  const rows = db.listMonitors(false).map((m) => ({
+    ...m,
+    status: statusOf(m),
+    uptime24h: (() => {
+      const s = db.uptimeSince(m.id, Date.now() - 86400000);
+      return s.pct == null ? null : Math.round(s.pct * 100) / 100;
+    })(),
+  }));
+  res.json({ monitors: rows });
+});
+
+router.post('/api/admin/monitors', requireAdmin, (req, res) => {
+  let url;
+  try {
+    url = assertUrl(String(req.body?.url || ''));
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
+  }
+  const monitor = db.createMonitor({ ...req.body, url });
+  invalidateStatusCache();
+  res.json({ monitor });
+});
+
+router.put('/api/admin/monitors/:id', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  if (!db.getMonitor(id)) return res.status(404).json({ error: '监控不存在' });
+
+  let url;
+  try {
+    url = assertUrl(String(req.body?.url || ''));
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
+  }
+  const monitor = db.updateMonitor(id, { ...req.body, url });
+  invalidateStatusCache();
+  res.json({ monitor });
+});
+
+router.delete('/api/admin/monitors/:id', requireAdmin, (req, res) => {
+  const monitor = db.getMonitor(Number(req.params.id));
+  if (!monitor) return res.status(404).json({ error: '监控不存在' });
+  // 自动发现的地址被手动删除后加入忽略名单，避免下次扫描又冒出来
+  if (monitor.source === 'auto') db.ignoreDiscoveryUrl(monitor.url);
+  db.deleteMonitor(monitor.id);
+  invalidateStatusCache();
+  res.json({ ok: true });
+});
+
+router.get('/api/admin/discover', requireAdmin, (req, res) => {
+  const rows = db.listMonitors(false).filter((m) => m.source === 'auto');
+  res.json({ ...discovery.status(), autoMonitors: rows.length });
+});
+
+router.post('/api/admin/discover', requireAdmin, async (req, res, next) => {
+  try {
+    const result = await discovery.run({ manual: true });
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/api/admin/monitors/:id/check', requireAdmin, async (req, res, next) => {
+  try {
+    const result = await scheduler.runNow(Number(req.params.id));
+    if (!result) return res.status(400).json({ error: '检测未执行（监控不存在或正在检测中）' });
+    invalidateStatusCache(); // 手动立即检测后，公开状态页下次请求立即反映最新结果
+    res.json({ result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/api/admin/cert', requireAdmin, (req, res) => {
+  res.set('cache-control', 'no-store');
+  res.json({
+    enabled: db.getSetting('cert_alert_enabled') !== '0',
+    thresholds: certwatch.thresholds(),
+    items: certwatch.listCertState(),
+  });
+});
+
+router.post('/api/admin/cert/check', requireAdmin, async (req, res, next) => {
+  try {
+    res.json(await certwatch.scanCertificates({ force: true }));
+  } catch (err) {
+    next(err);
+  }
+});
+
+module.exports = router;

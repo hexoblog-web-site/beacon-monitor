@@ -1,0 +1,283 @@
+'use strict';
+
+/** 友链申请与友圈聚合路由 */
+
+const path = require('path');
+const crypto = require('crypto');
+const express = require('express');
+const db = require('../db');
+const engage = require('../engage');
+const friends = require('../friends');
+const { requireAdmin } = require('../auth');
+
+const PUBLIC_DIR = path.join(__dirname, '..', '..', 'public');
+const router = express.Router();
+
+function friendIpHash(req) {
+  return crypto
+    .createHash('sha256')
+    .update(`friend|${engage.clientIp(req)}`)
+    .digest('hex')
+    .slice(0, 16);
+}
+
+router.post('/api/e/friend-apply', (req, res) => {
+  if (db.getSetting('friend_apply_enabled') === '0') {
+    return res.status(403).json({ error: '暂未开放友链申请' });
+  }
+  if (engage.hitLimit(`f:${engage.clientIp(req)}`, 5, 10 * 60 * 1000)) {
+    return res.status(429).json({ error: '提交太频繁，请十分钟后再试' });
+  }
+  const body = req.body || {};
+  const overwrite = body.overwrite === true || body.overwrite === '1' || body.overwrite === 1;
+  try {
+    const result = friends.apply(body, { ipHash: friendIpHash(req), overwrite });
+    // 只回执单号，不回传任何联系方式
+    if (result.kind === 'update') {
+      return res.json({
+        ok: true,
+        kind: 'update',
+        id: result.id,
+        message: '已提交更新申请，站长确认后生效',
+      });
+    }
+    res.json({ ok: true, kind: 'new', id: result.link.id, message: '已收到，等站长审核' });
+  } catch (err) {
+    if (err.code === 'DUPLICATE') {
+      return res.status(409).json({
+        code: 'DUPLICATE',
+        error: '该站点已在友链中',
+        existing: err.existing,
+      });
+    }
+    res.status(400).json({ error: err.message });
+  }
+});
+
+/** 公开查重：前端输入 URL 后可即时判断是否已存在，提示「是否申请更新」 */
+router.get('/api/e/friend-check', (req, res) => {
+  if (engage.hitLimit(`fc:${engage.clientIp(req)}`, 40, 60 * 1000)) {
+    return res.status(429).json({ exists: false });
+  }
+  res.set('cache-control', 'no-store');
+  res.json(friends.publicCheck(String(req.query.url || '')));
+});
+
+router.get('/api/e/friends.json', (req, res) => {
+  res.set('cache-control', 'public, max-age=300');
+  // site / name 是公开信息（博客首页本来就有），申请页用来做「回到主站」
+  res.json({
+    site: db.getSetting('site_url') || '',
+    name: db.getSetting('site_title') || '',
+    links: friends.publicLinks(),
+    updatedAt: Date.now(),
+  });
+});
+
+/**
+ * Butterfly 主题的友链页可以直吃这个接口。
+ * 字段名贴合主题的 link.yml 结构：link / name / avatar / descr，按 group_name 分组输出。
+ */
+router.get('/api/e/link.json', (req, res) => {
+  res.set('cache-control', 'public, max-age=300');
+  const links = friends.publicLinks();
+  const order = [];
+  const map = new Map();
+  for (const l of links) {
+    const g = (l.group_name && l.group_name.trim()) || '未分组';
+    if (!map.has(g)) {
+      map.set(g, []);
+      order.push(g);
+    }
+    map.get(g).push({
+      link: l.url,
+      name: l.name,
+      avatar: l.avatar || '',
+      descr: l.desc || '',
+    });
+  }
+  const groups = order.map((name) => ({
+    class_name: name,
+    class_desc: '',
+    link_list: map.get(name),
+  }));
+  res.json(groups);
+});
+
+router.get('/api/e/moments.json', (req, res) => {
+  const perFriend = Math.min(10, Math.max(1, Number(req.query.per) || 3));
+  const limit = Math.min(60, Math.max(1, Number(req.query.limit) || 30));
+  res.set('cache-control', 'public, max-age=300');
+  res.json({
+    friends: friends.momentCards({ perFriend, limit }),
+    posts: friends.latestPosts(Math.min(100, Math.max(1, Number(req.query.posts) || 40))),
+    updatedAt: Date.now(),
+  });
+});
+
+router.get('/e/moments.js', (req, res) => {
+  res.set({
+    'content-type': 'application/javascript; charset=utf-8',
+    'cache-control': 'public, max-age=600',
+  });
+  res.sendFile(path.join(PUBLIC_DIR, 'assets', 'moments.js'));
+});
+
+router.get('/e/apply.js', (req, res) => {
+  res.set({
+    'content-type': 'application/javascript; charset=utf-8',
+    'cache-control': 'public, max-age=600',
+  });
+  res.sendFile(path.join(PUBLIC_DIR, 'assets', 'apply.js'));
+});
+
+router.get('/e/friends.js', (req, res) => {
+  res.set({
+    'content-type': 'application/javascript; charset=utf-8',
+    'cache-control': 'public, max-age=600',
+  });
+  res.sendFile(path.join(PUBLIC_DIR, 'assets', 'friends.js'));
+});
+
+router.get('/api/admin/friends', requireAdmin, (req, res) => {
+  res.set('cache-control', 'no-store');
+  res.json({
+    links: friends.listLinks(String(req.query.status || '')),
+    updates: friends.listUpdates('pending'),
+    stats: friends.stats(),
+    siteUrl: db.getSetting('site_url') || '',
+  });
+});
+
+router.post('/api/admin/friends', requireAdmin, (req, res) => {
+  const body = req.body || {};
+  try {
+    res.json({ link: friends.createLink(body, { overwrite: body.overwrite === true }) });
+  } catch (err) {
+    if (err.code === 'DUPLICATE') {
+      return res.status(409).json({ code: 'DUPLICATE', error: err.message, existing: err.existing });
+    }
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.put('/api/admin/friends/:id', requireAdmin, (req, res) => {
+  try {
+    res.json({ link: friends.updateLink(req.params.id, req.body || {}) });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.delete('/api/admin/friends/:id', requireAdmin, (req, res) => {
+  res.json({ ok: friends.deleteLink(req.params.id) });
+});
+
+router.post('/api/admin/friends/:id/review', requireAdmin, (req, res) => {
+  try {
+    const link = friends.review(req.params.id, String(req.body?.status || ''), req.body?.note);
+    res.json({ link });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// 待确认更新：覆盖原友链 / 拒绝
+router.post('/api/admin/friends/updates/:id/apply', requireAdmin, (req, res) => {
+  try {
+    res.json({ link: friends.applyUpdate(req.params.id) });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.post('/api/admin/friends/updates/:id/reject', requireAdmin, (req, res) => {
+  res.json({ ok: friends.rejectUpdate(req.params.id) });
+});
+
+router.post('/api/admin/friends/check-all', requireAdmin, async (req, res, next) => {
+  try {
+    res.json(await friends.checkAll());
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/api/admin/friends/:id/check', requireAdmin, async (req, res, next) => {
+  try {
+    res.json(await friends.check(req.params.id));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/api/admin/friends/fetch', requireAdmin, async (req, res, next) => {
+  try {
+    res.json(await friends.fetchAll({ forceDiscover: req.query.rediscover === '1' }));
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 即时抓取（流式）：每抓完一个站点就输出一行 NDJSON，前端据此逐站展示进度与结果
+router.post('/api/admin/friends/fetch-stream', requireAdmin, async (req, res) => {
+  res.set({
+    'content-type': 'application/x-ndjson; charset=utf-8',
+    'cache-control': 'no-store, no-cache, must-revalidate',
+    'x-accel-buffering': 'no',
+  });
+  res.flushHeaders?.();
+
+  const send = (obj) => {
+    if (res.writableEnded || res.destroyed) return;
+    try {
+      res.write(JSON.stringify(obj) + '\n');
+    } catch {
+      /* 客户端断开时忽略 */
+    }
+  };
+
+  let started = false;
+  try {
+    const result = await friends.fetchAll({
+      forceDiscover: req.query.rediscover === '1',
+      onStart: (links) => {
+        started = true;
+        send({ type: 'start', total: links.length, links });
+      },
+      onBegin: (link) => send({ type: 'begin', id: link.id }),
+      onResult: (item, meta) =>
+        send({ type: 'item', id: item.id, ok: item.ok, count: item.count || 0, error: item.error || null, done: meta.done, total: meta.total }),
+    });
+    if (result.busy) send({ type: 'busy' });
+    else send({ type: 'done', ok: result.ok, failed: result.failed, total: result.total });
+  } catch (err) {
+    if (!started) {
+      // 流还没开始就出错，退化成普通 JSON 错误，方便前端/调用方识别
+      if (!res.headersSent) return res.status(500).json({ error: err.message || '抓取失败' });
+    }
+    send({ type: 'error', message: err.message || '抓取失败' });
+  } finally {
+    res.end();
+  }
+});
+
+router.get('/api/admin/moments', requireAdmin, (req, res) => {
+  res.set('cache-control', 'no-store');
+  // 兼容旧参数 limit（不分页时一次取若干条）；新前端传 page/pageSize 走分页
+  const legacyLimit = req.query.page == null && req.query.pageSize == null && req.query.limit != null;
+  const result = legacyLimit
+    ? (() => {
+        const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 60));
+        const posts = friends.latestPosts(limit);
+        return { posts, total: posts.length, page: 1, pageSize: limit, totalPages: 1 };
+      })()
+    : friends.postsPage(Number(req.query.page) || 1, Number(req.query.pageSize) || 10);
+  res.json({ ...result, stats: friends.stats() });
+});
+
+router.delete('/api/admin/moments/:id', requireAdmin, (req, res) => {
+  res.json({ ok: friends.deletePost(req.params.id) });
+});
+
+module.exports = router;

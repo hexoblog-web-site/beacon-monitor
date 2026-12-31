@@ -16,6 +16,8 @@ process.env.TRAFFIC_ROLLUP_TTL_MS = '60000';
 const traffic = require('../server/traffic');
 const geo = require('../server/geo');
 const dateRange = require('../server/date-range');
+// 显式执行统一迁移（模块 require 时不再隐式建表）
+require('../server/migrations').runMigrations();
 
 const CHROME =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
@@ -58,6 +60,18 @@ test('parseUa: 真人浏览器 / 搜索引擎蜘蛛 / AI 爬虫 / 空 UA', () =>
   const gpt = traffic.parseUa(GPTBOT);
   assert.equal(gpt.uaType, 'ai');
   assert.match(gpt.botName, /GPTBot/i);
+
+  // Meta 链接预览 / 索引抓取：伪装桌面 Chrome，但末尾带 meta-webindexer，必须归 spider
+  const metaWeb = traffic.parseUa(
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 (compatible; meta-webindexer/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler))'
+  );
+  assert.equal(metaWeb.uaType, 'spider');
+  assert.equal(metaWeb.botName, 'Meta-WebIndexer');
+  // 搜狗浏览器 UA 含 "MetaSr"，不能被 meta-webindexer 规则误伤
+  const sogou = traffic.parseUa(
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36 SE 2.X MetaSr 1.0'
+  );
+  assert.equal(sogou.uaType, 'human');
 
   assert.equal(traffic.parseUa('').uaType, 'scanner');
 
@@ -115,7 +129,19 @@ test('privacyIp / clientIp / visitorId', () => {
   assert.match(hashed, /^h:[0-9a-f]{20}$/);
 
   const req = fakeReq(CHROME, '203.0.113.9', { 'x-forwarded-for': '114.114.114.114, 10.0.0.1' });
+  // 默认自动识别：公网直连不信任 XFF，取 TCP 层来源地址，防伪造
+  assert.equal(traffic.clientIp(req), '203.0.113.9');
+  // 来自本机回环（nginx 等本机反代）→ 自动信任它传来的 XFF 第一段
+  const loopbackReq = fakeReq(CHROME, '127.0.0.1', { 'x-forwarded-for': '114.114.114.114, 10.0.0.1' });
+  assert.equal(traffic.clientIp(loopbackReq), '114.114.114.114');
+  // 显式声明在可信反代之后才采信 XFF
+  process.env.TRUST_PROXY = '1';
   assert.equal(traffic.clientIp(req), '114.114.114.114');
+  // 显式声明永不信任：即使回环来源也不采信
+  process.env.TRUST_PROXY = '0';
+  assert.equal(traffic.clientIp(loopbackReq), '127.0.0.1');
+  delete process.env.TRUST_PROXY;
+  assert.equal(traffic.clientIp(req), '203.0.113.9');
 
   assert.equal(traffic.sanitizeVid('abc'), '');
   assert.equal(traffic.sanitizeVid('visitor-aaaaaa'), 'visitor-aaaaaa');

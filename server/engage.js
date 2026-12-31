@@ -14,19 +14,18 @@ const crypto = require('crypto');
 const { db, getSetting, setSetting } = require('./db');
 const dateRange = require('./date-range');
 
-// 统一按东八区切「天」，不依赖容器里的 tzdata
-const STAT_TZ_ENV = process.env.STAT_TZ_OFFSET_HOURS;
-const TZ_OFFSET_HOURS =
-  STAT_TZ_ENV !== undefined && STAT_TZ_ENV !== '' && Number.isFinite(Number(STAT_TZ_ENV))
-    ? Number(STAT_TZ_ENV)
-    : 8;
+// 切天时区：默认跟随 TZ 环境变量（IANA 时区，与流量/维护窗口同口径）；
+// 显式设置 STAT_TZ_OFFSET_HOURS 时按固定偏移（兼容旧配置）
+const { createCalendar } = require('./timezone');
+const CALENDAR = createCalendar({ offsetEnv: 'STAT_TZ_OFFSET_HOURS', tzEnv: 'STAT_TZ' });
 
 const ACTIONS = ['like', 'collect', 'useful', 'useless'];
 const PAIRED = { useful: 'useless', useless: 'useful' };
 
 const BOT_RE =
-  /(bot|crawler|spider|slurp|bingpreview|headlesschrome|phantomjs|curl\/|wget|python-requests|go-http-client|okhttp|java\/|httpclient|facebookexternalhit|monitor|uptime|lighthouse|pingdom|ahrefs|semrush|yandex|bytespider|petalbot)/i;
+  /(meta-webindexer|meta-externalagent|bot|crawler|spider|slurp|bingpreview|headlesschrome|phantomjs|curl\/|wget|python-requests|go-http-client|okhttp|java\/|httpclient|facebookexternalhit|monitor|uptime|lighthouse|pingdom|ahrefs|semrush|yandex|bytespider|petalbot)/i;
 
+function migrateSchema() {
 db.exec(`
 CREATE TABLE IF NOT EXISTS page_view (
   day  TEXT NOT NULL,
@@ -64,12 +63,13 @@ CREATE INDEX IF NOT EXISTS idx_page_visitor_path ON page_visitor (path);
 CREATE INDEX IF NOT EXISTS idx_engage_path_action ON engage_action (path, action);
 CREATE INDEX IF NOT EXISTS idx_engage_action_ts ON engage_action (ts);
 `);
+}
+
 
 // ---------- 时间 ----------
 
 function dayKey(ts = Date.now()) {
-  const shifted = ts + TZ_OFFSET_HOURS * 3600000;
-  return new Date(shifted).toISOString().slice(0, 10);
+  return CALENDAR.dayKeyMs(ts);
 }
 
 function recentDays(count, endTs = Date.now()) {
@@ -89,10 +89,8 @@ function salt() {
   return value;
 }
 
-function clientIp(req) {
-  const raw = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.ip || '';
-  return String(raw).replace(/^::ffff:/, '');
-}
+// 访客来源 IP：统一走 ip-trust 自动识别（本机反代才信任 XFF，公网直连防伪造）
+const { clientIp } = require('./ip-trust');
 
 /**
  * 访客指纹，库里只留哈希，反推不出是谁。
@@ -163,17 +161,20 @@ function normalizePath(raw) {
 
 // ---------- 写入 ----------
 
-const bumpViewStmt = db.prepare(`
+let bumpViewStmt, touchVisitorStmt, upsertMetaStmt;
+const PREP_B = () => {
+bumpViewStmt = db.prepare(`
   INSERT INTO page_view (day, path, pv) VALUES (?, ?, 1)
   ON CONFLICT(day, path) DO UPDATE SET pv = pv + 1
 `);
-const touchVisitorStmt = db.prepare(
+touchVisitorStmt = db.prepare(
   'INSERT OR IGNORE INTO page_visitor (day, path, visitor, ts) VALUES (?, ?, ?, ?)'
 );
-const upsertMetaStmt = db.prepare(`
+upsertMetaStmt = db.prepare(`
   INSERT INTO page_meta (path, title, updated_at) VALUES (?, ?, ?)
   ON CONFLICT(path) DO UPDATE SET title = COALESCE(excluded.title, page_meta.title), updated_at = excluded.updated_at
 `);
+};
 
 /**
  * 记一次浏览。
@@ -251,12 +252,15 @@ const ACTIONS_SQL = `
   SUM(CASE WHEN action = 'useless' THEN 1 ELSE 0 END) AS useless
 `;
 
-const pageActionsStmt = db.prepare(
+let pageActionsStmt, pagePvStmt, pageUvStmt, myActionsStmt;
+const PREP_A = () => {
+pageActionsStmt = db.prepare(
   `SELECT ${ACTIONS_SQL} FROM engage_action WHERE path = ?`
 );
-const pagePvStmt = db.prepare('SELECT COALESCE(SUM(pv), 0) AS pv FROM page_view WHERE path = ?');
-const pageUvStmt = db.prepare('SELECT COUNT(*) AS uv FROM page_visitor WHERE path = ?');
-const myActionsStmt = db.prepare('SELECT action FROM engage_action WHERE path = ? AND visitor = ?');
+pagePvStmt = db.prepare('SELECT COALESCE(SUM(pv), 0) AS pv FROM page_view WHERE path = ?');
+pageUvStmt = db.prepare('SELECT COUNT(*) AS uv FROM page_visitor WHERE path = ?');
+myActionsStmt = db.prepare('SELECT action FROM engage_action WHERE path = ? AND visitor = ?');
+};
 
 /** 单页计数。visitor 传入时额外返回 mine（哪些动作我做过了） */
 function countsOf(path, visitor = null) {
@@ -361,11 +365,9 @@ function pageList({ range = '30d', start, end, sort = 'pv', page = 1, pageSize =
     }
   );
   const size = Math.min(100, Math.max(1, Math.floor(Number(pageSize)) || Number(limit) || 10));
-  const fromTs = from === '0000-00-00' ? 0 : Date.parse(`${from}T00:00:00Z`) - TZ_OFFSET_HOURS * 3600000;
-  const toTs =
-    to === '9999-12-31'
-      ? Number.MAX_SAFE_INTEGER
-      : Date.parse(`${to}T00:00:00Z`) - TZ_OFFSET_HOURS * 3600000 + 86400000;
+  const nextToDay = new Date(Date.parse(`${to}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+  const fromTs = from === '0000-00-00' ? 0 : CALENDAR.dayStartMs(from);
+  const toTs = to === '9999-12-31' ? Number.MAX_SAFE_INTEGER : CALENDAR.dayStartMs(nextToDay);
 
   const actionRows = db
     .prepare(`SELECT path, ${ACTIONS_SQL} FROM engage_action WHERE ts >= ? AND ts < ? GROUP BY path`)
@@ -481,7 +483,14 @@ function reset() {
   tx();
 }
 
+function migrate() {
+  migrateSchema();
+  PREP_B();
+  PREP_A();
+}
+
 module.exports = {
+  migrate,
   ACTIONS,
   collect,
   act,

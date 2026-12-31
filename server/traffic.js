@@ -33,14 +33,16 @@ function stmt(sql) {
 }
 
 const VERSION = '1.0.0';
-const TZ_ENV = process.env.TRAFFIC_TZ_OFFSET_HOURS;
-const TZ_OFFSET_HOURS =
-  TZ_ENV !== undefined && TZ_ENV !== '' && Number.isFinite(Number(TZ_ENV)) ? Number(TZ_ENV) : 8;
+// 切天时区：默认跟随 TZ 环境变量（IANA 时区，与维护窗口同口径）；
+// 显式设置 TRAFFIC_TZ_OFFSET_HOURS 时按固定偏移（兼容旧配置）
+const { createCalendar } = require('./timezone');
+const CALENDAR = createCalendar({ offsetEnv: 'TRAFFIC_TZ_OFFSET_HOURS', tzEnv: 'TRAFFIC_TZ' });
 
 /* ================================================================
  * 数据表
  * ================================================================ */
 
+function migrateSchema() {
 db.exec(`
 CREATE TABLE IF NOT EXISTS traffic_log (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -162,6 +164,8 @@ CREATE TABLE IF NOT EXISTS traffic_peer (
   PRIMARY KEY (site, date)
 );
 `);
+}
+
 
 /* ================================================================
  * 配置（存于 settings 表，键前缀 traffic_）
@@ -235,7 +239,6 @@ function ensureSecrets() {
   return changed;
 }
 
-ensureSecrets();
 
 function trafficEnabled() {
   return cfgBool('enabled');
@@ -258,11 +261,11 @@ function nowSec() {
 }
 
 function dayKey(tsSec = nowSec()) {
-  return new Date((Number(tsSec) + TZ_OFFSET_HOURS * 3600) * 1000).toISOString().slice(0, 10);
+  return CALENDAR.dayKeyMs(Number(tsSec) * 1000);
 }
 
 function hourOf(tsSec = nowSec()) {
-  return new Date((Number(tsSec) + TZ_OFFSET_HOURS * 3600) * 1000).getUTCHours();
+  return CALENDAR.hourOfMs(Number(tsSec) * 1000);
 }
 
 /** 按字符（code point）截断，不会切碎 emoji / 多字节字符 */
@@ -292,11 +295,10 @@ function fmtDuration(sec) {
 
 function fmtTime(ts, pattern = 'full') {
   if (!ts) return '—';
-  const d = new Date((Number(ts) + TZ_OFFSET_HOURS * 3600) * 1000);
-  const iso = d.toISOString();
-  if (pattern === 'full') return `${iso.slice(0, 10)} ${iso.slice(11, 19)}`;
-  if (pattern === 'mdhm') return `${iso.slice(5, 10)} ${iso.slice(11, 16)}`;
-  return iso.slice(0, 10);
+  const p = CALENDAR.clockPartsMs(Number(ts) * 1000);
+  if (pattern === 'full') return `${p.day} ${p.time}`;
+  if (pattern === 'mdhm') return `${p.md} ${p.hm}`;
+  return p.day;
 }
 
 /* ================================================================
@@ -345,6 +347,8 @@ const BOT_PATTERNS = [
   ['MJ12bot', 'mj12bot'],
   ['PetalBot', 'petalbot'],
   ['ToutiaoSpider', 'toutiaospider'],
+  // Meta 链接预览 / 索引抓取，会伪装成桌面 Chrome，只靠末尾的 meta-webindexer 识别
+  ['Meta-WebIndexer', 'meta-webindexer'],
   // 脚本 / 扫描器 / 无头浏览器
   ['Python', 'python-requests'],
   ['Python-urllib', 'python-urllib'],
@@ -717,11 +721,8 @@ function isIp(ip) {
   return isIpv4(ip) || isIpv6(ip);
 }
 
-function clientIp(req) {
-  const xff = String((req && req.headers && req.headers['x-forwarded-for']) || '').split(',')[0].trim();
-  const raw = xff || (req && req.ip) || '';
-  return String(raw).replace(/^::ffff:/, '');
-}
+// 访客来源 IP：统一走 ip-trust 自动识别（本机反代才信任 XFF，公网直连防伪造）
+const { clientIp } = require('./ip-trust');
 
 function expandIpv6(ip) {
   const [head, tail] = ip.includes('::') ? ip.split('::') : [ip, null];
@@ -1325,16 +1326,22 @@ function flagKw(kwRaw, flag) {
  * 访问写入：去重 / 会话归属 / 停留补齐 / 地域 / 隐私
  * ================================================================ */
 
-const stmtKeyRow = stmt('SELECT id, uvid, ts, url, js, key, session, seq FROM traffic_log WHERE key = ? ORDER BY id DESC LIMIT 1');
-const stmtLastRow = stmt('SELECT id, ts, url, session, seq, uvid, js, key FROM traffic_log WHERE uvid = ? ORDER BY id DESC LIMIT 1');
-const stmtInsertLog = stmt(
-  `INSERT INTO traffic_log
-    (ts, day, hour, ip, uvid, url, title, ua, ua_type, bot_name, browser, os, device,
-     source_type, source_name, referer, region, session, seq, dwell, scroll, js, key, ref_kw)
-   VALUES
-    (@ts, @day, @hour, @ip, @uvid, @url, @title, @ua, @ua_type, @bot_name, @browser, @os, @device,
-     @source_type, @source_name, @referer, @region, @session, @seq, 0, 0, @js, @key, @ref_kw)`
-);
+let stmtKeyRow, stmtLastRow, stmtInsertLog, stmtEventInsert;
+function prepareTrafficStmts() {
+  stmtKeyRow = stmt('SELECT id, uvid, ts, url, js, key, session, seq FROM traffic_log WHERE key = ? ORDER BY id DESC LIMIT 1');
+  stmtLastRow = stmt('SELECT id, ts, url, session, seq, uvid, js, key FROM traffic_log WHERE uvid = ? ORDER BY id DESC LIMIT 1');
+  stmtInsertLog = stmt(
+    `INSERT INTO traffic_log
+      (ts, day, hour, ip, uvid, url, title, ua, ua_type, bot_name, browser, os, device,
+       source_type, source_name, referer, region, session, seq, dwell, scroll, js, key, ref_kw)
+     VALUES
+      (@ts, @day, @hour, @ip, @uvid, @url, @title, @ua, @ua_type, @bot_name, @browser, @os, @device,
+       @source_type, @source_name, @referer, @region, @session, @seq, 0, 0, @js, @key, @ref_kw)`
+  );
+  stmtEventInsert = stmt(
+    'INSERT INTO traffic_event (ts, day, type, uvid, session, page, target, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+  );
+}
 
 /**
  * 写入一次访问。ctx:
@@ -1579,10 +1586,6 @@ function beaconCtx(input, req) {
     js: 1,
   };
 }
-
-const stmtEventInsert = stmt(
-  'INSERT INTO traffic_event (ts, day, type, uvid, session, page, target, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-);
 
 /** 处理埋点请求体：{ a: 'arrive' | 'engage' | 'event' | 'search', ... } */
 function beaconHandle(input, req) {
@@ -2697,6 +2700,11 @@ function publicApi(action, params = {}, token = '') {
  * ================================================================ */
 
 // 规则升级后启动时自动扫描一次历史搜索记录，无需手动点「扫描」
+function migrate() {
+  migrateSchema();
+  ensureSecrets();
+  prepareTrafficStmts();
+  // 规则升级后自动扫描历史搜索 / 首次启用时回填词库（幂等，由统一迁移入口调用）
 try {
   if (autoBlockEnabled() && cfg('auto_rules_ver') !== AUTO_RULES_VERSION) {
     const swept = autoSweep();
@@ -2718,9 +2726,13 @@ try {
   console.warn('[traffic] 词库回填跳过:', err.message);
 }
 
+}
+
 module.exports = {
+  migrate,
   VERSION,
-  TZ_OFFSET_HOURS,
+  TZ_OFFSET_HOURS: CALENDAR.fixedOffsetHours !== null ? CALENDAR.fixedOffsetHours : 8,
+  TIME_ZONE: CALENDAR.timeZone,
   // 识别与工具
   parseUa,
   parseBrowser,

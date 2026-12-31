@@ -37,7 +37,7 @@ function formatter(tz) {
 }
 
 function tz() {
-  const t = String(getSetting('maint_timezone') || 'Asia/Shanghai');
+  const t = String(getSetting('maint_timezone') || process.env.TZ || 'Asia/Shanghai');
   try {
     formatter(t).format(new Date());
     return t;
