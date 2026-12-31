@@ -1194,7 +1194,7 @@
       <div class="settings-head">
         <div>
           <h2>博客接入</h2>
-          <p>各类代码调用方案，按需切换标签页复制到博客即可，无需改后端</p>
+          <p>各类代码调用方案，左侧代码复制、右侧看效果，粘贴到博客即可，无需改后端</p>
         </div>
       </div>
 
@@ -1209,33 +1209,86 @@
       <div class="embed-pane" data-embed-pane="status">
         <div class="snippets">
           <article class="snippet">
-            <header>
-              <div class="snippet-title">
-                <b>① 一行 script</b>
-                <span class="tag-rec">推荐</span>
+            <div class="snippet-code">
+              <header>
+                <div class="snippet-title">
+                  <b>① 一行 script</b>
+                  <span class="tag-rec">推荐</span>
+                </div>
+                <button class="btn btn-sm" type="button" data-copy="snipDot">复制</button>
+                <p>自动在当前位置渲染「● 所有业务正常」，跟随博客文字颜色</p>
+              </header>
+              <pre><code id="snipDot"></code></pre>
+            </div>
+            <div class="snippet-demo" aria-hidden="true">
+              <span class="demo-tag">效果预览</span>
+              <div class="demo-stage">
+                <div class="dz-card dz-article">
+                  <div class="dz-article-title">关于这座小站</div>
+                  <p class="dz-article-text">收集民间传说与老话里的中国。小站目前 <span class="dz-pill"><i class="dz-dot"></i>所有业务正常</span></p>
+                </div>
               </div>
-              <p>自动在当前位置渲染「● 所有业务正常」，跟随博客文字颜色</p>
-              <button class="btn btn-sm" type="button" data-copy="snipDot">复制</button>
-            </header>
-            <pre><code id="snipDot"></code></pre>
+            </div>
           </article>
 
           <article class="snippet">
-            <header>
-              <div class="snippet-title"><b>② 一张图片</b></div>
-              <p>完全不用 JS，Markdown 也能直接用；圆点按状态变色</p>
-              <button class="btn btn-sm" type="button" data-copy="snipImg">复制</button>
-            </header>
-            <pre><code id="snipImg"></code></pre>
+            <div class="snippet-code">
+              <header>
+                <div class="snippet-title"><b>② 一张图片</b></div>
+                <button class="btn btn-sm" type="button" data-copy="snipImg">复制</button>
+                <p>完全不用 JS，Markdown 也能直接用；圆点按状态变色</p>
+              </header>
+              <pre><code id="snipImg"></code></pre>
+            </div>
+            <div class="snippet-demo" aria-hidden="true">
+              <span class="demo-tag">效果预览</span>
+              <div class="demo-stage">
+                <div class="dz-card dz-imgcard">
+                  <div class="dz-imgcard-cap">同一张图片 · 三种状态</div>
+                  <div class="dz-imgcard-row">
+                    <span class="dz-pill"><i class="dz-dot"></i>所有业务正常</span>
+                    <span class="dz-pill is-red"><i class="dz-dot"></i>部分服务异常</span>
+                    <span class="dz-pill is-gray"><i class="dz-dot"></i>状态未知</span>
+                  </div>
+                </div>
+              </div>
+            </div>
           </article>
 
           <article class="snippet">
-            <header>
-              <div class="snippet-title"><b>③ 整块卡片嵌入</b></div>
-              <p>iframe 嵌入分组卡片与心跳条，适合独立状态页</p>
-              <button class="btn btn-sm" type="button" data-copy="snipIframe">复制</button>
-            </header>
-            <pre><code id="snipIframe"></code></pre>
+            <div class="snippet-code">
+              <header>
+                <div class="snippet-title"><b>③ 整块卡片嵌入</b></div>
+                <button class="btn btn-sm" type="button" data-copy="snipIframe">复制</button>
+                <p>iframe 嵌入分组卡片与心跳条，适合独立状态页</p>
+              </header>
+              <pre><code id="snipIframe"></code></pre>
+            </div>
+            <div class="snippet-demo" aria-hidden="true">
+              <span class="demo-tag">效果预览</span>
+              <div class="demo-stage">
+                <div class="dz-card dz-status">
+                  <div class="dz-status-head">
+                    <i class="dz-dot"></i>
+                    <b>所有业务正常</b>
+                    <span class="dz-status-time">刚刚更新</span>
+                  </div>
+                  <div class="dz-status-group">站点服务</div>
+                  <div class="dz-status-row">
+                    <i class="dz-dot sm"></i>
+                    <span class="dz-svc">博客主页</span>
+                    <span class="dz-hb"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                    <span class="dz-ms">42ms</span>
+                  </div>
+                  <div class="dz-status-row">
+                    <i class="dz-dot sm"></i>
+                    <span class="dz-svc">对象存储</span>
+                    <span class="dz-hb"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="warn"></i></span>
+                    <span class="dz-ms">88ms</span>
+                  </div>
+                </div>
+              </div>
+            </div>
           </article>
         </div>
       </div>
@@ -1243,15 +1296,47 @@
       <div class="embed-pane" data-embed-pane="traffic" hidden>
         <div class="snippets">
           <article class="snippet">
-            <header>
-              <div class="snippet-title">
-                <b>流量统计脚本</b>
-                <span class="tag-rec">全站</span>
+            <div class="snippet-code">
+              <header>
+                <div class="snippet-title">
+                  <b>流量统计脚本</b>
+                  <span class="tag-rec">全站</span>
+                </div>
+                <button class="btn btn-sm" type="button" data-copy="tfSnippet">复制</button>
+                <p>放到主题底部即可开始统计全站流量</p>
+              </header>
+              <pre><code id="tfSnippet"></code></pre>
+            </div>
+            <div class="snippet-demo" aria-hidden="true">
+              <span class="demo-tag">效果预览</span>
+              <div class="demo-stage">
+                <div class="dz-card dz-traffic">
+                  <div class="dz-tr-head">
+                    <div class="dz-tr-item">
+                      <span class="dz-tr-label">今日浏览</span>
+                      <b class="dz-tr-num">1,284</b>
+                    </div>
+                    <div class="dz-tr-item">
+                      <span class="dz-tr-label">独立访客</span>
+                      <b class="dz-tr-num">326</b>
+                    </div>
+                    <div class="dz-tr-item">
+                      <span class="dz-tr-label">平均停留</span>
+                      <b class="dz-tr-num">1:48</b>
+                    </div>
+                  </div>
+                  <div class="dz-chart">
+                    <i style="--h:36%"></i><i style="--h:52%"></i><i style="--h:44%"></i><i style="--h:66%"></i>
+                    <i style="--h:56%"></i><i style="--h:74%"></i><i style="--h:62%"></i><i style="--h:84%"></i>
+                    <i style="--h:70%"></i><i style="--h:90%"></i><i class="hot" style="--h:78%"></i><i class="hot" style="--h:100%"></i>
+                  </div>
+                  <div class="dz-tr-foot">
+                    <span>近 12 天访问趋势</span>
+                    <span>数据实时更新</span>
+                  </div>
+                </div>
               </div>
-              <p>放到主题底部即可开始统计全站流量</p>
-              <button class="btn btn-sm" type="button" data-copy="tfSnippet">复制</button>
-            </header>
-            <pre><code id="tfSnippet"></code></pre>
+            </div>
           </article>
         </div>
         <p class="embed-note">放在主题 <code>layout/_partial/footer.ejs</code>（或 <code>after_footer.ejs</code>）的 <code>&lt;/body&gt;</code> 之前；<code>data-server</code> 填本统计服务地址；<code>data-results-selector</code> 填主题搜索结果条目的 CSS 选择器（如 <code>.search-result</code>），用来判断「搜索无结果」的关键词。PJAX / SPA 主题会自动跟随路由切换。</p>
@@ -1260,33 +1345,106 @@
       <div class="embed-pane" data-embed-pane="engage" hidden>
         <div class="snippets">
           <article class="snippet">
-            <header>
-              <div class="snippet-title">
-                <b>① 全站引入 · 就这一行</b>
-                <span class="tag-rec">推荐</span>
+            <div class="snippet-code">
+              <header>
+                <div class="snippet-title">
+                  <b>① 全站引入 · 就这一行</b>
+                  <span class="tag-rec">推荐</span>
+                </div>
+                <button class="btn btn-sm" type="button" data-copy="snipEngage">复制</button>
+                <p>放在所有页面底部。点赞互动、流量概览、朋友动态、友情链接申请全部由它按需接管，不用再引别的脚本</p>
+              </header>
+              <pre><code id="snipEngage"></code></pre>
+            </div>
+            <div class="snippet-demo" aria-hidden="true">
+              <span class="demo-tag">效果预览</span>
+              <div class="demo-stage">
+                <div class="dz-hub">
+                  <div class="dz-hub-core"><i class="dz-dot"></i><code>e.js</code><span>一个脚本接管全站</span></div>
+                  <div class="dz-hub-grid">
+                    <div class="dz-hub-item">
+                      <span class="dz-hub-ico i-heart"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-7.4-4.5-9.5-9.1C.9 8.2 3 4.9 6.4 4.9c2 0 3.5 1 4.6 2.4 1.1-1.4 2.6-2.4 4.6-2.4 3.4 0 5.5 3.3 4 7C19.4 16.5 12 21 12 21z"/></svg></span>
+                      <span>点赞互动</span>
+                    </div>
+                    <div class="dz-hub-item">
+                      <span class="dz-hub-ico i-link"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.1 0l3-3a5 5 0 0 0-7.1-7.1l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.1 0l-3 3a5 5 0 0 0 7.1 7.1l1.7-1.7"/></svg></span>
+                      <span>友情链接</span>
+                    </div>
+                    <div class="dz-hub-item">
+                      <span class="dz-hub-ico i-users"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="3.5"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/></svg></span>
+                      <span>朋友动态</span>
+                    </div>
+                    <div class="dz-hub-item">
+                      <span class="dz-hub-ico i-chart"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 20v-6M12 20V5M19 20v-9"/></svg></span>
+                      <span>流量概览</span>
+                    </div>
+                  </div>
+                </div>
               </div>
-              <p>放在所有页面底部。点赞互动、流量概览、朋友动态、友情链接申请全部由它按需接管，不用再引别的脚本</p>
-              <button class="btn btn-sm" type="button" data-copy="snipEngage">复制</button>
-            </header>
-            <pre><code id="snipEngage"></code></pre>
+            </div>
           </article>
 
           <article class="snippet">
-            <header>
-              <div class="snippet-title"><b>② 文章页按钮</b></div>
-              <p>放在正文结束处；内部留空时会自动渲染图标和数字</p>
-              <button class="btn btn-sm" type="button" data-copy="snipEngageBtn">复制</button>
-            </header>
-            <pre><code id="snipEngageBtn"></code></pre>
+            <div class="snippet-code">
+              <header>
+                <div class="snippet-title"><b>② 文章页按钮</b></div>
+                <button class="btn btn-sm" type="button" data-copy="snipEngageBtn">复制</button>
+                <p>放在正文结束处；内部留空时会自动渲染图标和数字</p>
+              </header>
+              <pre><code id="snipEngageBtn"></code></pre>
+            </div>
+            <div class="snippet-demo" aria-hidden="true">
+              <span class="demo-tag">效果预览</span>
+              <div class="demo-stage">
+                <div class="dz-card dz-post">
+                  <div class="dz-post-text">读完了，顺手留个记号</div>
+                  <div class="dz-post-actions">
+                    <span class="dz-act is-on"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-7.4-4.5-9.5-9.1C.9 8.2 3 4.9 6.4 4.9c2 0 3.5 1 4.6 2.4 1.1-1.4 2.6-2.4 4.6-2.4 3.4 0 5.5 3.3 4 7C19.4 16.5 12 21 12 21z"/></svg>128</span>
+                    <span class="dz-act is-star"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg>45</span>
+                    <span class="dz-act">有用 12</span>
+                    <span class="dz-act">没用 1</span>
+                  </div>
+                </div>
+              </div>
+            </div>
           </article>
 
           <article class="snippet">
-            <header>
-              <div class="snippet-title"><b>③ 列表页只读数字</b></div>
-              <p>首页、归档卡片里用，只显示数字，点了不发请求</p>
-              <button class="btn btn-sm" type="button" data-copy="snipEngageCount">复制</button>
-            </header>
-            <pre><code id="snipEngageCount"></code></pre>
+            <div class="snippet-code">
+              <header>
+                <div class="snippet-title"><b>③ 列表页只读数字</b></div>
+                <button class="btn btn-sm" type="button" data-copy="snipEngageCount">复制</button>
+                <p>首页、归档卡片里用，只显示数字，点了不发请求</p>
+              </header>
+              <pre><code id="snipEngageCount"></code></pre>
+            </div>
+            <div class="snippet-demo" aria-hidden="true">
+              <span class="demo-tag">效果预览</span>
+              <div class="demo-stage">
+                <div class="dz-card dz-list">
+                  <div class="dz-list-row">
+                    <div class="dz-list-main">
+                      <div class="dz-list-title">老宅门前的石狮子</div>
+                      <div class="dz-list-sub">2026-12-28 · 山野旧事</div>
+                    </div>
+                    <div class="dz-list-nums">
+                      <span><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-7.4-4.5-9.5-9.1C.9 8.2 3 4.9 6.4 4.9c2 0 3.5 1 4.6 2.4 1.1-1.4 2.6-2.4 4.6-2.4 3.4 0 5.5 3.3 4 7C19.4 16.5 12 21 12 21z"/></svg>128</span>
+                      <span><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg>45</span>
+                    </div>
+                  </div>
+                  <div class="dz-list-row">
+                    <div class="dz-list-main">
+                      <div class="dz-list-title">冬月里的三件旧俗</div>
+                      <div class="dz-list-sub">2026-12-21 · 民俗笔记</div>
+                    </div>
+                    <div class="dz-list-nums">
+                      <span><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-7.4-4.5-9.5-9.1C.9 8.2 3 4.9 6.4 4.9c2 0 3.5 1 4.6 2.4 1.1-1.4 2.6-2.4 4.6-2.4 3.4 0 5.5 3.3 4 7C19.4 16.5 12 21 12 21z"/></svg>86</span>
+                      <span><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg>21</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
           </article>
         </div>
       </div>
@@ -1294,39 +1452,153 @@
       <div class="embed-pane" data-embed-pane="friends" hidden>
         <div class="snippets">
           <article class="snippet">
-            <header>
-              <div class="snippet-title"><b>友情链接申请表单</b></div>
-              <p>只放容器：放在友情链接页上，同样不用额外引脚本。换行里的属性可以调标题和说明</p>
-              <button class="btn btn-sm" type="button" data-copy="snipApply">复制</button>
-            </header>
-            <pre><code id="snipApply"></code></pre>
+            <div class="snippet-code">
+              <header>
+                <div class="snippet-title"><b>友情链接申请表单</b></div>
+                <button class="btn btn-sm" type="button" data-copy="snipApply">复制</button>
+                <p>只放容器：放在友情链接页上，同样不用额外引脚本。换行里的属性可以调标题和说明</p>
+              </header>
+              <pre><code id="snipApply"></code></pre>
+            </div>
+            <div class="snippet-demo" aria-hidden="true">
+              <span class="demo-tag">效果预览</span>
+              <div class="demo-stage">
+                <div class="dz-card dz-form">
+                  <div class="dz-form-title">申请友情链接</div>
+                  <div class="dz-form-note">先把我加上，再来提交，我看到会尽快回访</div>
+                  <div class="dz-form-grid">
+                    <div class="dz-field">
+                      <span class="dz-label">站点名称</span>
+                      <div class="dz-inputbox">老刘博客</div>
+                    </div>
+                    <div class="dz-field">
+                      <span class="dz-label">站点地址</span>
+                      <div class="dz-inputbox focus">https://www.liublog.cn</div>
+                    </div>
+                    <div class="dz-field full">
+                      <span class="dz-label">站点简介</span>
+                      <div class="dz-inputbox ph">一句话介绍你的站点</div>
+                    </div>
+                  </div>
+                  <div class="dz-form-btn">提交申请</div>
+                </div>
+              </div>
+            </div>
           </article>
 
           <article class="snippet">
-            <header>
-              <div class="snippet-title"><b>友情链接页（替代 link.yml）</b></div>
-              <p>只放容器：放在友情链接页，数据直接来自这里，加友情链接不用再改 yml、不用重新部署</p>
-              <button class="btn btn-sm" type="button" data-copy="snipFriendsWall">复制</button>
-            </header>
-            <pre><code id="snipFriendsWall"></code></pre>
+            <div class="snippet-code">
+              <header>
+                <div class="snippet-title"><b>友情链接页（替代 link.yml）</b></div>
+                <button class="btn btn-sm" type="button" data-copy="snipFriendsWall">复制</button>
+                <p>只放容器：放在友情链接页，数据直接来自这里，加友情链接不用再改 yml、不用重新部署</p>
+              </header>
+              <pre><code id="snipFriendsWall"></code></pre>
+            </div>
+            <div class="snippet-demo" aria-hidden="true">
+              <span class="demo-tag">效果预览</span>
+              <div class="demo-stage">
+                <div class="dz-card dz-wall">
+                  <div class="dz-link">
+                    <span class="dz-ava g1">山</span>
+                    <div class="dz-link-txt">
+                      <div class="dz-link-name">山野来信</div>
+                      <div class="dz-link-desc">记录山间四时草木</div>
+                    </div>
+                  </div>
+                  <div class="dz-link">
+                    <span class="dz-ava g2">拾</span>
+                    <div class="dz-link-txt">
+                      <div class="dz-link-name">拾光笔记</div>
+                      <div class="dz-link-desc">把日常过成诗</div>
+                    </div>
+                  </div>
+                  <div class="dz-link">
+                    <span class="dz-ava g3">码</span>
+                    <div class="dz-link-txt">
+                      <div class="dz-link-name">代码与茶</div>
+                      <div class="dz-link-desc">折腾博客与自托管</div>
+                    </div>
+                  </div>
+                  <div class="dz-link">
+                    <span class="dz-ava g4">塘</span>
+                    <div class="dz-link-txt">
+                      <div class="dz-link-name">半亩方塘</div>
+                      <div class="dz-link-desc">书与电影的边角料</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
           </article>
 
           <article class="snippet">
-            <header>
-              <div class="snippet-title"><b>申请页直链</b></div>
-              <p>零改动：不想改主题就用这个地址，自带表单和已收录站点墙</p>
-              <button class="btn btn-sm" type="button" data-copy="snipApplyPage">复制</button>
-            </header>
-            <pre><code id="snipApplyPage"></code></pre>
+            <div class="snippet-code">
+              <header>
+                <div class="snippet-title"><b>申请页直链</b></div>
+                <button class="btn btn-sm" type="button" data-copy="snipApplyPage">复制</button>
+                <p>零改动：不想改主题就用这个地址，自带表单和已收录站点墙</p>
+              </header>
+              <pre><code id="snipApplyPage"></code></pre>
+            </div>
+            <div class="snippet-demo" aria-hidden="true">
+              <span class="demo-tag">效果预览</span>
+              <div class="demo-stage">
+                <div class="dz-browser">
+                  <div class="dz-browser-bar">
+                    <span class="dz-traffic-lights"><i></i><i></i><i></i></span>
+                    <span class="dz-urlbar">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2.2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                      <b>zan.liublog.cn</b>/apply
+                    </span>
+                  </div>
+                  <div class="dz-browser-body">
+                    <div class="dz-mini-hero">
+                      <span class="dz-ava g1" style="width:34px;height:34px;font-size:13px">刘</span>
+                      <div>
+                        <div class="dz-mini-name">老刘博客<span class="dz-mini-badge">站长</span></div>
+                        <div class="dz-mini-bio">民间传说与老话里的中国</div>
+                      </div>
+                      <span class="dz-mini-cta">复制素材</span>
+                    </div>
+                    <div class="dz-mini-actions">
+                      <span class="dz-mini-btn">申请友链</span>
+                      <span class="dz-mini-ghost">已收录 41 个站点</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
           </article>
 
           <article class="snippet">
-            <header>
-              <div class="snippet-title"><b>友情链接数据接口</b></div>
-              <p>纯 JSON，给主题模板或自己写的组件用</p>
-              <button class="btn btn-sm" type="button" data-copy="snipFriends">复制</button>
-            </header>
-            <pre><code id="snipFriends"></code></pre>
+            <div class="snippet-code">
+              <header>
+                <div class="snippet-title"><b>友情链接数据接口</b></div>
+                <button class="btn btn-sm" type="button" data-copy="snipFriends">复制</button>
+                <p>纯 JSON，给主题模板或自己写的组件用</p>
+              </header>
+              <pre><code id="snipFriends"></code></pre>
+            </div>
+            <div class="snippet-demo" aria-hidden="true">
+              <span class="demo-tag">效果预览</span>
+              <div class="demo-stage">
+                <div class="dz-json">
+                  <div class="dz-json-head">
+                    <span class="dz-json-method">GET</span>
+                    <span>/api/e/friends.json</span>
+                    <span class="dz-json-status">200 OK</span>
+                  </div>
+                  <pre class="dz-json-body"><span class="p">{</span>
+  <span class="k">"name"</span><span class="p">:</span> <span class="s">"老刘博客"</span><span class="p">,</span>
+  <span class="k">"links"</span><span class="p">:</span> <span class="p">[</span>
+    <span class="p">{</span> <span class="k">"name"</span><span class="p">:</span> <span class="s">"山野来信"</span><span class="p">,</span> <span class="k">"url"</span><span class="p">:</span> <span class="s">"https://…"</span> <span class="p">},</span>
+    <span class="p">{</span> <span class="k">"name"</span><span class="p">:</span> <span class="s">"拾光笔记"</span><span class="p">,</span> <span class="k">"url"</span><span class="p">:</span> <span class="s">"https://…"</span> <span class="p">}</span>
+  <span class="p">]</span>
+<span class="p">}</span></pre>
+                </div>
+              </div>
+            </div>
           </article>
         </div>
       </div>
@@ -1334,17 +1606,43 @@
       <div class="embed-pane" data-embed-pane="moments" hidden>
         <div class="snippets">
           <article class="snippet">
-            <header>
-              <div class="snippet-title"><b>朋友动态页面</b></div>
-              <p>放到 Hexo 的独立页面里。不要再引脚本，全站引入的 e.js（在「点赞互动」标签页复制）会自动发现这个容器并渲染</p>
-              <button class="btn btn-sm" type="button" data-copy="snipMoments">复制</button>
-            </header>
-            <pre><code id="snipMoments"></code></pre>
+            <div class="snippet-code">
+              <header>
+                <div class="snippet-title"><b>朋友动态页面</b></div>
+                <button class="btn btn-sm" type="button" data-copy="snipMoments">复制</button>
+                <p>放到 Hexo 的独立页面里。不要再引脚本，全站引入的 e.js（在「点赞互动」标签页复制）会自动发现这个容器并渲染</p>
+              </header>
+              <pre><code id="snipMoments"></code></pre>
+            </div>
+            <div class="snippet-demo" aria-hidden="true">
+              <span class="demo-tag">效果预览</span>
+              <div class="demo-stage">
+                <div class="dz-card dz-feed">
+                  <div class="dz-moment">
+                    <span class="dz-ava g1" style="width:28px;height:28px;font-size:11px">山</span>
+                    <div class="dz-m-body">
+                      <div class="dz-m-head"><b>山野来信</b><time>2 小时前</time></div>
+                      <div class="dz-m-text">院子里的桂花开了，风一吹满巷子都是甜的。</div>
+                      <div class="dz-m-foot"><span>赞 6</span><span>评论 2</span></div>
+                    </div>
+                  </div>
+                  <div class="dz-moment">
+                    <span class="dz-ava g4" style="width:28px;height:28px;font-size:11px">拾</span>
+                    <div class="dz-m-body">
+                      <div class="dz-m-head"><b>拾光笔记</b><time>昨天</time></div>
+                      <div class="dz-m-text">新写了一篇关于冬月旧俗的笔记，欢迎来看看。</div>
+                      <div class="dz-m-foot"><span>赞 3</span><span>评论 1</span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
           </article>
         </div>
       </div>
     </section>
     </section>
+
 
         <footer class="footer">
           <p class="footer-note">检测由服务器直接发起 · 状态变更时才会推送通知</p>

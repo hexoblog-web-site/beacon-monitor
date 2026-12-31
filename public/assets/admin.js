@@ -1971,20 +1971,30 @@
     const codeEl = document.getElementById(btn.dataset.copy);
     if (!codeEl) return;
     const text = codeEl.textContent;
+    const fallbackCopy = () => {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    };
     try {
+      let ok = false;
       if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(text);
+        try {
+          await navigator.clipboard.writeText(text);
+          ok = true;
+        } catch {
+          ok = fallbackCopy();
+        }
       } else {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        ta.remove();
+        ok = fallbackCopy();
       }
-      toast('已复制到剪贴板');
+      toast(ok ? '已复制到剪贴板' : '复制失败，请手动选中复制', !ok);
     } catch {
       toast('复制失败，请手动选中复制', true);
     }
