@@ -34,7 +34,7 @@ test('检测 ACME_HOME 下 acme.sh 管理的证书（ECC 与普通目录）', ()
   try {
     const info = certRenew.info();
     assert.equal(info.available, true);
-    assert.equal(info.tool, 'acme.sh');
+    assert.ok(info.tools.includes('acme.sh'));
 
     const ecc = certRenew.checkHost('zan.liublog.cn');
     assert.equal(ecc.renewable, true);
@@ -46,7 +46,7 @@ test('检测 ACME_HOME 下 acme.sh 管理的证书（ECC 与普通目录）', ()
 
     const other = certRenew.checkHost('not-managed.example.com');
     assert.equal(other.renewable, false);
-    assert.match(other.reason, /不是本机 acme\.sh 管理/);
+    assert.match(other.reason, /不是本机/);
   } finally {
     if (old === undefined) delete process.env.ACME_HOME;
     else process.env.ACME_HOME = old;
@@ -62,7 +62,7 @@ test('未检测到 acme.sh 时不可续签', () => {
     assert.equal(info.available, false);
     const check = certRenew.checkHost('zan.liublog.cn');
     assert.equal(check.renewable, false);
-    assert.match(check.reason, /未检测到 acme\.sh/);
+    assert.match(check.reason, /未检测到/);
   } finally {
     if (old === undefined) delete process.env.ACME_HOME;
     else process.env.ACME_HOME = old;
@@ -74,7 +74,7 @@ test('renew 拒绝非本机管理的域名与非法域名', async () => {
   const old = process.env.ACME_HOME;
   process.env.ACME_HOME = home;
   try {
-    await assert.rejects(certRenew.renew('other.example.com'), /不是本机 acme\.sh 管理/);
+    await assert.rejects(certRenew.renew('other.example.com'), /不是本机/);
     await assert.rejects(certRenew.renew('bad;host'), /域名格式不正确/);
   } finally {
     certRenew._resetForTest();

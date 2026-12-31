@@ -1,20 +1,23 @@
 'use strict';
 
 /**
- * 证书续签：只调用服务器上已有的 acme.sh，不自己实现 ACME 协议
- * 仅对「本机 acme.sh 实际管理」且「当前启用中的 HTTPS 监控域名」开放
+ * 证书续签：只调用服务器上已有程序，不自己实现 ACME 协议
+ * 支持：acme.sh（~/.acme.sh）与宝塔面板（/www/server/panel/class/acme_v2.py）
+ * 仅对「本机工具实际管理」且「当前启用中的 HTTPS 监控域名」开放
  */
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFile } = require('child_process');
+const { execFile, execFileSync } = require('child_process');
 
 const HOST_RE =
   /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const TIMEOUT_MS = 120 * 1000;
+const BT_TIMEOUT_MS = 180 * 1000;
 const COOLDOWN_MS = 60 * 1000;
 const MAX_OUTPUT = 4 * 1024 * 1024;
+const BT_CACHE_MS = 60 * 1000;
 
 let runningHost = null;
 const lastAttempt = new Map();
@@ -24,6 +27,8 @@ function normalizeHost(raw) {
   if (!HOST_RE.test(host)) return null;
   return host;
 }
+
+// ---------- acme.sh ----------
 
 /** 找 acme.sh 安装目录：显式配置 ACME_HOME 时只认它，否则尝试 ~/.acme.sh、/root/.acme.sh */
 function acmeHome() {
@@ -73,40 +78,163 @@ function listManaged(home) {
   return map;
 }
 
-function info() {
-  const home = acmeHome();
+// ---------- 宝塔面板 ----------
+
+const BT_LIST_SCRIPT = [
+  'import sys, json, hashlib, os',
+  'sys.path.insert(0, "/www/server/panel/class")',
+  'sys.path.insert(0, "/www/server/panel")',
+  'out = {"ok": False, "hosts": {}}',
+  'try:',
+  '    import public',
+  '    rows = public.M("ssl_info").field("hash,info").select()',
+  '    by_hash = {r.get("hash"): r for r in rows if r.get("hash")}',
+  '    base = "/www/server/panel/vhost/cert"',
+  '    for site in os.listdir(base):',
+  '        fp = os.path.join(base, site, "fullchain.pem")',
+  '        if not os.path.isfile(fp):',
+  '            continue',
+  '        try:',
+  '            md5 = hashlib.md5(open(fp, "rb").read()).hexdigest()',
+  '        except Exception:',
+  '            continue',
+  '        row = by_hash.get(md5)',
+  '        if not row:',
+  '            continue',
+  '        try:',
+  '            info = json.loads(row.get("info") or "{}")',
+  '        except Exception:',
+  '            continue',
+  '        for d in info.get("dns") or []:',
+  '            d = str(d).strip().lower()',
+  '            if d:',
+  '                out["hosts"][d] = {"hash": md5, "site": site}',
+  '    out["ok"] = True',
+  'except Exception as e:',
+  '    out["error"] = str(e)',
+  'print(json.dumps(out))',
+].join('\n');
+
+function btPaths() {
+  const dir = process.env.BT_PANEL_DIR || '/www/server/panel';
   return {
-    available: Boolean(home),
-    tool: home ? 'acme.sh' : null,
+    dir,
+    python: path.join(dir, 'pyenv', 'bin', 'python'),
+    acme: path.join(dir, 'class', 'acme_v2.py'),
+    certBase: path.join(dir, 'vhost', 'cert'),
   };
+}
+
+function btAvailable() {
+  if (process.platform === 'win32') return false;
+  const p = btPaths();
+  return [p.python, p.acme, p.certBase].every((f) => {
+    try {
+      return fs.existsSync(f);
+    } catch {
+      return false;
+    }
+  });
+}
+
+let btCache = { at: 0, key: '', hosts: new Map() };
+
+/** 读取宝塔面板当前部署在各站点上的证书（host -> ssl_info hash），结果缓存 60 秒 */
+function listBtCerts(force = false) {
+  if (!btAvailable()) return new Map();
+  const p = btPaths();
+  if (!force && btCache.key === p.dir && Date.now() - btCache.at < BT_CACHE_MS) return btCache.hosts;
+  const hosts = new Map();
+  try {
+    const stdout = execFileSync(p.python, ['-c', BT_LIST_SCRIPT], {
+      cwd: p.dir,
+      env: process.env,
+      timeout: 10000,
+      maxBuffer: MAX_OUTPUT,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).toString();
+    const line = stdout
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .pop();
+    const data = JSON.parse(line || '{}');
+    if (data && data.ok && data.hosts) {
+      for (const [host, value] of Object.entries(data.hosts)) {
+        const normalized = normalizeHost(host);
+        if (normalized && value && value.hash) {
+          hosts.set(normalized, { hash: String(value.hash), site: String(value.site || '') });
+        }
+      }
+    }
+  } catch {
+    // 面板不可用或读取失败时按「不支持」处理
+  }
+  btCache = { at: Date.now(), key: p.dir, hosts };
+  return hosts;
+}
+
+// ---------- 对外状态 ----------
+
+function info() {
+  const tools = [];
+  if (acmeHome()) tools.push('acme.sh');
+  if (btAvailable()) tools.push('宝塔面板');
+  return {
+    available: tools.length > 0,
+    tool: tools.length ? tools.join(' + ') : null,
+    tools,
+  };
+}
+
+function resolveProvider(rawHost) {
+  const host = normalizeHost(rawHost);
+  if (!host) return { error: '域名格式不正确' };
+
+  const home = acmeHome();
+  if (home) {
+    const entry = listManaged(home).get(host);
+    if (entry) return { host, provider: 'acme.sh', home, ecc: entry.ecc };
+  }
+
+  const bt = listBtCerts().get(host);
+  if (bt) return { host, provider: '宝塔面板', hash: bt.hash };
+
+  if (!home && !btAvailable()) {
+    return { host, error: '服务器未检测到 acme.sh 或宝塔面板，无法一键续签' };
+  }
+  return { host, error: '该域名不是本机 acme.sh / 宝塔面板管理的证书' };
 }
 
 /** 某个域名是否支持一键续签 */
 function checkHost(rawHost) {
-  const host = normalizeHost(rawHost);
-  if (!host) return { renewable: false, reason: '域名格式不正确' };
-  const home = acmeHome();
-  if (!home) return { renewable: false, reason: '服务器未检测到 acme.sh，无法一键续签' };
-  const entry = listManaged(home).get(host);
-  if (!entry) return { renewable: false, reason: '该域名不是本机 acme.sh 管理的证书' };
-  return { renewable: true, reason: '', ecc: entry.ecc };
+  const resolved = resolveProvider(rawHost);
+  if (resolved.error) return { renewable: false, reason: resolved.error };
+  const out = { renewable: true, reason: '', provider: resolved.provider };
+  if (resolved.provider === 'acme.sh') out.ecc = Boolean(resolved.ecc);
+  return out;
 }
+
+// ---------- 执行续签 ----------
 
 function cleanLines(raw) {
   return String(raw || '')
     .replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '')
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter(Boolean);
+    .filter((line) => line && !/DeprecationWarning|UserWarning|warnings\.warn/i.test(line));
 }
 
 function summarizeFailure(lines) {
   const picked = lines.filter((line) =>
-    /error|fail|invalid|timeout|denied|unauthorized|rate.?limit|challenge|dns|not found|no such/i.test(line)
+    /error|fail|invalid|timeout|denied|unauthorized|rate.?limit|challenge|dns|not found|no such|失败|错误|无法|超时|跳过/i.test(
+      line
+    )
   );
   const tail = (picked.length ? picked : lines).slice(-6);
   const text = tail.join('；').replace(/\s+/g, ' ');
-  return text ? text.slice(0, 500) : '续签失败（acme.sh 未返回具体原因）';
+  return text ? text.slice(0, 500) : '续签失败（续签程序未返回具体原因）';
 }
 
 function fail(message, status = 400) {
@@ -115,19 +243,45 @@ function fail(message, status = 400) {
   return err;
 }
 
+function runProgram(command, args, options) {
+  return new Promise((resolve, reject) => {
+    execFile(
+      command,
+      args,
+      {
+        cwd: options.cwd,
+        env: process.env,
+        timeout: options.timeout,
+        maxBuffer: MAX_OUTPUT,
+        windowsHide: true,
+      },
+      (error, stdout, stderr) => {
+        const lines = cleanLines(`${stdout || ''}\n${stderr || ''}`);
+        if (error) {
+          const message = error.killed
+            ? '续签超时，请检查服务器到 ACME 的网络与 Web 服务状态'
+            : summarizeFailure(lines);
+          const err = fail(message, 502);
+          err.detail = lines.slice(-12);
+          reject(err);
+          return;
+        }
+        resolve(lines);
+      }
+    );
+  });
+}
+
 /**
- * 调用 `acme.sh --renew -d <host> --force [--ecc]`
- * acme.sh 自己会处理 HTTP 验证、证书安装与已配置的 nginx reload
+ * 调用服务器已有程序续签：
+ * - acme.sh：`acme.sh --home <home> --renew -d <host> --force [--ecc]`
+ * - 宝塔面板：`python -u class/acme_v2.py --renew_v2=1 --index=<hash> --cycle=3650`
+ * 证书安装与 Web 服务 reload 均由这些程序自身完成
  */
 function renew(rawHost) {
-  const host = normalizeHost(rawHost);
-  if (!host) return Promise.reject(fail('域名格式不正确'));
-
-  const home = acmeHome();
-  if (!home) return Promise.reject(fail('服务器未检测到 acme.sh，无法一键续签'));
-
-  const entry = listManaged(home).get(host);
-  if (!entry) return Promise.reject(fail('该域名不是本机 acme.sh 管理的证书，无法一键续签'));
+  const resolved = resolveProvider(rawHost);
+  if (resolved.error) return Promise.reject(fail(resolved.error));
+  const { host, provider } = resolved;
 
   if (runningHost) return Promise.reject(fail(`正在续签 ${runningHost}，请稍候再试`, 409));
 
@@ -138,49 +292,61 @@ function renew(rawHost) {
   runningHost = host;
   lastAttempt.set(host, now);
 
-  const script = path.join(home, 'acme.sh');
-  const args = ['--home', home, '--renew', '-d', host, '--force'];
-  if (entry.ecc) args.push('--ecc');
-  const shell = process.platform === 'win32' ? 'sh' : '/bin/sh';
+  const finish = (promise) =>
+    promise.finally(() => {
+      runningHost = null;
+    });
 
-  return new Promise((resolve, reject) => {
-    execFile(
-      shell,
-      [script, ...args],
-      {
-        cwd: home,
-        env: process.env,
-        timeout: TIMEOUT_MS,
-        maxBuffer: MAX_OUTPUT,
-        windowsHide: true,
-      },
-      (error, stdout, stderr) => {
-        runningHost = null;
-        const lines = cleanLines(`${stdout || ''}\n${stderr || ''}`);
-        if (error) {
-          const message = error.killed
-            ? '续签超时（超过 120 秒），请检查服务器到 ACME 的网络与 nginx 状态'
-            : summarizeFailure(lines);
-          const err = fail(message, 502);
-          err.detail = lines.slice(-12);
-          reject(err);
-          return;
-        }
-        resolve({
-          ok: true,
-          host,
-          tool: 'acme.sh',
-          message: 'acme.sh 已执行续签',
-          detail: lines.slice(-4),
-        });
-      }
+  if (provider === 'acme.sh') {
+    const script = path.join(resolved.home, 'acme.sh');
+    const args = ['--home', resolved.home, '--renew', '-d', host, '--force'];
+    if (resolved.ecc) args.push('--ecc');
+    const shell = process.platform === 'win32' ? 'sh' : '/bin/sh';
+    return finish(
+      runProgram(shell, [script, ...args], { cwd: resolved.home, timeout: TIMEOUT_MS }).then((lines) => ({
+        ok: true,
+        host,
+        tool: 'acme.sh',
+        message: 'acme.sh 已执行续签',
+        detail: lines.slice(-4),
+      }))
     );
-  });
+  }
+
+  const p = btPaths();
+  return finish(
+    runProgram(
+      p.python,
+      ['-u', p.acme, '--renew_v2=1', '--index', resolved.hash, '--cycle', '3650'],
+      { cwd: p.dir, timeout: BT_TIMEOUT_MS }
+    ).then((lines) => {
+      btCache.at = 0; // 续签后证书哈希会变化，下次重新读取
+      const successLine = lines.find((line) => /续签成功/.test(line));
+      return {
+        ok: true,
+        host,
+        tool: '宝塔面板',
+        message: successLine || '宝塔面板已执行续签',
+        detail: lines.slice(-4),
+      };
+    })
+  );
 }
 
 function _resetForTest() {
   runningHost = null;
   lastAttempt.clear();
+  btCache = { at: 0, key: '', hosts: new Map() };
 }
 
-module.exports = { normalizeHost, acmeHome, listManaged, info, checkHost, renew, _resetForTest };
+module.exports = {
+  normalizeHost,
+  acmeHome,
+  listManaged,
+  btPaths,
+  listBtCerts,
+  info,
+  checkHost,
+  renew,
+  _resetForTest,
+};

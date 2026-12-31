@@ -1872,7 +1872,7 @@
     try {
       const res = await api('/api/admin/cert/renew', { method: 'POST', body: { host } });
       const days = res.item && res.item.days != null ? `，剩余 ${res.item.days} 天` : '';
-      if (res.changed === false) toast(`「${host}」续签命令已执行，但证书到期时间未变化，请检查服务器 acme.sh 日志`, true);
+      if (res.changed === false) toast(`「${host}」续签命令已执行，但证书到期时间未变化，请检查服务器续签日志`, true);
       else toast(`「${host}」续签成功${days}`);
     } catch (err) {
       toast(err.message || '续签失败', true);
