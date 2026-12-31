@@ -134,6 +134,9 @@ test('privacyIp / clientIp / visitorId', () => {
   // 来自本机回环（nginx 等本机反代）→ 自动信任它传来的 XFF 第一段
   const loopbackReq = fakeReq(CHROME, '127.0.0.1', { 'x-forwarded-for': '114.114.114.114, 10.0.0.1' });
   assert.equal(traffic.clientIp(loopbackReq), '114.114.114.114');
+  // Docker 网桥网关（宿主机 nginx 经 127.0.0.1 端口映射进来）→ 自动信任真实访客 IP
+  const bridgeReq = fakeReq(CHROME, '::ffff:172.20.0.1', { 'x-forwarded-for': '114.114.114.114' });
+  assert.equal(traffic.clientIp(bridgeReq), '114.114.114.114');
   // 显式声明在可信反代之后才采信 XFF
   process.env.TRUST_PROXY = '1';
   assert.equal(traffic.clientIp(req), '114.114.114.114');
