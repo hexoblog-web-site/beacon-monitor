@@ -376,43 +376,22 @@ tr.row-upd > td { background: color-mix(in srgb, var(--brand) 5%, transparent); 
   align-items: center;
   justify-content: center;
   min-width: 0;
-  padding: 26px 12px 14px;
+  padding: 22px 6px 8px;
   overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background:
-    radial-gradient(120% 100% at 100% 0%, rgba(99, 102, 241, 0.09), transparent 58%),
-    radial-gradient(90% 90% at 0% 100%, rgba(56, 189, 248, 0.08), transparent 60%),
-    #f8f9fc;
-}
-.snippet-demo::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image: radial-gradient(rgba(15, 23, 42, 0.09) 1px, transparent 1px);
-  background-size: 14px 14px;
-  -webkit-mask-image: radial-gradient(110% 100% at 50% 40%, #000 32%, transparent 86%);
-  mask-image: radial-gradient(110% 100% at 50% 40%, #000 32%, transparent 86%);
-  pointer-events: none;
+  background: radial-gradient(64% 68% at 50% 48%, rgba(99, 102, 241, 0.09), rgba(99, 102, 241, 0) 72%);
 }
 .demo-tag {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: 4px;
+  right: 4px;
   z-index: 2;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  background: rgba(255, 255, 255, 0.8);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
-  color: #7a8496;
+  color: var(--muted-2);
   font-size: 10.5px;
-  font-weight: 550;
-  letter-spacing: 0.02em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   line-height: 1.6;
 }
 .demo-tag::before {
@@ -420,8 +399,8 @@ tr.row-upd > td { background: color-mix(in srgb, var(--brand) 5%, transparent); 
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #6366f1;
-  opacity: 0.7;
+  background: var(--brand);
+  opacity: 0.55;
 }
 
 .demo-stage {
@@ -455,7 +434,7 @@ tr.row-upd > td { background: color-mix(in srgb, var(--brand) 5%, transparent); 
   background: #fff;
   border: 1px solid var(--d-line);
   border-radius: 13px;
-  box-shadow: 0 14px 30px -22px rgba(16, 24, 40, 0.4), 0 1px 2px rgba(16, 24, 40, 0.04);
+  box-shadow: 0 20px 38px -26px rgba(16, 24, 40, 0.55), 0 1px 2px rgba(16, 24, 40, 0.05);
 }
 
 /* 状态圆点与胶囊徽章 */
@@ -837,8 +816,8 @@ tr.row-upd > td { background: color-mix(in srgb, var(--brand) 5%, transparent); 
 .dz-m-foot { margin-top: 5px; display: flex; gap: 12px; font-size: 10px; color: var(--d-faint); }
 
 @media (max-width: 760px) {
-  .snippet { grid-template-columns: 1fr; row-gap: 12px; }
-  .snippet-demo { padding: 26px 12px 16px; }
+  .snippet { grid-template-columns: 1fr; row-gap: 14px; }
+  .snippet-demo { padding: 22px 8px 10px; }
 }
 
 /* ---------------- 版本与更新 ---------------- */
