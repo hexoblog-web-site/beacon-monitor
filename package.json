@@ -1,6 +1,6 @@
 {
   "name": "beacon-monitor",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Self-hosted uptime monitor & status page with zero-config service discovery",
   "main": "server/index.js",
   "scripts": {
