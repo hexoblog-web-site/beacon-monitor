@@ -130,18 +130,25 @@ function listCertState() {
 
 let scanning = false;
 
-async function scanCertificates({ force = false } = {}) {
+async function scanCertificates({ force = false, hosts = null } = {}) {
   if (scanning) return { busy: true, scanned: 0, alerted: 0, items: [] };
   scanning = true;
   const started = Date.now();
   const result = { scanned: 0, alerted: 0, failed: 0, items: [] };
+  const targeted = Array.isArray(hosts) && hosts.length > 0;
 
   try {
-    if (getSetting('cert_alert_enabled') === '0') return result;
+    const alertsEnabled = getSetting('cert_alert_enabled') !== '0';
+    // 整轮巡检关闭时直接跳过；续签后的单域名刷新仍需更新 cert_state
+    if (!alertsEnabled && !targeted) return result;
 
     const limits = thresholds();
     const maxLimit = limits.length ? limits[0] : 30;
-    const list = targets();
+    let list = targets();
+    if (targeted) {
+      const wanted = new Set(hosts.map((h) => String(h).toLowerCase()));
+      list = list.filter((t) => wanted.has(t.host.toLowerCase()));
+    }
 
     for (const t of list) {
       let info = null;
@@ -168,6 +175,11 @@ async function scanCertificates({ force = false } = {}) {
       // 离到期还很远：确保标记为空，避免误报
       if (info.days > maxLimit) {
         clearMarks(t.host);
+        result.items.push({ host: t.host, days: info.days, level: certLevel(info.days), alerted: false });
+        continue;
+      }
+
+      if (!alertsEnabled) {
         result.items.push({ host: t.host, days: info.days, level: certLevel(info.days), alerted: false });
         continue;
       }

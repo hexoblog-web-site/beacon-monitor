@@ -8,6 +8,7 @@ const { statusOf } = require('../checker');
 const scheduler = require('../scheduler');
 const discovery = require('../discovery');
 const certwatch = require('../certwatch');
+const certRenew = require('../cert-renew');
 const { requireAdmin } = require('../auth');
 const { invalidateStatusCache } = require('../status-service');
 
@@ -100,10 +101,25 @@ router.post('/api/admin/monitors/:id/check', requireAdmin, async (req, res, next
 
 router.get('/api/admin/cert', requireAdmin, (req, res) => {
   res.set('cache-control', 'no-store');
+  const tool = certRenew.info();
+  const activeHosts = new Set(certwatch.targets().map((t) => t.host.toLowerCase()));
   res.json({
     enabled: db.getSetting('cert_alert_enabled') !== '0',
     thresholds: certwatch.thresholds(),
-    items: certwatch.listCertState(),
+    renew: tool,
+    items: certwatch.listCertState().map((it) => {
+      const check = certRenew.checkHost(it.host);
+      const monitored = activeHosts.has(String(it.host).toLowerCase());
+      return {
+        ...it,
+        renewable: check.renewable && monitored,
+        renew_reason: check.renewable
+          ? monitored
+            ? ''
+            : '对应监控未启用或不是 HTTPS 地址'
+          : check.reason,
+      };
+    }),
   });
 });
 
@@ -111,6 +127,33 @@ router.post('/api/admin/cert/check', requireAdmin, async (req, res, next) => {
   try {
     res.json(await certwatch.scanCertificates({ force: true }));
   } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/api/admin/cert/renew', requireAdmin, async (req, res, next) => {
+  try {
+    const host = String((req.body && req.body.host) || '').trim().toLowerCase();
+    // 只允许续签当前启用中的 HTTPS 监控域名，避免把任意字符串交给外部程序
+    const target = certwatch.targets().find((t) => t.host.toLowerCase() === host);
+    if (!target) return res.status(400).json({ error: '只有启用中的 HTTPS 监控域名可以续签' });
+
+    const before = certwatch.listCertState().find((it) => it.host === host);
+    const renew = await certRenew.renew(host);
+    const scan = await certwatch.scanCertificates({ force: true, hosts: [host] });
+    invalidateStatusCache();
+    const item = (scan.items && scan.items[0]) || null;
+    const hasNewCert = Boolean(item && item.days != null);
+    const expiryChanged = hasNewCert && before && before.expires_at != null
+      ? item.expires_at !== before.expires_at
+      : hasNewCert;
+    res.json({
+      ...renew,
+      item,
+      changed: scan.busy ? null : expiryChanged,
+    });
+  } catch (err) {
+    if (err && err.status && err.status < 500) return res.status(err.status).json({ error: err.message });
     next(err);
   }
 });

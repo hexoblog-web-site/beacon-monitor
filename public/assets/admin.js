@@ -1807,8 +1807,8 @@
     $('#certCard').dataset.enabled = data.enabled ? '1' : '0';
     if (!items.length) {
       tbody.innerHTML = data.enabled
-        ? '<tr><td colspan="5" class="table-empty">还没有巡检结果，点「立即检查」</td></tr>'
-        : '<tr><td colspan="5" class="table-empty">证书提醒已关闭，可在「站点设置」里开启</td></tr>';
+        ? '<tr><td colspan="6" class="table-empty">还没有巡检结果，点「立即检查」</td></tr>'
+        : '<tr><td colspan="6" class="table-empty">证书提醒已关闭，可在「站点设置」里开启</td></tr>';
       return;
     }
     tbody.innerHTML = items
@@ -1823,6 +1823,9 @@
                 : it.level === 'warn'
                   ? `<span class="pill pill-slow">${it.days} 天</span>`
                   : `<span class="pill pill-up">${it.days} 天</span>`;
+        const renewBtn = it.renewable
+          ? `<button class="btn btn-sm" type="button" data-cert-renew="${esc(it.host)}">一键续签</button>`
+          : `<button class="btn btn-sm" type="button" disabled title="${esc(it.renew_reason || '当前环境不支持一键续签')}">一键续签</button>`;
         return `<tr>
           <td><div class="cell-name">${esc(it.host)}</div>${
             it.last_error ? `<div class="cell-note is-error">${esc(it.last_error)}</div>` : ''
@@ -1831,6 +1834,7 @@
           <td>${days}</td>
           <td class="cell-time">${it.expires_at ? fmtDT(it.expires_at) : '—'}</td>
           <td>${esc(it.issuer || '—')}</td>
+          <td class="col-actions"><div class="row-actions">${renewBtn}</div></td>
         </tr>`;
       })
       .join('');
@@ -1855,6 +1859,28 @@
     } finally {
       btn.disabled = false;
       btn.textContent = '立即检查';
+    }
+  });
+
+  $('#certRows').addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-cert-renew]');
+    if (!btn) return;
+    const host = btn.dataset.certRenew;
+    if (!window.confirm(`确认对「${host}」执行一键续签？\n将调用服务器上的 acme.sh 重新签发证书并重载 Web 服务，期间网站仍可访问。`)) return;
+    btn.disabled = true;
+    btn.textContent = '续签中…';
+    try {
+      const res = await api('/api/admin/cert/renew', { method: 'POST', body: { host } });
+      const days = res.item && res.item.days != null ? `，剩余 ${res.item.days} 天` : '';
+      if (res.changed === false) toast(`「${host}」续签命令已执行，但证书到期时间未变化，请检查服务器 acme.sh 日志`, true);
+      else toast(`「${host}」续签成功${days}`);
+    } catch (err) {
+      toast(err.message || '续签失败', true);
+    } finally {
+      await loadCert().catch(() => {
+        btn.disabled = false;
+        btn.textContent = '一键续签';
+      });
     }
   });
 
