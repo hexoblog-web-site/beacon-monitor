@@ -221,8 +221,8 @@
       '.bma-title{margin:0 0 6px;font-size:17px;font-weight:600}' +
       '.bma-note{margin:0 0 18px;font-size:13px;opacity:.62}' +
       '.bma-row{display:flex;align-items:flex-start;gap:12px;margin-bottom:14px}' +
-      '.bma-row label{flex:0 0 28px;margin:0;padding-top:10px;font-size:13.5px;font-weight:500;' +
-      'color:var(--muted,#7b8794);line-height:1.6;white-space:nowrap}' +
+      '.bma-row label{flex:0 0 28px;margin:0;padding-top:10px;font-size:13.5px;font-weight:600;' +
+      'color:var(--text,#16202c);line-height:1.6;white-space:nowrap}' +
       '.bma-row label b{display:none}' +
       '.bma-row input{flex:1 1 auto;min-width:0;width:100%;box-sizing:border-box;height:40px;' +
       'padding:8px 13px;border-radius:10px;border:1px solid rgba(128,128,128,.22);' +
