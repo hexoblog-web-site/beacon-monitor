@@ -145,7 +145,7 @@
           </div>
           ${statusPill(m.status)}
         </div>
-        <div class="card-host" title="${esc(m.url)}">${esc(hostOf(m.url))}</div>
+        <div class="card-host" title="${esc(m.url || '本机内网地址（不对外公开）')}">${esc(hostOf(m.url) || '本机内网服务')}</div>
         <div class="card-metrics">
           <div class="metric">
             <span>响应延迟</span>
@@ -402,8 +402,16 @@
     state.range = '24h';
     const modal = $('#modal');
     $('#modalTitle').textContent = monitor.name;
-    $('#modalUrl').textContent = monitor.url;
-    $('#modalUrl').href = monitor.url;
+    const modalUrl = $('#modalUrl');
+    if (monitor.url) {
+      modalUrl.textContent = monitor.url;
+      modalUrl.href = monitor.url;
+      modalUrl.classList.remove('is-static');
+    } else {
+      modalUrl.textContent = '本机内网服务（地址不对外公开）';
+      modalUrl.removeAttribute('href');
+      modalUrl.classList.add('is-static');
+    }
     const pill = $('#modalStatus');
     pill.className = `pill pill-${monitor.status}`;
     pill.textContent = STATUS_TEXT[monitor.status] || monitor.status;

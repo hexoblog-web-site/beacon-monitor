@@ -53,7 +53,6 @@ app.use(express.json({ limit: '1mb' }));
 const PUBLIC_API = [
   '/api/status',
   '/api/summary.json',
-  '/api/monitors',
   '/api/badge.svg',
   '/api/dot.svg',
   '/api/status.js',

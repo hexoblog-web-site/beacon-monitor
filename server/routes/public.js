@@ -9,6 +9,7 @@ const maintenance = require('../maintenance');
 const { statusOf } = require('../checker');
 const { VERSION } = require('../version');
 const { getStatus, RANGES } = require('../status-service');
+const { publicUrl } = require('../public-url');
 const { BADGE_COLORS, badgeSvg, dotSvg, summarize, sanitizeColor } = require('../svg');
 
 const PUBLIC_DIR = path.join(__dirname, '..', '..', 'public');
@@ -144,7 +145,7 @@ router.get('/api/monitors/:id/history', (req, res) => {
   const monitor = db.getMonitor(id);
   res.set('cache-control', 'no-store');
   res.json({
-    monitor: { id: monitor.id, name: monitor.name, url: monitor.url },
+    monitor: { id: monitor.id, name: monitor.name, url: publicUrl(monitor.url) },
     range: rangeKey,
     bucketMs: cfg.bucket,
     points,

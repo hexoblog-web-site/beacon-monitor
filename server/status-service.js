@@ -9,6 +9,7 @@
 const db = require('./db');
 const { getCertInfo, statusOf } = require('./checker');
 const maintenance = require('./maintenance');
+const { publicUrl } = require('./public-url');
 
 const RANGES = {
   '24h': { hours: 24, bucket: 5 * 60 * 1000 },
@@ -25,10 +26,12 @@ async function buildPublicMonitor(m, now, withCert = true) {
   const mw = maintenance.activeWindowFor(m, now);
   const rawStatus = statusOf(m);
 
+  const url = publicUrl(m.url);
   return {
     id: m.id,
     name: m.name,
-    url: m.url,
+    url,
+    internal: url === '',
     group: m.group_name,
     status: mw ? 'maintenance' : rawStatus,
     rawStatus,

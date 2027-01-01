@@ -1362,5 +1362,11 @@ if [ -n "$DOMAIN" ]; then
 fi
 warn "以后更新：bash ${APP_DIR}/update.sh    查看日志：journalctl -u ${SERVICE_NAME} -f"
 warn "忘记密码：grep '^ADMIN_PASSWORD=' ${APP_DIR}/.env"
-printf '%s\n' "${C_DIM}    自动发现已开启：会读取本机 nginx 站点 + ss 监听端口，每 10 分钟扫描一次${C_END}"
+_ad_switch="$(env_get "${APP_DIR}/.env" AUTO_DISCOVER)"
+_ad_min="$(env_get "${APP_DIR}/.env" DISCOVER_INTERVAL_MIN)"
+if [ "$_ad_switch" = "0" ]; then
+  printf '%s\n' "${C_DIM}    自动发现已关闭（AUTO_DISCOVER=0），可在 ${APP_DIR}/.env 中开启${C_END}"
+else
+  printf '%s\n' "${C_DIM}    自动发现已开启：会读取本机 nginx 站点 + ss 监听端口，每 ${_ad_min:-10} 分钟扫描一次${C_END}"
+fi
 printf '\n'

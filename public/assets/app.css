@@ -566,6 +566,8 @@ html[data-theme="light"] .i-moon { display: block; }
   white-space: nowrap;
 }
 .modal-url:hover { color: var(--brand); }
+.modal-url.is-static { text-decoration: none; cursor: default; }
+.modal-url.is-static:hover { color: var(--muted); }
 
 .modal-body { padding: 16px 20px 20px; }
 

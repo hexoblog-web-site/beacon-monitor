@@ -2671,7 +2671,6 @@
     $('#siteTitleInput').value = settings.site_title || '';
     $('#siteDescInput').value = settings.site_description || '';
     $('#footerInput').value = settings.footer_text || '';
-    $('#webhookInput').value = settings.webhook_url || '';
     $('#retentionInput').value = settings.retention_days || 90;
     $('#siteUrlInput').value = settings.site_url || '';
     $('#siteAvatarInput').value = settings.site_avatar || '';
@@ -2698,7 +2697,6 @@
           site_title: $('#siteTitleInput').value.trim() || '服务状态',
           site_description: $('#siteDescInput').value.trim(),
           footer_text: $('#footerInput').value.trim(),
-          webhook_url: $('#webhookInput').value.trim(),
           retention_days: Number($('#retentionInput').value) || 90,
           site_url: $('#siteUrlInput').value.trim(),
           site_avatar: $('#siteAvatarInput').value.trim(),

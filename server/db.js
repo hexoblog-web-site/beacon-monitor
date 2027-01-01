@@ -400,12 +400,9 @@ function ensureSeed() {
       console.warn('[seed] SEED_MONITORS 不是合法 JSON，已忽略:', err.message);
     }
   }
-  if (!seeds.length) {
-    seeds = [
-      { name: '博客首页', url: 'https://www.manimblog.cn/', group_name: '站点', sort: 10 },
-      { name: '文章订阅', url: 'https://www.manimblog.cn/atom.xml', group_name: '站点', sort: 20 },
-    ];
-  }
+  // 未配置 SEED_MONITORS 时不写示例监控：新装的监控项交给自动发现或站长自己添加，
+  // 避免把开发者自己的站点（manimblog.cn）当成所有人的默认监控
+  if (!seeds.length) return;
   for (const s of seeds) {
     try {
       createMonitor(s);

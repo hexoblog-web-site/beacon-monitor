@@ -891,7 +891,7 @@
       <div class="form-grid">
         <label class="field">
           <span>站点名称（状态页标题 / 友链素材）</span>
-          <input type="text" id="siteTitleInput" maxlength="60" placeholder="Manim Blog 服务状态" />
+          <input type="text" id="siteTitleInput" maxlength="60" placeholder="我的站点服务状态" />
         </label>
         <label class="field">
           <span>站点副标题（状态页副标题 / 友链素材）</span>
@@ -899,7 +899,7 @@
         </label>
         <label class="field">
           <span>站点域名（互链检测 / 申请页主站链接）</span>
-          <input type="url" id="siteUrlInput" placeholder="https://www.manimblog.cn" />
+          <input type="url" id="siteUrlInput" placeholder="https://www.example.com" />
         </label>
         <label class="field">
           <span>站点头像（友链素材 / 申请页展示）</span>
@@ -915,12 +915,12 @@
         </label>
         <label class="field field-full">
           <span>页脚文字（可留空）</span>
-          <input type="text" id="footerInput" maxlength="200" placeholder="例如：本站服务由 MoeWah 提供运维支持" />
+          <input type="text" id="footerInput" maxlength="200" placeholder="例如：本站由 XX 提供运维支持" />
         </label>
-        <label class="field field-full">
-          <span>异常通知 Webhook（支持 Bark / 企业微信 / 飞书 / 钉钉 / 自定义）</span>
-          <input type="url" id="webhookInput" placeholder="https://api.day.app/你的key" />
-        </label>
+        <div class="field field-full field-tip">
+          <span>异常通知渠道</span>
+          <p class="field-tip-text">站点异常、恢复、证书到期与每日流量日报统一通过邮箱发送，请到侧边栏「邮件通知」设置 SMTP 与收件邮箱；想暂停通知，取消勾选下方「启用异常通知」即可。</p>
+        </div>
         <label class="field">
           <span>数据保留天数</span>
           <input type="number" id="retentionInput" min="7" max="3650" step="1" />
@@ -1674,7 +1674,7 @@
           </label>
           <label class="field field-full">
             <span>监控地址 *</span>
-            <input type="url" id="fUrl" required placeholder="https://www.manimblog.cn/" />
+            <input type="url" id="fUrl" required placeholder="https://www.example.com/" />
           </label>
           <label class="field">
             <span>检测间隔（秒）</span>

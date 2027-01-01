@@ -189,6 +189,8 @@ cd /opt/beacon-monitor && bash install.sh
 - 反代指向后台自己端口的域名会跳过，不会把后台加进监控
 - 已有的 nginx 站点包含 80 / 443，端口扫描自动跳过这两个端口
 - 完全关闭：`AUTO_DISCOVER=0`；只想关掉 nginx 站点识别：`.env` 里把 `NGINX_HOST_DIR` 指到一个不存在的目录
+- 新装默认**不预置**任何示例监控（需要初始化可直接用 `SEED_MONITORS='[{"name":"博客","url":"https://example.com/"}]'` 指定）
+- 本机端口收录的监控（`http://127.0.0.1:xxxx`）在后台正常显示地址，**公开状态页与公开接口只显示「本机内网服务」**，不暴露内网地址
 
 ## 绑定域名与 HTTPS
 
