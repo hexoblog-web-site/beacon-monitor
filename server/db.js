@@ -52,6 +52,13 @@ CREATE TABLE IF NOT EXISTS settings (
   value TEXT
 );
 
+-- 登录失败限流记录（按真实 IP / 全站计数），落库避免重启清零
+CREATE TABLE IF NOT EXISTS login_fail (
+  k     TEXT PRIMARY KEY,
+  first INTEGER NOT NULL,
+  count INTEGER NOT NULL
+);
+
 -- 用户手动删除过的自动发现地址，不再重复收录
 CREATE TABLE IF NOT EXISTS discovery_ignored (
   url        TEXT PRIMARY KEY,

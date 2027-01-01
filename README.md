@@ -88,7 +88,7 @@ curl -fsSL https://raw.githubusercontent.com/hexoblog-web-site/beacon-monitor/ma
 
 | 步骤 | 做什么 |
 | --- | --- |
-| `[1/6]` 运行环境 | 检测 Node 20+，没有则下载官方二进制包到 `/opt/beacon-node`（国内自动走 npmmirror 镜像）；**必选检查 acme.sh**：已有（`~/.acme.sh`、`/root/.acme.sh` 等）直接跳过，没有则用 `get.acme.sh` / `git clone` 拉到本机供后续签发与续签使用 |
+| `[1/6]` 运行环境 | 检测 Node 20+，没有则下载官方二进制包到 `/opt/beacon-node`（国内自动走 npmmirror 镜像，并用同源 `SHASUMS256.txt` 校验 SHA256）；**必选检查 acme.sh**：已有（`~/.acme.sh`、`/root/.acme.sh` 等）直接跳过，没有则用 `get.acme.sh` / `git clone` 拉到本机供后续签发与续签使用 |
 | `[2/6]` 源码与依赖 | 拉取代码到安装目录（git / 源码包 / 镜像），`npm ci --omit=dev` |
 | `[3/6]` 配置与服务 | 写入 `.env`（权限 600）、生成 systemd 服务 `beacon-monitor.service` 并启动，等待 `/healthz` |
 | `[4/6]` 域名解析 | 轮询 A 记录是否指向本机公网 IP（最长 180 秒，可用 `WAIT_DNS_SECONDS` 调整） |
@@ -139,6 +139,8 @@ bash install.sh --domain monitor.example.com --no-cert
 | `--no-cert` | 只写 HTTP 反代，不申请证书 |
 | `--force-cert` | 强制重新签发（默认已有证书文件则复用） |
 | `--yes`, `-y` | 不询问，全用默认值或上面参数 |
+| `--uninstall` | 卸载：停服务、删 systemd unit、删 nginx 站点配置与证书副本，保留安装目录与数据 |
+| `--purge-data` | 配合 `--uninstall`：连安装目录（含 `data/` 与备份）一起删除 |
 | `-h`, `--help` | 显示帮助 |
 
 环境变量：`ADMIN_PASSWORD`（同 `--password`）、`NODE_VERSION`（默认 `v22.23.4`）、`WAIT_DNS_SECONDS`（默认 180）、`ACME_HOME`（默认探测 `~/.acme.sh`）、`ACME_WEBROOT`（HTTP-01 验证目录，默认 `/var/www/beacon-acme`）、`GH_PROXY`（代码下载加速前缀）；调试用 `SKIP_NGINX=1`、`NGINX_RELOAD=0`、`SKIP_CERT=1`、`SKIP_ACME=1`、`SKIP_SOURCE_UPDATE=1`、`NGINX_BIN`、`NGINX_CONF`、`NGINX_SITE_DIR`。
@@ -975,14 +977,17 @@ bash update.sh
 # 手动在线备份数据库（保留最近 10 份在 backups/）
 sqlite3 data/beacon-monitor.db ".backup 'backups/beacon-monitor-$(date +%Y%m%d-%H%M%S).db'"
 
-# 卸载（保留数据）
-systemctl disable --now beacon-monitor
-rm -f /etc/systemd/system/beacon-monitor.service && systemctl daemon-reload
+# 卸载（保留安装目录与数据）
+bash install.sh --uninstall
+
+# 卸载并删除安装目录（含 data/ 与 backups/，不可恢复）
+bash install.sh --uninstall --purge-data --yes
 ```
 
 - 数据只在 `<安装目录>/data/beacon-monitor.db`；历史默认保留 90 天，每 6 小时清理
 - 健康检查 `GET /healthz`；systemd 配了 `Restart=always`，进程挂了 3 秒后自动拉起
-- `install.sh` 与 `update.sh` 备份数据库都用 SQLite 在线备份（`sqlite3 .backup`，没有 sqlite3 时用 better-sqlite3 的 `backup()`），备份在 `<安装目录>/backups/`，保留 10 份
+- `install.sh` 与 `update.sh` 备份数据库都用 SQLite 在线备份（`sqlite3 .backup`，没有 sqlite3 时用 better-sqlite3 的 `backup()`），备份在 `<安装目录>/backups/`，数据库保留 10 份、nginx 配置备份保留 5 份、非 git 升级的代码备份保留 3 份
+- `data/`、`backups/`、`certs/<域名>/` 权限均为 700，`.env` 为 600，本机其它用户读不到数据与私钥
 - 迁移服务器：把整个安装目录（含 `data/`、`.env`）拷过去，重新执行 `bash install.sh` 刷新 systemd 路径即可
 
 ## 自动更新与升级
@@ -993,7 +998,7 @@ rm -f /etc/systemd/system/beacon-monitor.service && systemctl daemon-reload
 cd /opt/beacon-monitor && bash update.sh
 ```
 
-脚本会：在线备份数据库 → 拉最新源码（git 仓库 `fetch` + `reset --hard origin/main`，失败回退源码包 + 镜像）→ `npm ci --omit=dev` → `systemctl restart` → 等 `/healthz` 通过 → 打印版本变化：
+脚本会：在线备份数据库 → 拉最新源码（git 仓库 `fetch` + `reset --hard origin/main`，失败回退源码包 + 镜像；非 git 安装先打包当前代码到 `backups/code-*.tar.gz` 再下载源码包覆盖）→ `npm ci --omit=dev` → `systemctl restart` → 等 `/healthz` 通过 → 打印版本变化：
 
 ```
 升级完成：1.1.0 → 1.2.0（耗时 18s）
@@ -1001,7 +1006,7 @@ cd /opt/beacon-monitor && bash update.sh
   日志    journalctl -u beacon-monitor -f
 ```
 
-健康检查不通过时会打印最近日志，并自动 `git reset --hard` 回滚到升级前的提交、重装依赖、重启。
+健康检查不通过时会打印最近日志，并自动回滚：git 安装 `git reset --hard` 回滚到升级前的提交；非 git 安装从 `backups/code-*.tar.gz` 解回升级前代码，然后重装依赖、重启。
 
 > 装多套 / 自定义目录或服务名：`bash update.sh --dir /opt/beacon-test --service-name beacon-test`；跳过备份：`--no-backup`。
 
@@ -1131,7 +1136,8 @@ beacon-monitor/
 | GET | `/api/admin/engage/overview?days=14` | 统计总览与趋势（需登录） |
 | GET | `/api/admin/engage/pages?range=&sort=&page=&pageSize=` | 文章明细分页排行（需登录），返回 `pages/total/page/pageSize/totalPages`，`pageSize` 默认 10（兼容旧 `limit`） |
 | POST | `/api/admin/engage/reset` | 清空统计（需登录，要传 `confirm: "RESET"`） |
-| POST | `/api/admin/login` | 登录，Cookie 会话 7 天，10 次失败限流 |
+| POST | `/api/admin/login` | 登录，Cookie 会话 7 天，10 次失败限流（失败计数落库） |
+| POST | `/api/admin/logout` | 退出登录：服务端会话版本 +1，旧令牌立即失效 |
 | GET/POST | `/api/admin/monitors` | 列表 / 新增 |
 | PUT/DELETE | `/api/admin/monitors/:id` | 修改 / 删除（自动项进忽略名单） |
 | POST | `/api/admin/monitors/:id/check` | 立即检测 |
@@ -1154,10 +1160,12 @@ Node.js 20+ · Express 4 · better-sqlite3（WAL）· 原生前端。无构建�
 
 ## 安全说明
 
-- 密码走环境变量，Cookie 为 `HttpOnly` + `SameSite=Lax`，签名密钥由密码派生
+- 密码走环境变量，Cookie 为 `HttpOnly` + `SameSite=Lax`，签名密钥由密码派生；**未设置 `ADMIN_PASSWORD` 时不再回落到默认密码 `admin123`**，而是生成 12 位随机密码并写到 `data/admin-password.txt`（权限 600），启动日志也会打印
+- 退出登录会把服务端会话版本（`settings.session_epoch` 落库）加一，已签发的旧 Cookie 立即失效，重启服务也不会复活
 - SQL 全部参数绑定；前端输出统一 HTML 转义
 - 不挂载 `docker.sock`、不监听 Docker 端口；systemd 服务以 root 运行是为了 `ss -ltnp` 能读到其他进程的端口归属与读取 nginx 配置，对外只暴露 nginx 反代
-- 后台写接口校验 `Origin` 与当前 Host 一致，配合 `SameSite=Lax` Cookie 防跨站写入；登录按真实 IP 限流（10 次/10 分钟）且有全站失败上限
+- 后台写接口校验 `Origin` 与当前 Host 一致，配合 `SameSite=Lax` Cookie 防跨站写入；登录按真实 IP 限流（10 次/10 分钟）且有全站失败上限，失败记录落 SQLite（`login_fail` 表），重启服务不会清零
+- 安装脚本生成的 HTTPS 站点带 `Strict-Transport-Security: max-age=31536000`（只作用本域名，不加 `includeSubDomains`）
 - 友链 / 流量推送等对外抓取拒绝内网、回环、链路本地（含 IPv6 `fe80::/10`、IPv4 映射地址）等保留地址，手动跟随重定向并逐跳校验；内网互推场景可 `ALLOW_PRIVATE_FETCH=1` 放开
 - 绑域名后安装脚本会自动把后台收紧为只监听 `127.0.0.1`，用 Nginx + HTTPS 对外；未绑域名暴露公网时，`/admin` 有登录限流（10 次失败），建议尽快改强密码或绑域名
 

@@ -257,6 +257,8 @@ async function main() {
 
     const logout = await req('POST', '/api/admin/logout', { auth: true });
     record('退出登录', logout.status === 200, `HTTP ${logout.status}`);
+    const afterLogout = await req('GET', '/api/admin/monitors', { headers: { cookie: cookie } });
+    record('退出后旧会话令牌立即失效', afterLogout.status === 401, `HTTP ${afterLogout.status}`);
   } finally {
     child.kill();
     await new Promise((r) => setTimeout(r, 300));

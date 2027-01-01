@@ -207,12 +207,12 @@ const server = HOST ? app.listen(PORT, HOST, onListening) : app.listen(PORT, onL
 function onListening() {
   console.log(`\n🧭 Beacon Monitor 已启动: http://localhost:${PORT}`);
   console.log(`   管理后台: http://localhost:${PORT}/admin`);
-  // 弱密码兜底提示：无论哪种安装方式（install.sh / 手动 node），装完即用也不留下已知密码
-  const password = process.env.ADMIN_PASSWORD || 'admin123';
-  if (!process.env.ADMIN_PASSWORD) {
-    console.warn('   ⚠️  未设置 ADMIN_PASSWORD，正在使用默认密码 admin123，请尽快修改！');
-  } else if (password === 'change-this-password') {
-    console.warn('   ⚠️  ADMIN_PASSWORD 还是安装模板的默认值，任何人都可能登录后台！');
+  // 弱密码提示：未设置 ADMIN_PASSWORD 时 auth 模块已生成随机密码并写到数据目录
+  const password = process.env.ADMIN_PASSWORD || '';
+  if (!password) {
+    console.warn('   ⚠️  未设置 ADMIN_PASSWORD，已使用随机密码（见上方 [auth] 输出或 data/admin-password.txt）');
+  } else if (password === 'change-this-password' || password === 'admin123') {
+    console.warn('   ⚠️  ADMIN_PASSWORD 还是默认弱密码，任何人都可能登录后台！');
     console.warn('   ⚠️  请编辑 .env 修改 ADMIN_PASSWORD 后执行 systemctl restart beacon-monitor 生效。');
   }
   console.log('');

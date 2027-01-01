@@ -10,7 +10,8 @@
 # 说明：
 #   - 升级前会自动在线备份 SQLite（sqlite3 .backup 或 better-sqlite3 backup），保留最近 10 份到 <目录>/backups/
 #   - 只更新代码与依赖，不动 .env 与 data/ 里的数据
-#   - 重启后 /healthz 检查失败会自动回滚到升级前的 git 提交并重启
+#   - 重启后 /healthz 检查失败会自动回滚：git 安装回滚到升级前提交；非 git 安装回滚到升级前打包的代码备份
+#   - UPDATE_SRC_URL=https://mirror/a.tar.gz  覆盖源码包下载地址（空格分隔多个，自建镜像/调试用）
 #
 set -euo pipefail
 
@@ -26,7 +27,7 @@ warn() { printf '%s\n' "${C_WARN}⚠ $*${C_END}"; }
 die()  { printf '%s\n' "${C_ERR}✗ $*${C_END}" >&2; exit 1; }
 
 usage() {
-  sed -n '2,14p' "${BASH_SOURCE[0]:-/dev/stdin}" 2>/dev/null | sed 's/^# \{0,1\}//' || true
+  sed -n '2,17p' "${BASH_SOURCE[0]:-/dev/stdin}" 2>/dev/null | sed 's/^# \{0,1\}//' || true
 }
 
 DIR_ARG=""; SERVICE_ARG=""; DO_BACKUP=1
@@ -106,7 +107,8 @@ wait_health() {
 
 prune_backups() {
   local dir="$1"
-  ls -1t "${dir}"/beacon-monitor-*.db 2>/dev/null | tail -n +11 | while IFS= read -r f; do rm -f "$f" || true; done
+  { ls -1t "${dir}"/beacon-monitor-*.db 2>/dev/null | tail -n +11 | while IFS= read -r f; do rm -f "$f" || true; done; } || true
+  { ls -1t "${dir}"/code-*.tar.gz 2>/dev/null | tail -n +4 | while IFS= read -r f; do rm -f "$f" || true; done; } || true
   return 0
 }
 
@@ -115,6 +117,7 @@ backup_db() {
   [ -f "$db_file" ] || { info "尚未生成数据库文件，跳过备份"; return 0; }
   local bdir="${APP_DIR}/backups"
   mkdir -p "$bdir"
+  chmod 700 "$bdir" 2>/dev/null || true
   local out="${bdir}/beacon-monitor-$(date +%Y%m%d-%H%M%S).db"
   if command -v sqlite3 >/dev/null 2>&1; then
     sqlite3 "$db_file" ".backup '${out}'" >>"${LOG_FILE}" 2>&1 || warn "数据库备份失败（sqlite3），继续升级"
@@ -148,6 +151,68 @@ install_deps() {
   die "依赖安装失败，请查看日志：${LOG_FILE}"
 }
 
+CODE_BAK=""
+# 非 git 安装：升级前把当前代码打包，失败时解回去
+backup_code() {
+  local bdir="${APP_DIR}/backups"
+  mkdir -p "$bdir"
+  chmod 700 "$bdir" 2>/dev/null || true
+  local out="${bdir}/code-$(date +%Y%m%d-%H%M%S).tar.gz"
+  if tar -czf "$out" -C "$APP_DIR"       --exclude=./node_modules --exclude=./data --exclude=./backups       --exclude=./.env --exclude='./.env.bak.*' --exclude=./certs --exclude='./*.log' . >>"${LOG_FILE}" 2>&1; then
+    CODE_BAK="$out"
+    ok "已备份当前代码：${out}"
+    prune_backups "$bdir"
+  else
+    rm -f "$out" 2>/dev/null || true
+    CODE_BAK=""
+    warn "代码备份失败，将无法自动回滚"
+  fi
+}
+
+restore_code() {
+  [ -n "${CODE_BAK:-}" ] && [ -f "$CODE_BAK" ] || return 1
+  local tmp=""
+  tmp="$(mktemp -d /tmp/beacon-restore.XXXXXX)" || return 1
+  if ! tar -xzf "$CODE_BAK" -C "$tmp" >>"${LOG_FILE}" 2>&1; then
+    rm -rf "$tmp"; return 1
+  fi
+  find "$APP_DIR" -mindepth 1 -maxdepth 1     ! -name data ! -name backups ! -name certs ! -name node_modules ! -name .env \
+    ! -name '.env.bak.*' ! -name '*.log' -exec rm -rf {} + >>"${LOG_FILE}" 2>&1 || true
+  if ! (cd "$tmp" && tar -cf - .) | (cd "$APP_DIR" && tar -xf -) >>"${LOG_FILE}" 2>&1; then
+    rm -rf "$tmp"; return 1
+  fi
+  rm -rf "$tmp"
+  return 0
+}
+
+# 下载源码包并覆盖到安装目录（保留 .env / data / backups / certs / node_modules / 日志）
+fetch_and_overlay_source() {
+  local tmp_tar="" tmp_dir="" src_top=""
+  tmp_tar="$(mktemp /tmp/beacon-src.XXXXXX.tar.gz)"
+  local ok_dl=0 u urls=()
+  if [ -n "${UPDATE_SRC_URL:-}" ]; then
+    # 调试 / 自建镜像：用空格分隔的自定义源码包地址覆盖默认 GitHub 源
+    read -r -a urls <<<"${UPDATE_SRC_URL}"
+  else
+    urls=("https://codeload.github.com/${REPO_SLUG}/tar.gz/refs/heads/${BRANCH}"
+          "https://ghfast.top/https://github.com/${REPO_SLUG}/archive/refs/heads/${BRANCH}.tar.gz"
+          "https://gh-proxy.com/https://github.com/${REPO_SLUG}/archive/refs/heads/${BRANCH}.tar.gz")
+  fi
+  for u in "${urls[@]}"; do
+    if curl -fsSL --max-time 90 "$u" -o "$tmp_tar" >>"${LOG_FILE}" 2>&1 && [ -s "$tmp_tar" ]; then ok_dl=1; break; fi
+  done
+  [ "$ok_dl" = "1" ] || { rm -f "$tmp_tar"; return 1; }
+  tmp_dir="$(mktemp -d /tmp/beacon-src.XXXXXX)" || { rm -f "$tmp_tar"; return 1; }
+  tar -xzf "$tmp_tar" -C "$tmp_dir" >>"${LOG_FILE}" 2>&1 || { rm -rf "$tmp_dir" "$tmp_tar"; return 1; }
+  src_top="$(find "$tmp_dir" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+  if [ -z "$src_top" ]; then rm -rf "$tmp_dir" "$tmp_tar"; return 1; fi
+  if ! (cd "$src_top" && tar -cf - --exclude=.git .) | (cd "$APP_DIR" && tar -xf -) >>"${LOG_FILE}" 2>&1; then
+    rm -rf "$tmp_dir" "$tmp_tar"; return 1
+  fi
+  rm -rf "$tmp_dir" "$tmp_tar"
+  return 0
+}
+
 restart_and_check() {
   systemctl restart "${SERVICE_NAME}.service" >>"${LOG_FILE}" 2>&1 || return 1
   wait_health 60
@@ -175,25 +240,24 @@ if [ -d "${APP_DIR}/.git" ] && command -v git >/dev/null 2>&1; then
     ok "代码已更新到 origin/${BRANCH}"
   else
     warn "git 拉取失败，尝试直接下载源码包…"
-    TMP_TAR="$(mktemp /tmp/beacon-src.XXXXXX.tar.gz)"
-    OK_DL=0
-    for u in "https://codeload.github.com/${REPO_SLUG}/tar.gz/refs/heads/${BRANCH}" \
-             "https://ghfast.top/https://github.com/${REPO_SLUG}/archive/refs/heads/${BRANCH}.tar.gz" \
-             "https://gh-proxy.com/https://github.com/${REPO_SLUG}/archive/refs/heads/${BRANCH}.tar.gz"; do
-      if curl -fsSL --max-time 90 "$u" -o "$TMP_TAR" >>"${LOG_FILE}" 2>&1 && [ -s "$TMP_TAR" ]; then OK_DL=1; break; fi
-    done
-    [ "$OK_DL" = "1" ] || { rm -f "$TMP_TAR"; die "代码下载失败（可稍后重试）"; }
-    TMP_DIR="$(mktemp -d /tmp/beacon-src.XXXXXX)"
-    tar -xzf "$TMP_TAR" -C "$TMP_DIR" >>"${LOG_FILE}" 2>&1 || { rm -rf "$TMP_DIR" "$TMP_TAR"; die "源码解压失败"; }
-    SRC_TOP="$(find "$TMP_DIR" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
-    [ -n "$SRC_TOP" ] || { rm -rf "$TMP_DIR" "$TMP_TAR"; die "源码包为空"; }
-    (cd "$SRC_TOP" && tar -cf - --exclude=.git .) | (cd "$APP_DIR" && tar -xf -) >>"${LOG_FILE}" 2>&1 \
-      || { rm -rf "$TMP_DIR" "$TMP_TAR"; die "覆盖源码失败"; }
-    rm -rf "$TMP_DIR" "$TMP_TAR"
-    ok "代码已更新（源码包）"
+    if fetch_and_overlay_source; then
+      ok "代码已更新（源码包）"
+    else
+      die "代码下载失败（可稍后重试）"
+    fi
   fi
 else
-  warn "目录不是 git 仓库，跳过代码更新（仅重装依赖并重启）"
+  warn "目录不是 git 仓库，改为下载源码包更新"
+  backup_code
+  if fetch_and_overlay_source; then
+    ok "代码已更新（源码包）"
+  else
+    if [ -n "$CODE_BAK" ] && [ -f "$CODE_BAK" ]; then
+      warn "源码下载失败，恢复升级前代码…"
+      restore_code || true
+    fi
+    die "代码下载失败（可稍后重试）；已恢复升级前代码"
+  fi
 fi
 
 # ---------- 3. 安装依赖 ----------
@@ -226,6 +290,11 @@ if [ -n "$BEFORE_COMMIT" ] && [ -d "${APP_DIR}/.git" ]; then
           (cd "$APP_DIR" && "$NPM_BIN" ci --omit=dev --no-audit --no-fund --registry="${NPM_REGISTRY:-https://registry.npmmirror.com}" >>"${LOG_FILE}" 2>&1)) \
       && restart_and_check; then
     die "升级失败，已自动回滚到升级前版本；请查看日志：${LOG_FILE}"
+  fi
+elif [ -n "${CODE_BAK:-}" ] && [ -f "$CODE_BAK" ]; then
+  warn "尝试从代码备份回滚（${CODE_BAK}）…"
+  if restore_code && install_deps && restart_and_check; then
+    die "升级失败，已从代码备份回滚到升级前版本；请查看日志：${LOG_FILE}"
   fi
 fi
 die "升级失败，服务未能通过健康检查；请查看：journalctl -u ${SERVICE_NAME} -n 100 --no-pager"

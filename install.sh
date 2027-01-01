@@ -22,6 +22,8 @@
 #   --no-cert             只配 HTTP 反代，不申请 HTTPS 证书
 #   --force-cert          强制重新签发证书（默认已有证书则复用）
 #   --yes, -y             不询问，全部使用默认值/参数（适合自动化）
+#   --uninstall           卸载（停服务、删 systemd unit、删 nginx 站点配置；保留安装目录与数据）
+#   --purge-data          配合 --uninstall：连安装目录（含 data/ 与备份）一起删除
 #   -h, --help            显示帮助
 #
 # 可选环境变量：
@@ -66,6 +68,7 @@ die()  { _say "${C_ERR}✗ $*${C_END}"; exit 1; }
 # ---------- 参数 ----------
 DOMAIN=""; EMAIL=""; PASSWORD_INIT="${ADMIN_PASSWORD:-}"; PORT_ARG=""; YES=0
 NO_CERT=0; FORCE_CERT=0; RANDOM_ONLY=0; SITE_TITLE_ARG=""; DIR_ARG=""; SERVICE_ARG=""
+UNINSTALL=0; PURGE_DATA=0
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -87,6 +90,8 @@ while [ "$#" -gt 0 ]; do
     --no-cert) NO_CERT=1; shift ;;
     --force-cert) FORCE_CERT=1; shift ;;
     --yes|-y) YES=1; shift ;;
+    --uninstall) UNINSTALL=1; shift ;;
+    --purge-data) PURGE_DATA=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "未知参数：$1（用 --help 查看用法）" ;;
   esac
@@ -317,8 +322,35 @@ install_node() {
   dir="/opt/beacon-node"
   mkdir -p "$dir"
   info "下载 Node ${NODE_VERSION}（${narch}）…"
-  for u in "https://cdn.npmmirror.com/binaries/node/${NODE_VERSION}/${ver_pkg}" "https://nodejs.org/dist/${NODE_VERSION}/${ver_pkg}"; do
-    if curl -fL --connect-timeout 10 --max-time 300 -o "$tmp" "$u" >>"${LOG_FILE}" 2>&1; then okd=1; break; fi
+  local base sums want got
+  for base in "https://cdn.npmmirror.com/binaries/node/${NODE_VERSION}" "https://nodejs.org/dist/${NODE_VERSION}"; do
+    if curl -fL --connect-timeout 10 --max-time 300 -o "$tmp" "${base}/${ver_pkg}" >>"${LOG_FILE}" 2>&1; then
+      # 同源下载官方 SHASUMS256.txt 校验完整性；校验和文件拿不到时仅警告（不误伤离线镜像）
+      sums="/tmp/beacon-node-SHASUMS256.txt"
+      want=""
+      if curl -fsSL --connect-timeout 10 --max-time 30 -o "$sums" "${base}/SHASUMS256.txt" >>"${LOG_FILE}" 2>&1; then
+        want="$(awk -v f="$ver_pkg" '$2 == f { print $1; exit }' "$sums" | tr 'A-F' 'a-f' || true)"
+      fi
+      rm -f "$sums"
+      if [ -n "$want" ]; then
+        if command -v sha256sum >/dev/null 2>&1; then
+          got="$(sha256sum "$tmp" | awk '{print $1}')"
+        elif command -v openssl >/dev/null 2>&1; then
+          got="$(openssl dgst -sha256 "$tmp" | awk '{print $NF}')"
+        else
+          got=""
+        fi
+        if [ -n "$got" ] && [ "$got" != "$want" ]; then
+          warn "Node 安装包 SHA256 校验失败（${base}），已丢弃并尝试下一个源"
+          rm -f "$tmp"
+          continue
+        fi
+        [ -n "$got" ] && ok "Node 安装包 SHA256 校验通过"
+      else
+        warn "未取到 Node SHASUMS256.txt，跳过完整性校验（${base}）"
+      fi
+      okd=1; break
+    fi
   done
   [ "$okd" = "1" ] || die "Node 下载失败（可设置 NODE_VERSION 或检查网络）"
   tar -xzf "$tmp" -C "$dir" --strip-components=1 >>"${LOG_FILE}" 2>&1 || die "Node 解压失败"
@@ -448,9 +480,13 @@ install_deps() {
 # ---------- 数据库备份 ----------
 prune_backups() {
   local dir="$1"
-  ls -1t "${dir}"/beacon-monitor-*.db 2>/dev/null | tail -n +11 | while IFS= read -r f; do
+  { ls -1t "${dir}"/beacon-monitor-*.db 2>/dev/null | tail -n +11 | while IFS= read -r f; do
     rm -f "$f" || true
-  done
+  done; } || true
+  # nginx 站点配置备份只留最近 5 份
+  { ls -1t "${dir}"/nginx-*.conf.* 2>/dev/null | tail -n +6 | while IFS= read -r f; do
+    rm -f "$f" || true
+  done; } || true
   return 0
 }
 
@@ -459,6 +495,7 @@ backup_db() {
   [ -f "$db_file" ] || return 0
   local bdir="${APP_DIR}/backups"
   mkdir -p "$bdir"
+  chmod 700 "$bdir" 2>/dev/null || true
   local out="${bdir}/beacon-monitor-$(date +%Y%m%d-%H%M%S).db"
   if command -v sqlite3 >/dev/null 2>&1; then
     sqlite3 "$db_file" ".backup '${out}'" >>"${LOG_FILE}" 2>&1 || warn "数据库备份失败（sqlite3），继续安装"
@@ -489,6 +526,13 @@ env_set() {
 setup_env() {
   local env_file="${APP_DIR}/.env"
   mkdir -p "${APP_DIR}/data"
+  chmod 700 "${APP_DIR}/data" "${APP_DIR}/backups" 2>/dev/null || true
+  local acme_extra="" bt_extra=""
+  local default_acme="${HOME:-/root}/.acme.sh"
+  if [ "${ACME_READY:-0}" = "1" ] && [ -n "${ACME_HOME:-}" ] && [ "$ACME_HOME" != "$default_acme" ]; then
+    acme_extra="$ACME_HOME"
+  fi
+  if [ -n "${BT_PANEL_DIR:-}" ]; then bt_extra="$BT_PANEL_DIR"; fi
   if [ -f "$env_file" ]; then
     cp -f "$env_file" "${APP_DIR}/.env.bak.$(date +%Y%m%d%H%M%S)" 2>/dev/null || true
     if [ -n "${PASSWORD:-}" ]; then env_set "$env_file" ADMIN_PASSWORD "$PASSWORD"; fi
@@ -498,6 +542,8 @@ setup_env() {
     env_set "$env_file" SERVICE_NAME "$SERVICE_NAME"
     env_set "$env_file" HOST_GATEWAY "127.0.0.1"
     if [ -n "${NGINX_SITE_DIR:-}" ]; then env_set "$env_file" NGINX_HOST_DIR "$NGINX_SITE_DIR"; fi
+    if [ -n "$acme_extra" ]; then env_set "$env_file" ACME_HOME "$acme_extra"; fi
+    if [ -n "$bt_extra" ]; then env_set "$env_file" BT_PANEL_DIR "$bt_extra"; fi
     ok "沿用已有 .env 并同步关键配置"
   else
     cat >"$env_file" <<EOF
@@ -519,6 +565,8 @@ SITE_DESCRIPTION=实时监控站点与各项服务的可用性
 GITHUB_REPO=hexoblog-web-site/beacon-monitor
 EOF
     if [ -n "${NGINX_SITE_DIR:-}" ]; then printf 'NGINX_HOST_DIR=%s\n' "$NGINX_SITE_DIR" >>"$env_file"; fi
+    if [ -n "$acme_extra" ]; then printf 'ACME_HOME=%s\n' "$acme_extra" >>"$env_file"; fi
+    if [ -n "$bt_extra" ]; then printf 'BT_PANEL_DIR=%s\n' "$bt_extra" >>"$env_file"; fi
     chmod 600 "$env_file" 2>/dev/null || true
     ok "已生成 .env（权限 600）"
   fi
@@ -678,6 +726,8 @@ ${h2_line}
     ssl_certificate_key ${CERT_DIR}/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
     ssl_session_cache shared:SSL:10m;
+    # 只对本域名强制 HTTPS 一年；不加 includeSubDomains / preload，避免影响同主域其它子站
+    add_header Strict-Transport-Security "max-age=31536000" always;
     client_max_body_size 32m;
     location /.well-known/acme-challenge/ { root ${ACME_WEBROOT}; }
     location / {
@@ -700,9 +750,15 @@ EOF
 nginx_conf_backup() {
   local target="$1" bdir="${APP_DIR}/backups" prev=""
   mkdir -p "$bdir"
+  chmod 700 "$bdir" 2>/dev/null || true
   if [ -f "$target" ]; then
     prev="${bdir}/nginx-${DOMAIN}.conf.$(date +%Y%m%d%H%M%S)"
-    cp -f "$target" "$prev" 2>/dev/null || prev=""
+    if cp -f "$target" "$prev" 2>/dev/null; then
+      prune_backups "$bdir"
+      info "已存在 ${target}，原配置已备份到 ${prev}"
+    else
+      prev=""
+    fi
   fi
   printf '%s' "$prev"
 }
@@ -844,11 +900,117 @@ acme_install_cert() {
 }
 
 # =====================================================================
+#  安装前预检 / 卸载
+# =====================================================================
+preflight_checks() {
+  local avail_kb=""
+  avail_kb="$(df -Pk "$(dirname "$APP_DIR")" 2>/dev/null | awk 'NR==2 {print $4}' || true)"
+  if [ -n "$avail_kb" ] && [ "$avail_kb" -lt 512000 ] 2>/dev/null; then
+    warn "磁盘剩余空间不足 500MB（约 $((avail_kb / 1024)) MB），安装可能失败"
+  fi
+  if ! command -v tar >/dev/null 2>&1; then
+    warn "未找到 tar，解压源码包可能失败"
+  fi
+  if ! command -v sha256sum >/dev/null 2>&1 && ! command -v openssl >/dev/null 2>&1; then
+    warn "未找到 sha256sum / openssl，将无法校验 Node 安装包"
+  fi
+}
+
+env_get() { # $1=文件 $2=键 → 值
+  local v=""
+  v="$(grep -E "^$2=" "$1" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '\r' || true)"
+  v="${v%\"}"; v="${v#\"}"; v="${v%\'}"; v="${v#\'}"
+  printf '%s' "$v"
+}
+
+do_uninstall() {
+  local env_file="${APP_DIR}/.env" state_file="${APP_DIR}/.install-state"
+  local u_domain="" u_service="${SERVICE_ARG:-}"
+  if [ -f "$state_file" ]; then
+    u_domain="$(env_get "$state_file" DOMAIN)"
+  fi
+  if [ -z "$u_service" ] && [ -f "$env_file" ]; then
+    u_service="$(env_get "$env_file" SERVICE_NAME)"
+  fi
+  [ -n "$u_service" ] || u_service="beacon-monitor"
+
+  printf '卸载说明：服务 %s  目录 %s%s\n' "$u_service" "$APP_DIR" "$( [ "$PURGE_DATA" = "1" ] && printf '（连数据一起删除）' || printf '（保留数据）')"
+  if [ "$YES" != "1" ]; then
+    [ "$TTY" = "1" ] || die "非交互模式卸载请加 --yes"
+    local ans=""
+    ans="$(ask "确认卸载 Beacon Monitor？(y/n) " "n")"
+    case "$ans" in y|Y|yes|YES) ;; *) printf '已取消卸载\n'; exit 0 ;; esac
+  fi
+
+  # 1) 停服务、删 unit
+  if [ -f "/etc/systemd/system/${u_service}.service" ]; then
+    systemctl disable --now "${u_service}.service" >>"${LOG_FILE}" 2>&1 || true
+    rm -f "/etc/systemd/system/${u_service}.service"
+    systemctl daemon-reload >>"${LOG_FILE}" 2>&1 || true
+    ok "已停止并移除服务：${u_service}.service"
+  else
+    info "未找到服务 ${u_service}.service，跳过"
+  fi
+
+  # 2) 删 nginx 站点配置
+  if [ -n "$u_domain" ]; then
+    detect_nginx
+    if [ -n "$NGINX_SITE_DIR" ] && [ -f "${NGINX_SITE_DIR}/${u_domain}.conf" ]; then
+      rm -f "${NGINX_SITE_DIR}/${u_domain}.conf"
+      if nginx_test >>"${LOG_FILE}" 2>&1; then
+        if [ "${NGINX_RELOAD:-1}" != "0" ]; then nginx_reload >>"${LOG_FILE}" 2>&1 || warn "nginx reload 失败，请手动检查"; fi
+        ok "已删除 nginx 站点配置：${NGINX_SITE_DIR}/${u_domain}.conf"
+      else
+        warn "删除后 nginx 配置校验失败，请检查 ${NGINX_SITE_DIR}"
+      fi
+    else
+      info "未找到 nginx 站点配置（域名：${u_domain}），跳过"
+    fi
+    if [ -d "${APP_DIR}/certs/${u_domain}" ]; then
+      rm -rf "${APP_DIR}/certs/${u_domain}"
+      ok "已删除本机证书副本：${APP_DIR}/certs/${u_domain}（acme.sh 中的证书保留）"
+    fi
+  fi
+
+  # 3) 安装目录
+  if [ "$PURGE_DATA" = "1" ]; then
+    case "$APP_DIR" in
+      ""|"/"|"/opt"|"/usr"|"/etc"|"/var"|"/root"|"/home")
+        die "拒绝删除危险目录：${APP_DIR}" ;;
+    esac
+    if [ -f "${APP_DIR}/server/index.js" ] || [ -f "$env_file" ]; then
+      rm -rf "$APP_DIR"
+      LOG_FILE=""
+      ok "已删除安装目录（含 data/ 与 backups/）：${APP_DIR}"
+    else
+      warn "目录 ${APP_DIR} 看起来不是 Beacon 安装目录，未删除"
+    fi
+  else
+    info "安装目录与数据保留：${APP_DIR}（彻底删除加 --purge-data）"
+    if [ -n "$u_domain" ]; then
+      local u_acme="${ACME_HOME:-}"
+      [ -n "$u_acme" ] || u_acme="$(env_get "$env_file" ACME_HOME)"
+      [ -n "$u_acme" ] || u_acme="/root/.acme.sh"
+      info "如需一并删除 acme.sh 里该域名的证书：${u_acme}/acme.sh --remove -d ${u_domain} --ecc"
+    fi
+  fi
+
+  ok "卸载完成"
+  exit 0
+}
+
+# =====================================================================
 #  开始安装
 # =====================================================================
-printf '\n%s\n' "${C_BOLD}  ┌────────────────────────────────────────────┐${C_END}"
-printf '%s\n' "${C_BOLD}  │           Beacon Monitor 安装向导          │${C_END}"
-printf '%s\n' "${C_BOLD}  └────────────────────────────────────────────┘${C_END}"
+if [ "$UNINSTALL" = "1" ]; then
+  printf '\n%s\n' "${C_BOLD}  ┌────────────────────────────────────────────┐${C_END}"
+  printf '%s\n' "${C_BOLD}  │           Beacon Monitor 卸载向导          │${C_END}"
+  printf '%s\n' "${C_BOLD}  └────────────────────────────────────────────┘${C_END}"
+else
+  printf '\n%s\n' "${C_BOLD}  ┌────────────────────────────────────────────┐${C_END}"
+  printf '%s\n' "${C_BOLD}  │           Beacon Monitor 安装向导          │${C_END}"
+  printf '%s\n' "${C_BOLD}  └────────────────────────────────────────────┘${C_END}"
+fi
 printf '  系统：%s %s\n' "$OS_NAME" "$ARCH"
 
 detect_public_ip || true
@@ -860,6 +1022,11 @@ else
   printf '  nginx：未检测到\n'
 fi
 printf '  安装目录：%s\n' "$APP_DIR"
+
+if [ "$UNINSTALL" = "1" ]; then
+  do_uninstall
+fi
+preflight_checks
 
 # 读取上次安装留下的域名（补证书/重跑时沿用）
 if [ -f "${APP_DIR}/.install-state" ]; then
