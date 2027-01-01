@@ -86,5 +86,144 @@
     return data;
   }
 
-  window.BmAdminShared = { $, esc, num, pad2, fmtNum, fmtTime, fmtDur, toast, showLogin, api };
+  // ---------- 页面内确认 / 输入弹窗（替代浏览器原生 confirm / prompt，居中显示） ----------
+
+  let dialogEl = null;
+  let dialogResolver = null;
+  let dialogMode = 'confirm';
+  let dialogReturnFocus = null;
+
+  function ensureDialog() {
+    if (dialogEl) return dialogEl;
+    const el = document.createElement('div');
+    el.className = 'modal ui-dialog';
+    el.hidden = true;
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-modal', 'true');
+    el.setAttribute('aria-labelledby', 'uiDialogTitle');
+    el.innerHTML = `
+      <div class="modal-mask" data-ud="cancel"></div>
+      <div class="ui-dialog-panel" role="document">
+        <div class="ui-dialog-head">
+          <span class="ui-dialog-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 2.6 17.2A2 2 0 0 0 4.3 20h15.4a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
+          </span>
+          <div class="ui-dialog-copy">
+            <h3 id="uiDialogTitle"></h3>
+            <div class="ui-dialog-msg" id="uiDialogMsg"></div>
+          </div>
+        </div>
+        <div class="ui-dialog-input" id="uiDialogInputWrap" hidden>
+          <input type="text" id="uiDialogInput" autocomplete="off" />
+        </div>
+        <div class="ui-dialog-actions">
+          <button class="btn" type="button" data-ud="cancel">取消</button>
+          <button class="btn btn-primary" type="button" data-ud="ok">确定</button>
+        </div>
+      </div>`;
+    document.body.appendChild(el);
+    el.addEventListener('click', (e) => {
+      const act = e.target.closest('[data-ud]');
+      if (!act) return;
+      finishDialog(act.dataset.ud === 'ok');
+    });
+    dialogEl = el;
+    return el;
+  }
+
+  function onDialogKey(e) {
+    if (!dialogEl || dialogEl.hidden) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      finishDialog(false);
+      return;
+    }
+    if (e.key !== 'Enter') return;
+    const okBtn = dialogEl.querySelector('[data-ud="ok"]');
+    if (!okBtn || okBtn.disabled) return;
+    e.preventDefault();
+    e.stopPropagation();
+    finishDialog(true);
+  }
+
+  function finishDialog(ok) {
+    if (!dialogEl || dialogEl.hidden) return;
+    dialogEl.hidden = true;
+    document.removeEventListener('keydown', onDialogKey, true);
+    const input = dialogEl.querySelector('#uiDialogInput');
+    const value = dialogMode === 'prompt' ? input.value : null;
+    const resolver = dialogResolver;
+    dialogResolver = null;
+    if (dialogReturnFocus && typeof dialogReturnFocus.focus === 'function') {
+      try {
+        dialogReturnFocus.focus();
+      } catch {
+        /* ignore */
+      }
+    }
+    dialogReturnFocus = null;
+    if (resolver) resolver(ok ? (dialogMode === 'prompt' ? value : true) : dialogMode === 'prompt' ? null : false);
+  }
+
+  function openDialog(mode, message, options) {
+    const opts = options || {};
+    const el = ensureDialog();
+    if (dialogResolver) finishDialog(false);
+    dialogMode = mode;
+    el.dataset.tone = opts.tone || 'danger';
+    el.dataset.mode = mode;
+    el.querySelector('#uiDialogTitle').textContent = opts.title || (mode === 'prompt' ? '请输入' : '请确认');
+    const msg = el.querySelector('#uiDialogMsg');
+    msg.innerHTML = '';
+    for (const line of String(message == null ? '' : message).split('\n')) {
+      const p = document.createElement('p');
+      p.textContent = line;
+      msg.appendChild(p);
+    }
+    const okBtn = el.querySelector('[data-ud="ok"]');
+    okBtn.textContent = opts.okText || '确定';
+    okBtn.classList.toggle('is-danger', el.dataset.tone === 'danger');
+    el.querySelector('[data-ud="cancel"]').textContent = opts.cancelText || '取消';
+    const wrap = el.querySelector('#uiDialogInputWrap');
+    const input = el.querySelector('#uiDialogInput');
+    wrap.hidden = mode !== 'prompt';
+    okBtn.disabled = false;
+    if (mode === 'prompt') {
+      const expect = opts.expect ? String(opts.expect) : '';
+      input.value = opts.value || '';
+      input.placeholder = opts.placeholder || '';
+      const sync = () => {
+        okBtn.disabled = Boolean(expect) && input.value.trim() !== expect;
+      };
+      sync();
+      input.oninput = sync;
+    }
+    el.hidden = false;
+    dialogReturnFocus = document.activeElement;
+    document.addEventListener('keydown', onDialogKey, true);
+    requestAnimationFrame(() => {
+      if (mode === 'prompt') {
+        input.focus();
+        input.select();
+      } else {
+        okBtn.focus();
+      }
+    });
+    return new Promise((resolve) => {
+      dialogResolver = resolve;
+    });
+  }
+
+  /** 页面内确认框：返回 Promise<boolean> */
+  function uiConfirm(message, options) {
+    return openDialog('confirm', message, options);
+  }
+
+  /** 页面内输入框：返回 Promise<string|null>，取消返回 null */
+  function uiPrompt(message, options) {
+    return openDialog('prompt', message, options);
+  }
+
+  window.BmAdminShared = { $, esc, num, pad2, fmtNum, fmtTime, fmtDur, toast, showLogin, api, uiConfirm, uiPrompt };
 })();

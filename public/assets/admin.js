@@ -1,7 +1,7 @@
 'use strict';
 
 (() => {
-  const { $, esc, fmtNum, toast, showLogin, api, pad2 } = window.BmAdminShared;
+  const { $, esc, fmtNum, toast, showLogin, api, pad2, uiConfirm, uiPrompt } = window.BmAdminShared;
   const STATUS_TEXT = { up: '正常', slow: '较慢', down: '异常', pending: '待检测', maintenance: '维护中' };
   let monitors = [];
   let discoveryInfo = null;
@@ -292,7 +292,7 @@
         monitor.source === 'auto'
           ? `确认删除「${monitor.name}」？删除后该地址会加入忽略名单，自动扫描不会再收录它。`
           : `确认删除监控「${monitor.name}」？历史记录也会一并删除。`;
-      if (!window.confirm(message)) return;
+      if (!await uiConfirm(message)) return;
       try {
         await api(`/api/admin/monitors/${id}`, { method: 'DELETE' });
         toast('已删除');
@@ -608,7 +608,7 @@
   $('#statNext').addEventListener('click', () => jumpStatPage(statPage + 1));
 
   $('#statResetBtn').addEventListener('click', async () => {
-    if (!window.confirm('确认清空所有统计数据？赞、收藏、有用、没用与全站浏览、访客都会归零，且无法恢复。')) return;
+    if (!await uiConfirm('确认清空所有统计数据？赞、收藏、有用、没用与全站浏览、访客都会归零，且无法恢复。')) return;
     try {
       await api('/api/admin/engage/reset', { method: 'POST', body: { confirm: 'RESET' } });
       toast('统计数据已清空');
@@ -926,11 +926,11 @@
       const uid = Number(tr.dataset.upd);
       try {
         if (act === 'apply-upd') {
-          if (!window.confirm('确认用这条申请覆盖原友情链接？申请里没填的字段会保留原值。')) return;
+          if (!await uiConfirm('确认用这条申请覆盖原友情链接？申请里没填的字段会保留原值。')) return;
           await api(`/api/admin/friends/updates/${uid}/apply`, { method: 'POST' });
           toast('已覆盖原友情链接');
         } else if (act === 'reject-upd') {
-          if (!window.confirm('确认拒绝这条更新申请？原友情链接不受影响。')) return;
+          if (!await uiConfirm('确认拒绝这条更新申请？原友情链接不受影响。')) return;
           await api(`/api/admin/friends/updates/${uid}/reject`, { method: 'POST' });
           toast('已拒绝');
         }
@@ -948,15 +948,18 @@
     if (act === 'approve') return reviewFriend(id, 'approved');
 
     if (act === 'reject') {
-      const note = window.prompt(`拒绝「${link.name}」的申请，可以写一句理由（留空也行）`, '');
+      const note = await uiPrompt(`拒绝「${link.name}」的申请，可以写一句理由（留空也行）`, {
+        title: '拒绝友链申请',
+        okText: '拒绝申请',
+      });
       if (note === null) return;
-      return reviewFriend(id, 'rejected', note);
+      return reviewFriend(id, 'rejected', note.trim());
     }
 
     if (act === 'edit') return openFriendEditor(link);
 
     if (act === 'del') {
-      if (!window.confirm(`确认删除「${link.name}」？他的友圈文章也会一起删掉。`)) return;
+      if (!await uiConfirm(`确认删除「${link.name}」？他的友圈文章也会一起删掉。`)) return;
       try {
         await api(`/api/admin/friends/${id}`, { method: 'DELETE' });
         toast('已删除');
@@ -1227,7 +1230,7 @@
         } catch (err) {
           if (err.code !== 'DUPLICATE' || !err.existing) throw err;
           const ex = err.existing;
-          const ok = window.confirm(
+          const ok = await uiConfirm(
             `「${ex.name || ex.url}」已经在友情链接里了，是否用当前填写覆盖它的资料？`
           );
           if (!ok) throw err;
@@ -1336,7 +1339,7 @@
         return;
       }
       const approve = friendImportApprove ? friendImportApprove.checked : true;
-      const ok = window.confirm(
+      const ok = await uiConfirm(
         approve
           ? '确定导入吗？已存在的站点会自动跳过，新站点将直接通过审核。'
           : '确定导入吗？已存在的站点会自动跳过，新站点将进入待审核。'
@@ -1440,7 +1443,7 @@
     if (!btn) return;
     const tr = btn.closest('tr');
     const id = Number(tr.dataset.mid);
-    if (!window.confirm('确认删除这条友圈文章？')) return;
+    if (!await uiConfirm('确认删除这条友圈文章？')) return;
     try {
       await api(`/api/admin/moments/${id}`, { method: 'DELETE' });
       toast('已删除');
@@ -1634,7 +1637,7 @@
 
     try {
       if (btn.dataset.mwact === 'del') {
-        if (!window.confirm(`删除维护窗口「${win.title}」？`)) return;
+        if (!await uiConfirm(`删除维护窗口「${win.title}」？`)) return;
         await api(`/api/admin/maintenance/${id}`, { method: 'DELETE' });
         toast('已删除');
       } else {
@@ -1819,7 +1822,7 @@
     if (!channel) return;
 
     const act = btn.dataset.chact;
-    if (act === 'del' && !window.confirm(`删除渠道「${channel.name}」？`)) return;
+    if (act === 'del' && !await uiConfirm(`删除渠道「${channel.name}」？`)) return;
 
     btn.disabled = true;
     try {

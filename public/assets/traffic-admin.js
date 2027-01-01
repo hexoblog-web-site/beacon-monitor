@@ -6,7 +6,7 @@
  * 入口：window.BmTrafficAdmin.show()（由 admin.js 的 activatePanel 在切到 traffic 时调用）
  */
 (() => {
-  const { $, esc, pad2, num: n, fmtNum: fmt, fmtTime, fmtDur, toast, api } = window.BmAdminShared;
+  const { $, esc, pad2, num: n, fmtNum: fmt, fmtTime, fmtDur, toast, api, uiConfirm, uiPrompt } = window.BmAdminShared;
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
 
   const panel = $('#panel-traffic');
@@ -824,7 +824,7 @@
       if (act === 'search-flag') {
         if (
           flag === 'block' &&
-          !window.confirm(`手动屏蔽「${kw}」？自动识别已覆盖常见敏感 / 广告 / 垃圾词，这里仅作个别兜底：屏蔽后不再记录该词，搜索也会被拦截。`)
+          !await uiConfirm(`手动屏蔽「${kw}」？自动识别已覆盖常见敏感 / 广告 / 垃圾词，这里仅作个别兜底：屏蔽后不再记录该词，搜索也会被拦截。`)
         ) {
           return;
         }
@@ -834,15 +834,15 @@
         await post('/api/admin/traffic/auto-sweep', {});
         loadTab('search', true);
       } else if (act === 'auto-clear') {
-        if (!window.confirm('清空自动识别记录并恢复被隐藏的历史搜索记录？自动识别规则仍然生效，新搜索会继续自动拦截。')) return;
+        if (!await uiConfirm('清空自动识别记录并恢复被隐藏的历史搜索记录？自动识别规则仍然生效，新搜索会继续自动拦截。')) return;
         await post('/api/admin/traffic/search/clear-auto', {});
         loadTab('search', true);
       } else if (act === 'kw-flag') {
-        if (flag === 'ignore' && !window.confirm(`忽略「${kw}」？之后不再出现在发文方向。`)) return;
+        if (flag === 'ignore' && !await uiConfirm(`忽略「${kw}」？之后不再出现在发文方向。`)) return;
         await post('/api/admin/traffic/kwlib/flag', { kw, flag });
         loadTab('kwlib', true);
       } else if (act === 'kw-del') {
-        if (!window.confirm(`从词库删除「${kw}」？之后若再被搜索会重新入库。`)) return;
+        if (!await uiConfirm(`从词库删除「${kw}」？之后若再被搜索会重新入库。`)) return;
         await post('/api/admin/traffic/kwlib/del', { kw });
         loadTab('kwlib', true);
       } else if (act === 'kw-add') {
@@ -870,7 +870,7 @@
         const tokEl = $('#tfTokenText');
         copyText((tokEl && (tokEl.value || tokEl.textContent)) || '', '已复制 API 令牌');
       } else if (act === 'token-regen') {
-        if (!window.confirm('重置后旧令牌立即失效，已用旧令牌的接口调用和多站上报都需要更新。继续？')) return;
+        if (!await uiConfirm('重置后旧令牌立即失效，已用旧令牌的接口调用和多站上报都需要更新。继续？')) return;
         const out = await api('/api/admin/traffic/token/regen', { method: 'POST', body: {} });
         renderSettings(out.settings || out);
         toast('令牌已重置');
@@ -889,20 +889,24 @@
           btn.disabled = false;
         }
       } else if (act === 'clear-bot') {
-        if (!window.confirm('清空全部蜘蛛 / AI 爬虫 / 扫描器记录？该操作不可恢复。')) return;
+        if (!await uiConfirm('清空全部蜘蛛 / AI 爬虫 / 扫描器记录？该操作不可恢复。')) return;
         await post('/api/admin/traffic/clear', { scope: 'bot' });
       } else if (act === 'clear-old') {
-        if (!window.confirm('按保留天数清理超期的原始明细？日汇总趋势与历史 KPI 会保留。')) return;
+        if (!await uiConfirm('按保留天数清理超期的原始明细？日汇总趋势与历史 KPI 会保留。')) return;
         await post('/api/admin/traffic/clear', { scope: 'old' });
       } else if (act === 'clear-all') {
-        if (!window.confirm('清空全部访问明细、日汇总与互动事件？搜索词与关键词词库不受影响，且不可恢复。')) return;
+        if (!await uiConfirm('清空全部访问明细、日汇总与互动事件？搜索词与关键词词库不受影响，且不可恢复。')) return;
         await post('/api/admin/traffic/clear', { scope: 'all' });
       } else if (act === 'reset-all') {
-        const typed = window.prompt(
-          '将清空全部流量数据（访问明细、日汇总、搜索词、关键词词库、多站数据），且不可恢复。\n请输入 RESET 确认：'
-        );
-        if (typed !== 'RESET') {
-          if (typed !== null) toast('输入不匹配，已取消', true);
+        const typed = await uiPrompt('将清空全部流量数据（访问明细、日汇总、搜索词、关键词词库、多站数据），且不可恢复。', {
+          title: '重置全部流量数据',
+          okText: '确认重置',
+          placeholder: 'RESET',
+          expect: 'RESET',
+        });
+        if (typed === null) return;
+        if (typed.trim() !== 'RESET') {
+          toast('输入不匹配，已取消', true);
           return;
         }
         await post('/api/admin/traffic/reset', { confirm: 'RESET' });
