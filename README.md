@@ -6,12 +6,12 @@
 [![Node](https://img.shields.io/badge/Node.js-20%2B-339933.svg)](package.json)
 
 ```bash
-curl -fsSL https://cdn.jsdelivr.net/gh/hexoblog-web-site/beacon-monitor@main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/hexoblog-web-site/beacon-monitor/main/install.sh | bash
 ```
 
 装完会打印访问地址、管理后台（`/admin`）和随机密码；安装时填了域名，就连 nginx 反代和 HTTPS 证书一起配好。**不依赖 Docker**：直接裸装 + systemd，和宝塔 / 1Panel / acme.sh 同机共存。
 
-> GitHub 直连较快的机器也可以用：`curl -fsSL https://raw.githubusercontent.com/hexoblog-web-site/beacon-monitor/main/install.sh | bash`
+> GitHub 访问慢的机器可以换成 jsDelivr 镜像（分支缓存可能延迟几分钟，建议以 raw 为准）：`curl -fsSL https://cdn.jsdelivr.net/gh/hexoblog-web-site/beacon-monitor@main/install.sh | bash`
 
 挂到博客上也只要一行：
 
@@ -60,10 +60,10 @@ curl -fsSL https://cdn.jsdelivr.net/gh/hexoblog-web-site/beacon-monitor@main/ins
 复制到服务器 SSH 窗口回车（root 用户），一路回车即可：
 
 ```bash
-curl -fsSL https://cdn.jsdelivr.net/gh/hexoblog-web-site/beacon-monitor@main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/hexoblog-web-site/beacon-monitor/main/install.sh | bash
 ```
 
-> GitHub 直连较快的机器也可用：`curl -fsSL https://raw.githubusercontent.com/hexoblog-web-site/beacon-monitor/main/install.sh | bash`
+> GitHub 访问慢的机器也可换 jsDelivr 镜像（分支缓存可能延迟几分钟）：`curl -fsSL https://cdn.jsdelivr.net/gh/hexoblog-web-site/beacon-monitor@main/install.sh | bash`
 
 向导只问两件事：
 
@@ -116,11 +116,11 @@ curl -fsSL https://cdn.jsdelivr.net/gh/hexoblog-web-site/beacon-monitor@main/ins
 
 ```bash
 # 指定域名、密码、端口
-curl -fsSL https://cdn.jsdelivr.net/gh/hexoblog-web-site/beacon-monitor@main/install.sh | bash -s -- \
+curl -fsSL https://raw.githubusercontent.com/hexoblog-web-site/beacon-monitor/main/install.sh | bash -s -- \
   --domain monitor.example.com --password 'My-Passw0rd' --port 8081
 
 # 全自动，全部用默认值（随机密码，不绑域名）
-curl -fsSL https://cdn.jsdelivr.net/gh/hexoblog-web-site/beacon-monitor@main/install.sh | bash -s -- --yes
+curl -fsSL https://raw.githubusercontent.com/hexoblog-web-site/beacon-monitor/main/install.sh | bash -s -- --yes
 
 # 只配 HTTP 反代，不申请证书（比如域名在 Cloudflare 开了小黄云代理）
 bash install.sh --domain monitor.example.com --no-cert

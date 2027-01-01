@@ -3,9 +3,9 @@
 # Beacon Monitor 一键安装脚本（裸机 + systemd，不依赖 Docker）
 #
 # 一行安装（交互式，只问域名和密码两件事）：
-#   curl -fsSL https://cdn.jsdelivr.net/gh/hexoblog-web-site/beacon-monitor@main/install.sh | bash
-#   # GitHub 直连较快时：
 #   curl -fsSL https://raw.githubusercontent.com/hexoblog-web-site/beacon-monitor/main/install.sh | bash
+#   # GitHub 访问慢时可换 jsDelivr 镜像（分支缓存可能延迟几分钟，建议以 raw 为准）：
+#   curl -fsSL https://cdn.jsdelivr.net/gh/hexoblog-web-site/beacon-monitor@main/install.sh | bash
 #
 # 已克隆仓库时直接执行：
 #   bash install.sh
