@@ -1408,120 +1408,43 @@
 
   // ---------- 友圈文章 ----------
 
-  // 后台只做抓取结果预览：每个已通过友链一条，展示其最新一篇内容；
-  // 正常站点（有内容 / 暂无内容）与异常站点（站点无法访问 / RSS 抓取失败）分开呈现
+  // 后台只做抓取结果预览：展示最新 20 篇，完整时间线由博客前台的朋友动态组件渲染
+  const MOMENT_PREVIEW_COUNT = 20;
+
   async function loadMoments() {
     try {
-      const data = await api('/api/admin/moments/sites');
-      const sites = data.sites || [];
-      const ok = sites.filter((s) => s.state === 'ok');
-      const empty = sites.filter((s) => s.state === 'empty');
-      const bad = sites.filter((s) => s.state === 'error');
-      renderMoments(ok.concat(empty));
-      renderMomentErrors(bad);
-      $('#momentCount').textContent = sites.length
-        ? `有内容 ${fmtNum(ok.length)} · 正常暂无 ${fmtNum(empty.length)} · 异常 ${fmtNum(bad.length)}`
-        : '还没有已通过友链';
+      const data = await api(`/api/admin/moments?page=1&pageSize=${MOMENT_PREVIEW_COUNT}`);
+      const posts = data.posts || [];
+      renderMoments(posts);
+      const total = Number(data.stats?.posts) || 0;
+      const shown = Math.min(posts.length, MOMENT_PREVIEW_COUNT);
+      $('#momentCount').textContent = total > shown ? `最新 ${fmtNum(shown)} 篇 · 共 ${fmtNum(total)} 篇` : `共 ${fmtNum(total)} 篇`;
     } catch (err) {
       toast(err.message, true);
     }
   }
 
-  function momentMissReason(s) {
-    if (s.miss_reason) return s.miss_reason;
-    if (s.feed_state === 'none') return '未发现 RSS';
-    if (s.feed_state === 'ok') return 'RSS 里没有文章';
-    if (!s.fetched_at) return '尚未抓取';
-    return '';
-  }
-
-  function renderMoments(sites) {
+  function renderMoments(posts) {
     const tbody = $('#momentRows');
-    if (!sites.length) {
-      tbody.innerHTML = '<tr><td colspan="4" class="table-empty">还没有已通过的友情链接</td></tr>';
+    if (!posts.length) {
+      tbody.innerHTML = '<tr><td colspan="4" class="table-empty">还没有抓到文章</td></tr>';
       return;
     }
 
-    tbody.innerHTML = sites
-      .map((s) => {
-        const p = s.post;
-        const miss = momentMissReason(s);
-        const article = p
-          ? `<a class="sgt-kw-link moment-title" href="${esc(p.url)}" target="_blank" rel="noopener" title="${esc(
-              p.title
-            )}">${esc(p.title)}</a>`
-          : `<span class="content-ok-text">暂无新内容</span>${
-              miss ? `<div class="sgt-fhint" style="margin:3px 0 0">${esc(miss)}</div>` : ''
-            }`;
-        return `
-        <tr data-mid="${p ? p.id : ''}" data-lid="${s.id}">
-          <td>
-            <div class="sgt-kwcell"><b>${esc(s.name)}</b></div>
-            <a class="sgt-url" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.url)}</a>
-          </td>
-          <td>${article}</td>
-          <td class="sgt-nowrap">${p ? fmtDate(p.publishedAt) : '—'}</td>
-          <td style="text-align:right">${
-            p ? '<button class="sgt-mini-btn sgt-mini-danger" data-mact="del">删除</button>' : ''
-          }</td>
-        </tr>`;
-      })
-      .join('');
-  }
-
-  function renderMomentErrors(sites) {
-    const card = $('#momentErrorCard');
-    const tbody = $('#momentErrorRows');
-    if (!card || !tbody) return;
-    card.hidden = !sites.length;
-    if (!sites.length) {
-      tbody.innerHTML = '';
-      return;
-    }
-    $('#momentErrorCount').textContent = `${fmtNum(sites.length)} 个站点待检查`;
-    tbody.innerHTML = sites
+    tbody.innerHTML = posts
       .map(
-        (s) => `
-        <tr data-lid="${s.id}" data-kind="${esc(s.error_kind || '')}">
-          <td>
-            <div class="sgt-kwcell"><b>${esc(s.name)}</b></div>
-            <a class="sgt-url" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.url)}</a>
-          </td>
-          <td><div class="moment-error-text">${esc(s.error)}</div></td>
-          <td class="sgt-nowrap">${
-            s.down_days
-              ? `<span class="moment-down-days">已失联 ${fmtNum(s.down_days)} 天</span>`
-              : '<span class="content-ok-text">—</span>'
-          }</td>
-          <td style="text-align:right"><button class="sgt-mini-btn" data-mcheck="${s.id}" type="button">重新检测</button></td>
+        (p) => `
+        <tr data-mid="${p.id}">
+          <td><a class="sgt-kw-link moment-title" href="${esc(p.url)}" target="_blank" rel="noopener" title="${esc(
+            p.title
+          )}">${esc(p.title)}</a></td>
+          <td>${esc(p.friend?.name || '')}</td>
+          <td class="sgt-nowrap">${fmtDate(p.publishedAt)}</td>
+          <td style="text-align:right"><button class="sgt-mini-btn sgt-mini-danger" data-mact="del">删除</button></td>
         </tr>`
       )
       .join('');
   }
-
-  $('#momentErrorRows').addEventListener('click', async (e) => {
-    const btn = e.target.closest('button[data-mcheck]');
-    if (!btn) return;
-    const id = Number(btn.dataset.mcheck);
-    const name = btn.closest('tr')?.querySelector('.sgt-kwcell b')?.textContent || '该站点';
-    btn.disabled = true;
-    btn.textContent = '检测中…';
-    try {
-      const result = await api(`/api/admin/friends/${id}/check`, { method: 'POST' });
-      if (result.site === 'ok' && !result.error) {
-        toast(`「${name}」已恢复正常${result.posts ? `，抓到 ${result.posts} 篇` : ''}`);
-      } else if (result.site !== 'ok') {
-        toast(`「${name}」仍无法访问${result.siteError ? `：${result.siteError}` : ''}`, true);
-      } else {
-        toast(`「${name}」站点可访问，但 RSS 仍有问题：${result.error}`, true);
-      }
-      await Promise.all([loadFriends(), loadMoments()]);
-    } catch (err) {
-      toast(err.message, true);
-      btn.disabled = false;
-      btn.textContent = '重新检测';
-    }
-  });
 
   $('#momentRows').addEventListener('click', async (e) => {
     const btn = e.target.closest('button[data-mact]');

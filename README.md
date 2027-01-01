@@ -772,8 +772,6 @@ flink_url: https://status.你的域名/api/e/link.json
 
 可选参数写在容器上：`data-per="3"`（每站几篇）、`data-limit="30"`（最多几张卡）。
 
-**异常站点不进入朋友圈**：站点无法访问（互链检测或巡检标为不可访问）或 RSS 抓取失败（`feed_state = error`）的友链归为异常，`/api/e/moments.json` 的卡片与时间流都不输出它们的文章；站点能访问但没有文章（尚未抓取 / 未发现 RSS / RSS 里没有文章）仍属正常站点，只是暂时没有内容。后台「朋友动态」页按这个口径分两块展示：上方「异常站点」列报错原因与失联天数，可点「重新检测」核实（站点恢复并抓到内容后自动回到正常列表）；下方「各站最新内容」每站一行显示最新一篇，正常但暂无内容的站点也会保留并注明原因。
-
 > 老写法 `<div id="fcircle"></div>` 仍然有效；如果你的主题没引 `e.js`，也可以单独引 `/e/moments.js`，参数是 `data-target` / `data-per` / `data-limit`。
 
 样式全部带 `bmfc-` 前缀，颜色用 `currentColor` 和半透明灰，**不写死颜色**，所以浅色、深色主题都能自动贴合，也不会污染你的博客样式。
@@ -1195,8 +1193,7 @@ beacon-monitor/
 | POST | `/api/admin/friends/:id/review` | 审核通过 / 拒绝 |
 | POST | `/api/admin/friends/:id/check` | 互链检测 + 自动发现 RSS |
 | POST | `/api/admin/friends/fetch` | 抓取全部友链 RSS |
-| GET | `/api/admin/moments/sites` | 各站最新内容与状态分类（后台朋友动态预览，需登录；`state` 为 `ok` / `empty` / `error`） |
-| GET | `/api/admin/moments` | 友圈文章列表（需登录，按篇文章分页） |
+| GET | `/api/admin/moments` | 友圈文章列表（需登录） |
 | GET | `/api/admin/engage/overview?days=14` | 统计总览与趋势（需登录） |
 | GET | `/api/admin/engage/pages?range=&sort=&page=&pageSize=` | 文章明细分页排行（需登录），返回 `pages/total/page/pageSize/totalPages`，`pageSize` 默认 10（兼容旧 `limit`） |
 | POST | `/api/admin/engage/reset` | 清空统计（需登录，要传 `confirm: "RESET"`） |

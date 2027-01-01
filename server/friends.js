@@ -886,8 +886,6 @@ function latestPosts(limit = 40, linkId = null) {
           `SELECT p.*, l.name AS friend_name, l.url AS friend_url, l.avatar AS friend_avatar
              FROM friend_post p JOIN friend_link l ON l.id = p.link_id
             WHERE p.link_id = ? AND l.status = 'approved'
-              AND COALESCE(l.site_state, '') != 'down'
-              AND COALESCE(l.feed_state, '') != 'error'
             ORDER BY COALESCE(p.published_at, p.fetched_at) DESC LIMIT ?`
         )
         .all(Number(linkId), limit)
@@ -896,8 +894,6 @@ function latestPosts(limit = 40, linkId = null) {
           `SELECT p.*, l.name AS friend_name, l.url AS friend_url, l.avatar AS friend_avatar
              FROM friend_post p JOIN friend_link l ON l.id = p.link_id
             WHERE l.status = 'approved'
-              AND COALESCE(l.site_state, '') != 'down'
-              AND COALESCE(l.feed_state, '') != 'error'
             ORDER BY COALESCE(p.published_at, p.fetched_at) DESC LIMIT ?`
         )
         .all(limit);
@@ -948,114 +944,12 @@ function postsPage(page = 1, pageSize = 10) {
   };
 }
 
-/**
- * 后台预览：每个已通过友链只取最新一篇文章；没抓到内容的站点也一并返回，
- * 便于确认哪些站点的 RSS 有问题（按「无文章在前、其余按文章时间倒序」排列）。
- */
-/**
- * 正常站点（未标为不可访问、RSS 未抓取失败）但没有文章时的原因
- * 站点可达但没 RSS 不算异常，仍然展示，只是标注原因。
- */
-function emptyReason(r) {
-  if (r.feed_state === 'none') return '未发现 RSS';
-  if (r.feed_state === 'ok') return 'RSS 里没有文章';
-  if (!r.feed_fetched_at && !r.feed_state) return '尚未抓取';
-  return '';
-}
-
-/**
- * 后台朋友动态预览：每个已通过友链一条，取最新一篇文章并给出站点状态。
- * state: ok=正常有内容 / empty=正常但暂无内容 / error=异常（站点无法访问或 RSS 抓取失败）
- * 异常站点不返回 post（旧文章也不当作有效内容），由后台归入「异常分类」处理。
- */
-function latestBySite() {
-  const rows = db
-    .prepare(
-      `SELECT l.id AS link_id, l.name, l.url AS site_url,
-              l.site_state, l.site_error, l.down_since,
-              l.feed_state, l.feed_error, l.feed_fetched_at, l.rss,
-              p.id AS post_id, p.title AS post_title, p.url AS post_url,
-              COALESCE(p.published_at, p.fetched_at) AS post_ts
-         FROM friend_link l
-         LEFT JOIN friend_post p ON p.id = (
-           SELECT id FROM friend_post
-            WHERE link_id = l.id
-            ORDER BY COALESCE(published_at, fetched_at) DESC, id DESC
-            LIMIT 1
-         )
-        WHERE l.status = 'approved'`
-    )
-    .all();
-
-  const sites = rows.map((r) => {
-    const down = r.site_state === 'down';
-    const feedError = (r.feed_state || '') === 'error';
-    const siteError = down ? cleanStr(r.site_error || '无法访问', 200) : '';
-    const feedErr = feedError ? cleanStr(r.feed_error || '抓取失败', 200) : '';
-    const post = r.post_id
-      ? { id: r.post_id, title: r.post_title, url: r.post_url, publishedAt: r.post_ts || null }
-      : null;
-    const base = {
-      id: r.link_id,
-      name: r.name,
-      url: r.site_url,
-      site_state: r.site_state || '',
-      site_error: siteError,
-      feed_state: r.feed_state || '',
-      feed_error: feedErr,
-      fetched_at: r.feed_fetched_at || null,
-    };
-
-    if (down || feedError) {
-      const error = down
-        ? feedError
-          ? `站点无法访问：${siteError}；RSS 抓取失败：${feedErr}`
-          : `站点无法访问：${siteError}`
-        : `RSS 抓取失败：${feedErr}`;
-      return {
-        ...base,
-        state: 'error',
-        error_kind: down ? 'site' : 'feed',
-        error,
-        down_days: down && r.down_since ? downDays(r.down_since) : 0,
-        miss_reason: '',
-        post: null,
-      };
-    }
-
-    return {
-      ...base,
-      state: post ? 'ok' : 'empty',
-      error_kind: null,
-      error: '',
-      down_days: 0,
-      miss_reason: post ? '' : emptyReason(r),
-      post,
-    };
-  });
-
-  const weight = { ok: 0, empty: 1, error: 2 };
-  const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hans-CN');
-  sites.sort((a, b) => {
-    if (a.state !== b.state) return weight[a.state] - weight[b.state];
-    if (a.state === 'ok') {
-      return (b.post.publishedAt || 0) - (a.post.publishedAt || 0) || byName(a, b);
-    }
-    return byName(a, b);
-  });
-  return sites;
-}
-
 /** 朋友圈页面用：每个朋友一张卡，卡里放他那几条最新文章 */
 function momentCards({ perFriend = 3, limit = 30 } = {}) {
   const friends = db
     .prepare(
       `SELECT id, name, url, avatar, desc, feed_state, feed_error
-         FROM friend_link
-        WHERE status = 'approved'
-          AND COALESCE(site_state, '') != 'down'
-          AND COALESCE(feed_state, '') != 'error'
-        ORDER BY name ASC`
+         FROM friend_link WHERE status = 'approved' ORDER BY name ASC`
     )
     .all();
 
@@ -1164,7 +1058,6 @@ module.exports = {
   downDays,
   latestPosts,
   postsPage,
-  latestBySite,
   deletePost,
   momentCards,
   randomPost,
