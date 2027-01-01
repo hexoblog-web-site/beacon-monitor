@@ -260,13 +260,39 @@ nginx_test() {
 nginx_reload() {
   if [ -n "$NGINX_CONF" ]; then "$NGINX_BIN" -c "$NGINX_CONF" -s reload; else "$NGINX_BIN" -s reload; fi
 }
+ensure_nginx_running() {
+  ps -eo args 2>/dev/null | grep -q 'nginx: master process' && return 0
+  info "nginx 未运行，正在启动…"
+  if command -v systemctl >/dev/null 2>&1 && systemctl list-unit-files 2>/dev/null | grep -q '^nginx\.service'; then
+    systemctl start nginx >>"${LOG_FILE}" 2>&1 || true
+  fi
+  ps -eo args 2>/dev/null | grep -q 'nginx: master process' && return 0
+  [ -n "$NGINX_BIN" ] && "$NGINX_BIN" >>"${LOG_FILE}" 2>&1 || true
+  sleep 1
+  ps -eo args 2>/dev/null | grep -q 'nginx: master process'
+}
+# RHEL / CentOS 系默认 SELinux Enforcing，不改这个布尔值 nginx 反代到 127.0.0.1 会 502
+ensure_selinux_nginx() {
+  command -v getenforce >/dev/null 2>&1 || return 0
+  [ "$(getenforce 2>/dev/null || true)" = "Enforcing" ] || return 0
+  command -v setsebool >/dev/null 2>&1 || return 0
+  if [ "$(getsebool httpd_can_network_connect 2>/dev/null | awk '{print $NF}')" != "on" ]; then
+    if setsebool -P httpd_can_network_connect 1 >>"${LOG_FILE}" 2>&1; then
+      ok "SELinux 已放行 nginx 反代到本机端口（httpd_can_network_connect）"
+    else
+      warn "SELinux 未放行 httpd_can_network_connect，反代可能 502；可手动执行：setsebool -P httpd_can_network_connect 1"
+    fi
+  fi
+}
 nginx_apply() {
   if ! nginx_test >>"${LOG_FILE}" 2>&1; then
     warn "nginx 配置校验失败："
     nginx_test 2>&1 | tail -n 6 || true
     return 1
   fi
+  ensure_selinux_nginx
   if [ "${NGINX_RELOAD:-1}" = "0" ]; then info "（NGINX_RELOAD=0，跳过 reload）"; return 0; fi
+  ensure_nginx_running || { warn "nginx 未能启动"; return 1; }
   if ! nginx_reload >>"${LOG_FILE}" 2>&1; then warn "nginx reload 失败"; return 1; fi
   return 0
 }
@@ -951,6 +977,8 @@ else
     pkg_install nginx || warn "nginx 安装失败"
     detect_nginx
   fi
+  # 系统包安装的 nginx 默认可能未启动（部分云镜像屏蔽了自动启动）
+  [ -n "$NGINX_BIN" ] && ensure_nginx_running || true
   if [ -z "$NGINX_BIN" ] || [ -z "$NGINX_SITE_DIR" ]; then
     warn "没有可用的 nginx 或站点配置目录，跳过域名配置；请使用 http://${PUBLIC_IP}:${PORT_NUM}/"
   elif [ "$NO_CERT" = "1" ]; then
