@@ -370,13 +370,22 @@ prepare_app_dir() {
     return 0
   fi
 
-  if [ -n "$(ls -A "$APP_DIR" 2>/dev/null || true)" ]; then
+  # 安装日志 install.log / update.log 在进入本函数前已创建，不算「非空」
+  if [ -n "$(ls -A "$APP_DIR" 2>/dev/null | grep -vxE 'install\.log|update\.log' || true)" ]; then
     die "目录 ${APP_DIR} 非空且不是 Beacon Monitor 安装目录，请用 --dir 指定其它目录"
   fi
   mkdir -p "$APP_DIR"
-  if command -v git >/dev/null 2>&1 && git clone --depth 1 "$REPO_URL" "$APP_DIR" >>"${LOG_FILE}" 2>&1; then
+  # git clone 要求目标目录为空：先克隆到临时目录，再拷入（保留 .git）
+  local tmp_clone=""
+  tmp_clone="$(mktemp -d /tmp/beacon-clone.XXXXXX 2>/dev/null || true)"
+  if [ -n "$tmp_clone" ] && command -v git >/dev/null 2>&1 \
+      && git clone --depth 1 "$REPO_URL" "$tmp_clone" >>"${LOG_FILE}" 2>&1; then
+    (cd "$tmp_clone" && tar -cf - .) | (cd "$APP_DIR" && tar -xf -) >>"${LOG_FILE}" 2>&1 \
+      || { rm -rf "$tmp_clone"; die "代码复制到 ${APP_DIR} 失败"; }
+    rm -rf "$tmp_clone"
     ok "代码已下载（git）"
   else
+    [ -n "$tmp_clone" ] && rm -rf "$tmp_clone"
     info "git 不可用或 GitHub 直连失败，尝试镜像下载…"
     download_source "$APP_DIR" || die "代码下载失败，请检查网络"
     ok "代码已下载（镜像）"
