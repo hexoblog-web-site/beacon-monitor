@@ -360,7 +360,7 @@ async function dispatch(event, opts = {}) {
  */
 async function sendMail(mail) {
   const channels = listChannels({ withSecrets: true }).filter((c) => c.type === 'email' && c.active);
-  if (!channels.length) return { ok: false, error: '未配置启用的邮箱渠道，请先到「通知渠道」添加邮箱' };
+  if (!channels.length) return { ok: false, error: '未配置启用的邮箱渠道，请先到「邮件通知」保存邮箱设置' };
   const results = await Promise.all(channels.map((c) => email.sendMail(c.config, mail || {})));
   const okCount = results.filter((r) => r.ok).length;
   if (!okCount) return { ok: false, error: results[0].error || '邮件发送失败' };

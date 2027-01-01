@@ -79,7 +79,7 @@
           </button>
           <button class="sidebar-item" type="button" data-panel-btn="notify">
             <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9Z" /><path d="M10 21h4" /></svg>
-            <span>通知渠道</span>
+            <span>邮件通知</span>
           </button>
           <button class="sidebar-item" type="button" data-panel-btn="cert">
             <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 5 3.2 8 8 9 4.8-1 8-4 8-9V6l-8-3Z" /><path d="m9 12 2 2 4-4" /></svg>
@@ -712,7 +712,7 @@
                 <label class="sgt-field">
                   <span>推送方式</span>
                   <select id="tfSetWebhookType" class="sgt-select">
-                    <option value="email">邮箱（用「通知渠道」里的 SMTP 发给自己）</option>
+                    <option value="email">邮箱（发到自己邮箱）</option>
                     <option value="json">JSON（自建接口）</option>
                     <option value="wecom">企业微信群机器人</option>
                     <option value="dingtalk">钉钉群机器人</option>
@@ -1055,9 +1055,13 @@
     </section>
 
     <section class="admin-panel" data-panel="notify" id="panel-notify" hidden>
-    <!-- 通知渠道 -->
+    <!-- 邮件通知设置 -->
     <section class="settings-card" id="notifyCard">
       <div class="settings-head">
+        <div>
+          <h2>设置邮箱</h2>
+          <p>站点异常、恢复、证书到期和每日流量日报都会通过这里设置的邮箱发给你（SMTP 发信）</p>
+        </div>
         <div class="toolbar-actions">
           <button class="btn btn-sm" id="notifyLogsRefresh" type="button">刷新记录</button>
         </div>
@@ -1065,66 +1069,38 @@
 
       <div class="form-grid">
         <label class="field">
-          <span>名称</span>
-          <input type="text" id="chName" maxlength="40" placeholder="我的 Telegram" />
-        </label>
-        <label class="field">
-          <span>类型</span>
-          <select id="chType" class="select">
-            <option value="telegram">Telegram</option>
-            <option value="email">邮箱（SMTP）</option>
-            <option value="webhook">通用 Webhook</option>
-            <option value="wecom">企业微信</option>
-            <option value="feishu">飞书</option>
-            <option value="dingtalk">钉钉</option>
-            <option value="bark">Bark</option>
-          </select>
-        </label>
-        <label class="field ch-telegram">
-          <span>Bot Token</span>
-          <input type="password" id="chToken" placeholder="123456:ABC-DEF…" autocomplete="off" />
-        </label>
-        <label class="field ch-telegram">
-          <span>Chat ID</span>
-          <input type="text" id="chChatId" placeholder="-1001234567890 或 @channel" />
-        </label>
-        <label class="field ch-email">
           <span>SMTP 服务器</span>
           <input type="text" id="chHost" placeholder="smtp.qq.com" autocomplete="off" />
         </label>
-        <label class="field ch-email">
+        <label class="field">
           <span>端口</span>
           <input type="number" id="chPort" min="1" max="65535" value="465" />
         </label>
-        <label class="field ch-email">
+        <label class="field">
           <span>加密方式</span>
           <select id="chSecure" class="select">
             <option value="1">SSL/TLS（通常 465）</option>
             <option value="0">STARTTLS / 自动（通常 587）</option>
           </select>
         </label>
-        <label class="field ch-email">
+        <label class="field">
           <span>邮箱账号</span>
           <input type="text" id="chUser" placeholder="you@qq.com" autocomplete="off" />
         </label>
-        <label class="field ch-email">
+        <label class="field">
           <span>授权码 / 密码</span>
           <input type="password" id="chPass" placeholder="QQ / 163 邮箱填授权码" autocomplete="new-password" />
         </label>
-        <label class="field ch-email">
+        <label class="field">
           <span>发件人（可选）</span>
           <input type="text" id="chFrom" placeholder="默认同邮箱账号" />
         </label>
-        <label class="field field-full ch-email">
-          <span>收件人</span>
+        <label class="field field-full">
+          <span>收件人邮箱</span>
           <input type="text" id="chTo" placeholder="you@qq.com，多个用逗号分隔" />
         </label>
-        <label class="field field-full ch-url">
-          <span>Webhook 地址</span>
-          <input type="url" id="chUrl" placeholder="https://example.com/hook" />
-        </label>
         <label class="field">
-          <span>最低级别</span>
+          <span>通知级别</span>
           <select id="chLevel" class="select">
             <option value="info">全部（含恢复/维护）</option>
             <option value="warn">警告及以上（含证书）</option>
@@ -1141,7 +1117,8 @@
         </label>
       </div>
       <div class="editor-actions mw-actions">
-        <button class="btn btn-primary" id="chAddBtn" type="button">添加渠道</button>
+        <button class="btn btn-primary" id="chAddBtn" type="button">保存邮箱设置</button>
+        <button class="btn" id="chTestBtn" type="button" hidden>发送测试邮件</button>
       </div>
 
       <div class="table-scroll">
@@ -1151,7 +1128,7 @@
               <th>名称</th>
               <th>类型</th>
               <th>范围</th>
-              <th>最近发送</th>
+              <th>通知级别</th>
               <th class="col-actions">操作</th>
             </tr>
           </thead>

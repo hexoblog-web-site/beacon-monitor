@@ -14,7 +14,7 @@
     friends: { title: '友情链接', desc: '只负责添加和删减友情链接的博客，含申请审核与互链检测' },
     moments: { title: '朋友动态', desc: '只负责调用友情链接博客的网站内容，聚合成朋友动态' },
     maintenance: { title: '计划维护', desc: '维护期内照常检测，但不再告警，也不计入可用率' },
-    notify: { title: '通知渠道', desc: '异常、恢复、维护与证书告警的推送配置；一个渠道一条记录，可分别只订阅全站、某个分组或单个监控' },
+    notify: { title: '邮件通知', desc: '设置收件邮箱与 SMTP，站点异常、恢复、证书到期和每日流量日报都会发到这个邮箱' },
     cert: { title: '证书到期', desc: 'HTTPS 证书巡检与到期提醒；同一域名只查一次，跨过阈值提醒一次，续期后自动重置' },
     settings: { title: '站点设置', desc: '公开状态页信息、统计开关与告警策略' },
     embed: { title: '博客接入', desc: '复制粘贴到博客即可，无需改后端' },
@@ -1647,13 +1647,15 @@
     }
   });
 
-  // ---------- 通知渠道 ----------
+  // ---------- 邮件通知设置 ----------
 
   let channels = [];
+  let emailChannel = null;
 
   async function loadChannels() {
     const data = await api('/api/admin/notify/channels');
     channels = data.channels || [];
+    fillEmailForm();
     renderChannels();
     await loadNotifyLogs().catch(() => {});
   }
@@ -1668,11 +1670,35 @@
     bark: 'Bark',
   };
 
+  function fillEmailForm() {
+    emailChannel = channels.find((c) => c.type === 'email') || null;
+    const cfg = (emailChannel && emailChannel.config) || {};
+    const hasPort = cfg.port !== undefined && cfg.port !== null && cfg.port !== '';
+    const secureOff =
+      cfg.secure === false || cfg.secure === 0 || cfg.secure === '0' || cfg.secure === 'false';
+
+    $('#chHost').value = cfg.host || '';
+    $('#chPort').value = hasPort ? cfg.port : 465;
+    $('#chSecure').value = cfg.secure === undefined || cfg.secure === null || cfg.secure === ''
+      ? (hasPort && Number(cfg.port) === 587 ? '0' : '1')
+      : secureOff ? '0' : '1';
+    $('#chUser').value = cfg.user || '';
+    $('#chFrom').value = cfg.from || '';
+    $('#chTo').value = cfg.to || '';
+    $('#chPass').value = '';
+    $('#chPass').placeholder = emailChannel ? '已保存，留空则不修改' : 'QQ / 163 邮箱填授权码';
+    $('#chLevel').value = emailChannel ? emailChannel.min_level || 'info' : 'info';
+    $('#chCooldown').value = emailChannel ? emailChannel.cooldown_sec || 300 : 300;
+    $('#chActive').checked = emailChannel ? !!emailChannel.active : true;
+    $('#chAddBtn').textContent = emailChannel ? '保存修改' : '保存邮箱设置';
+    $('#chTestBtn').hidden = !emailChannel;
+  }
+
   function renderChannels() {
     const tbody = $('#chRows');
     if (!channels.length) {
       tbody.innerHTML =
-        '<tr><td colspan="5" class="table-empty">还没有渠道，添加一个邮箱、Telegram 或 Webhook 就能收到告警</td></tr>';
+        '<tr><td colspan="5" class="table-empty">还没有配置邮箱，填写上面的邮箱设置并保存即可收到通知</td></tr>';
       return;
     }
     tbody.innerHTML = channels
@@ -1682,7 +1708,7 @@
         const health = c.last_error
           ? `<div class="cell-note is-error">${esc(c.last_error)}</div>`
           : c.last_ok_at
-            ? `<div class="cell-note">${fmtDT(c.last_ok_at)}</div>`
+            ? `<div class="cell-note">最近成功 ${fmtDT(c.last_ok_at)}</div>`
             : '<div class="cell-note">还没发过</div>';
         return `<tr data-chid="${c.id}" class="${c.active ? '' : 'row-disabled'}">
           <td><div class="cell-name">${esc(c.name)}</div>${health}</td>
@@ -1723,57 +1749,60 @@
       .join('');
   }
 
-  $('#chType').addEventListener('change', () => {
-    const type = $('#chType').value;
-    document.querySelectorAll('.ch-telegram').forEach((el) => (el.hidden = type !== 'telegram'));
-    document.querySelectorAll('.ch-email').forEach((el) => (el.hidden = type !== 'email'));
-    document.querySelectorAll('.ch-url').forEach((el) => (el.hidden = type === 'telegram' || type === 'email'));
-  });
-  $('#chType').dispatchEvent(new Event('change'));
-
   $('#chAddBtn').addEventListener('click', async () => {
     const btn = $('#chAddBtn');
-    const type = $('#chType').value;
-    let config;
-    if (type === 'telegram') {
-      config = { bot_token: $('#chToken').value.trim(), chat_id: $('#chChatId').value.trim() };
-    } else if (type === 'email') {
-      config = {
-        host: $('#chHost').value.trim(),
-        port: Number($('#chPort').value) || 465,
-        secure: $('#chSecure').value === '1',
-        user: $('#chUser').value.trim(),
-        pass: $('#chPass').value,
-        from: $('#chFrom').value.trim(),
-        to: $('#chTo').value.trim(),
-      };
-    } else {
-      config = { url: $('#chUrl').value.trim() };
-    }
-    const body = {
-      name: $('#chName').value.trim(),
-      type,
+    const config = {
+      host: $('#chHost').value.trim(),
+      port: Number($('#chPort').value) || 465,
+      secure: $('#chSecure').value === '1',
+      user: $('#chUser').value.trim(),
+      from: $('#chFrom').value.trim(),
+      to: $('#chTo').value.trim(),
+    };
+    if (!config.host) return toast('请填写 SMTP 服务器', true);
+    if (!config.to) return toast('请填写收件人邮箱', true);
+    const pass = $('#chPass').value;
+    if (pass) config.pass = pass;
+    if (!emailChannel && !pass && config.user) return toast('请填写授权码 / 密码', true);
+
+    const payload = {
+      type: 'email',
       config,
       min_level: $('#chLevel').value,
       cooldown_sec: Number($('#chCooldown').value) || 300,
       active: $('#chActive').checked,
     };
+    if (!emailChannel) {
+      payload.name = '我的邮箱';
+      payload.scope = 'all';
+    }
+
     btn.disabled = true;
     try {
-      await api('/api/admin/notify/channels', { method: 'POST', body });
-      toast('渠道已添加，点「测试」验证一下');
-      $('#chName').value = '';
-      $('#chToken').value = '';
-      $('#chChatId').value = '';
-      $('#chUrl').value = '';
-      $('#chHost').value = '';
-      $('#chPort').value = '465';
-      $('#chSecure').value = '1';
-      $('#chUser').value = '';
-      $('#chPass').value = '';
-      $('#chFrom').value = '';
-      $('#chTo').value = '';
+      if (emailChannel) {
+        await api(`/api/admin/notify/channels/${emailChannel.id}`, { method: 'PUT', body: payload });
+        toast('邮箱设置已保存');
+      } else {
+        await api('/api/admin/notify/channels', { method: 'POST', body: payload });
+        toast('邮箱设置已保存，点「发送测试邮件」确认能收到');
+      }
       await loadChannels();
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('#chTestBtn').addEventListener('click', async () => {
+    if (!emailChannel) return toast('请先保存邮箱设置', true);
+    const btn = $('#chTestBtn');
+    btn.disabled = true;
+    try {
+      const res = await api(`/api/admin/notify/channels/${emailChannel.id}/test`, { method: 'POST' });
+      if (res.ok) toast(`测试邮件已发送（${res.latencyMs}ms），请查收`);
+      else toast(`发送失败：${res.error}`, true);
+      await loadNotifyLogs().catch(() => {});
     } catch (err) {
       toast(err.message, true);
     } finally {

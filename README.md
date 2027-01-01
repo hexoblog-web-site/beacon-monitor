@@ -367,7 +367,7 @@ Markdown、邮件、任何不能跑脚本的地方都能用：
 
 ## 四个博客功能
 
-后台侧边栏「监控与数据」下是四个各自独立的博客功能，各管一摊、互不混淆；运维类面板（计划维护、通知渠道、证书到期、站点设置、博客接入）保持独立。
+后台侧边栏「监控与数据」下是四个各自独立的博客功能，各管一摊、互不混淆；运维类面板（计划维护、邮件通知、证书到期、站点设置、博客接入）保持独立。
 
 | 功能 | 负责什么 | 不再负责什么 |
 | --- | --- | --- |
@@ -604,7 +604,7 @@ curl -H "X-Traffic-Token: 令牌" "https://你的统计服务域名/api/t/api?ac
 
 ### 每日流量日报（Webhook / 邮箱）
 
-在设置里开启并选择推送方式，格式支持：`email`（用「通知渠道」里已启用的邮箱渠道直接发给自己，不需要额外填地址）/ `json`（自建接口）/ `wecom`（企业微信群机器人）/ `dingtalk`（钉钉群机器人）/ `feishu`（飞书群机器人）/ `serverchan`（Server酱）。
+在设置里开启并选择推送方式，格式支持：`email`（用「邮件通知」里保存的邮箱发给自己，不需要额外填地址）/ `json`（自建接口）/ `wecom`（企业微信群机器人）/ `dingtalk`（钉钉群机器人）/ `feishu`（飞书群机器人）/ `serverchan`（Server酱）。
 
 - 每天汇总出**昨日**数据后推送一次；失败每小时重试一次；当天 `pv=0` 不推送。
 - `json` 格式字段：`site, label, date, text, pv, uv, humans, sessions, bounces, dwell, spider, ai, scanner`（`text` 是整理好的中文日报文本）。
@@ -872,17 +872,17 @@ https://status.你的域名/apply
 
 ## 通知
 
-后台「通知渠道」支持多渠道并存，一个渠道一条记录，可分别只订阅**全站 / 某个分组 / 单个监控**；旧版只填一个 `WEBHOOK_URL` 也能用，启动时会自动迁移成一条渠道。
+后台「邮件通知」里直接填一个收件邮箱并保存即可：站点异常、恢复、证书到期、计划维护和每日流量日报都会通过 SMTP 发给你自己。界面只保留邮箱设置；服务端仍兼容 Telegram / 通用 Webhook / Bark / 企业微信 / 飞书 / 钉钉渠道（旧配置或通过接口添加的渠道会继续生效），旧版只填一个 `WEBHOOK_URL` 也会在启动时自动迁移成一条渠道。
 
 | 类型 | 需要的配置 |
 | --- | --- |
 | 邮箱（SMTP） | SMTP 服务器、端口与加密方式、邮箱账号、授权码/密码、收件人（自己）；可选发件人（默认同账号） |
-| Telegram | Bot Token（@BotFather）+ Chat ID（群组填 `-100…`，频道填 `@name`） |
-| 通用 Webhook | URL；可选自定义 header、`secret`（会加 `X-Beacon-Signature` HMAC 头）、`template` |
-| Bark | `https://api.day.app/你的key` |
-| 企业微信机器人 | `https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxx` |
-| 飞书机器人 | `https://open.feishu.cn/open-apis/bot/v2/hook/xxx` |
-| 钉钉机器人 | `https://oapi.dingtalk.com/robot/send?access_token=xxx` |
+| Telegram（仅接口/旧配置） | Bot Token（@BotFather）+ Chat ID（群组填 `-100…`，频道填 `@name`） |
+| 通用 Webhook（仅接口/旧配置） | URL；可选自定义 header、`secret`（会加 `X-Beacon-Signature` HMAC 头）、`template` |
+| Bark（仅接口/旧配置） | `https://api.day.app/你的key` |
+| 企业微信机器人（仅接口/旧配置） | `https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxx` |
+| 飞书机器人（仅接口/旧配置） | `https://open.feishu.cn/open-apis/bot/v2/hook/xxx` |
+| 钉钉机器人（仅接口/旧配置） | `https://oapi.dingtalk.com/robot/send?access_token=xxx` |
 
 邮箱（SMTP）自己发给自己，常用配置：
 
@@ -893,7 +893,7 @@ https://status.你的域名/apply
 | Gmail | `smtp.gmail.com` | 465 SSL/TLS 或 587 STARTTLS | 应用专用密码（需开两步验证） |
 | 阿里企业邮 | `smtp.qiye.aliyun.com` | 465 SSL/TLS | 邮箱登录密码 |
 
-收件人可以填多个（逗号分隔）；发件人留空时默认与邮箱账号相同。添加后点「测试」确认能收到邮件。授权码在后台脱敏保存、不会回显，前端回传脱敏值时保留原值。每日流量日报也可以选「邮箱」直接发到这些已启用的邮箱渠道；后续的报告类通知同样复用这套 SMTP 配置。
+收件人可以填多个（逗号分隔）；发件人留空时默认与邮箱账号相同。保存后点「发送测试邮件」确认能收到；再次修改时授权码留空表示沿用已保存的值，后台对其脱敏显示、不会回显。每日流量日报也可以选「邮箱」直接发到已启用的邮箱渠道；后续的报告类通知同样复用这套 SMTP 配置。
 
 发送策略：
 
@@ -1072,7 +1072,7 @@ git tag v1.1.1 && git push && git push --tags
 不会。`update.sh` 只替换代码与 `node_modules`，`data/`（数据库）和 `.env`（密码、端口、站点信息）原样保留；升级前还会在线备份一份数据库到 `backups/`。
 
 **支持邮件 / Telegram？**
-通知渠道支持邮箱（SMTP，自己发给自己）、Telegram（Bot Token + Chat ID）、通用 Webhook、Bark、企业微信机器人、飞书机器人、钉钉机器人，详见「通知」一节。
+后台「邮件通知」直接设置邮箱（SMTP，自己发给自己）；接口层仍兼容 Telegram（Bot Token + Chat ID）、通用 Webhook、Bark、企业微信机器人、飞书机器人、钉钉机器人，详见「通知」一节。
 
 ## 本地开发
 
