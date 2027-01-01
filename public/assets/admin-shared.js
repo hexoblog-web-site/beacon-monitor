@@ -43,14 +43,40 @@
   }
 
   let toastTimer = null;
+  const TOAST_ICON = {
+    ok: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+    error:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.6v5.2"/><circle cx="12" cy="16.3" r="1.05" fill="currentColor" stroke="none"/></svg>',
+  };
   function toast(message, isError = false) {
     const el = $('#toast');
     if (!el) return;
-    el.textContent = message;
+    const text = String(message == null ? '' : message);
+    const tone = isError ? 'error' : 'ok';
+    el.dataset.tone = tone;
     el.classList.toggle('is-error', isError);
+    const msg = el.querySelector('.toast-msg');
+    if (msg) msg.textContent = text;
+    else el.textContent = text;
+    const ico = el.querySelector('.toast-ico');
+    if (ico) ico.innerHTML = TOAST_ICON[tone];
     el.hidden = false;
+    // 重放入场动画（连续弹提示时也能看到动画与进度条重新开始）
+    el.classList.remove('is-in');
+    void el.offsetWidth;
+    el.classList.add('is-in');
+    const dur = text.length > 36 ? 5200 : 2600;
+    const bar = el.querySelector('.toast-bar');
+    if (bar) {
+      bar.style.animation = 'none';
+      void bar.offsetWidth;
+      bar.style.animation = `toastBar ${dur}ms linear forwards`;
+    }
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => (el.hidden = true), String(message || '').length > 36 ? 5200 : 2600);
+    toastTimer = setTimeout(() => {
+      el.classList.remove('is-in');
+      el.hidden = true;
+    }, dur);
   }
 
   function showLogin() {

@@ -1850,7 +1850,11 @@
     </div>
   </div>
 
-  <div class="toast" id="toast" hidden></div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden>
+    <span class="toast-ico" aria-hidden="true"></span>
+    <span class="toast-msg"></span>
+    <span class="toast-bar" aria-hidden="true"></span>
+  </div>
 
   <script src="/assets/admin-shared.js"></script>
   <script src="/assets/admin.js"></script>
