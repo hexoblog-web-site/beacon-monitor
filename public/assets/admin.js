@@ -2084,7 +2084,10 @@
     certRenewHost = host;
     $('#certRenewHost').textContent = host;
     $('#certRenewTitle').textContent = '一键续签';
-    $('#certRenewDesc').textContent = `将调用服务器上的 ${provider} 重新签发证书，并自动重载 Web 服务。`;
+    const sharedPrimary = (item && item.renew_primary) || '';
+    $('#certRenewDesc').textContent = sharedPrimary
+      ? `该域名与 ${sharedPrimary} 共用一张证书，将调用服务器上的 ${provider} 续签主域名证书，并自动重载 Web 服务。`
+      : `将调用服务器上的 ${provider} 重新签发证书，并自动重载 Web 服务。`;
     $('#certRenewStep1').textContent = provider.includes('宝塔')
       ? '调用宝塔面板 ACME 重新签发证书，校验证书有效期'
       : '调用 acme.sh 强制续签，校验证书有效期';
@@ -2118,7 +2121,10 @@
     const item = certData && certData.items ? certData.items.find((it) => it.host === host) : null;
     const provider = (item && item.renew_provider) || (certData && certData.renew && certData.renew.tool) || 'acme.sh';
     $('#certRenewTitle').textContent = '正在续签证书';
-    $('#certRenewDesc').textContent = `正在调用 ${provider} 重新签发并安装证书，期间网站仍可访问。`;
+    const shared = (item && item.renew_primary) || '';
+    $('#certRenewDesc').textContent = shared
+      ? `正在通过 ${provider} 续签主域名 ${shared} 的共享证书，期间网站仍可访问。`
+      : `正在通过 ${provider} 重新签发并安装证书，期间网站仍可访问。`;
     $('#certRenewRunningText').textContent = `正在通过 ${provider} 重新签发并安装证书…`;
     certModalPhase('running');
 

@@ -115,6 +115,7 @@ router.get('/api/admin/cert', requireAdmin, (req, res) => {
         ...it,
         renewable: check.renewable && monitored,
         renew_provider: check.renewable ? check.provider || '' : '',
+        renew_primary: check.renewable ? check.primary || '' : '',
         renew_reason: check.renewable
           ? monitored
             ? ''
