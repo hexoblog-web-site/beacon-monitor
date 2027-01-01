@@ -788,7 +788,7 @@ flink_url: https://status.你的域名/api/e/link.json
 https://status.你的域名/apply
 ```
 
-自带左侧站长卡片与「友链素材」面板（支持一键复制本站信息、逐项复制），右侧申请表支持粘贴友链信息自动识别填充（名称、网址、头像、RSS、简介、邮箱），下面还会列出已经收录的站点卡片。站长卡片与素材内容来自后台「站点设置」中的站点名称、站点地址、站点头像、站点简介、站点 RSS、网站封面六个字段（站点名称、站点简介同时用作状态页标题与副标题）。
+自带左侧站长卡片与「友链素材」面板（支持一键复制本站信息、逐项复制），右侧申请表支持粘贴友链信息自动识别填充（名称、网址、头像、RSS、简介、邮箱），也可以只填站点域名：失焦后自动补全 `https://`，并读取对方首页的标题、简介、图标与 RSS 填入空字段（已手填的内容不覆盖），下面还会列出已经收录的站点卡片。站长卡片与素材内容来自后台「站点设置」中的站点名称、站点地址、站点头像、站点简介、站点 RSS、网站封面六个字段（站点名称、站点简介同时用作状态页标题与副标题）。
 
 不想碰主题模板的话，在友链页放一个链接跳过去就行。
 
@@ -816,6 +816,7 @@ https://status.你的域名/apply
 | `GET /api/e/link.json` | 同上，但输出 Butterfly `link.yml` 结构，给主题的 `flink_url` 用；`?random=1` 随机排序 |
 | `GET /api/admin/friends/export?format=yml` | 导出已通过友链为 `link.yml`（需登录；`format=json` 为 JSON） |
 | `GET /api/e/moments.json?per=3&limit=30` | `friends`（卡片数据）+ `posts`（时间流，按时间倒序） |
+| `GET /api/e/site-info?url=` | 抓取指定站点的标题、简介、图标与 RSS（申请页自动填表用；公开，CORS，每 IP 每分钟 20 次） |
 
 ### 抓取节奏与状态
 
@@ -1186,6 +1187,7 @@ beacon-monitor/
 | GET | `/api/e/friends.json` | 已通过的友链（公开，CORS） |
 | GET | `/api/e/link.json` | 友链的 Butterfly `link.yml` 结构（公开，CORS） |
 | GET | `/api/e/moments.json?per=&limit=` | 友圈卡片 + 时间流（公开，CORS） |
+| GET | `/api/e/site-info?url=` | 识别站点标题、简介、头像图标与 RSS（公开，CORS，限流 20 次/分钟） |
 | GET | `/e/moments.js` | 朋友圈渲染模块（通常由 `e.js` 按需加载，公开，CORS） |
 | GET | `/e/apply.js` | 友链申请表单模块（通常由 `e.js` 按需加载，公开，CORS） |
 | GET | `/e/friends.js` | 友链墙渲染模块，可替代主题的 link.yml（通常由 `e.js` 按需加载） |

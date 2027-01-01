@@ -63,6 +63,7 @@ const PUBLIC_API = [
   '/api/e/count.svg',
   '/api/e/friends.json',
   '/api/e/link.json',
+  '/api/e/site-info',
   '/api/e/moments.json',
   '/api/e/maintenance.json',
   '/e.js',

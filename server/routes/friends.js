@@ -8,6 +8,7 @@ const express = require('express');
 const db = require('../db');
 const engage = require('../engage');
 const friends = require('../friends');
+const siteInfo = require('../site-info');
 const { requireAdmin } = require('../auth');
 
 const PUBLIC_DIR = path.join(__dirname, '..', '..', 'public');
@@ -61,6 +62,20 @@ router.get('/api/e/friend-check', (req, res) => {
   }
   res.set('cache-control', 'no-store');
   res.json(friends.publicCheck(String(req.query.url || '')));
+});
+
+/** 申请页填域名自动填表：读取对方首页的标题 / 简介 / 图标 / RSS */
+router.get('/api/e/site-info', async (req, res) => {
+  res.set('cache-control', 'no-store');
+  if (engage.hitLimit(`si:${engage.clientIp(req)}`, 20, 60 * 1000)) {
+    return res.status(429).json({ ok: false, error: '识别太频繁，请稍后再试' });
+  }
+  try {
+    const info = await siteInfo.fetchSiteInfo(String(req.query.url || ''));
+    res.json({ ok: true, ...info });
+  } catch (err) {
+    res.json({ ok: false, error: (err && err.message) || '未能识别该站点信息' });
+  }
 });
 
 router.get('/api/e/friends.json', (req, res) => {

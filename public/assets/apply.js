@@ -1,5 +1,5 @@
 /*!
- * Beacon 友链申请 0.2.0 — 在博客里嵌一个申请表单
+ * Beacon 友链申请 0.3.0 — 在博客里嵌一个申请表单
  *
  * 两种用法，二选一：
  *   1) 嵌进现有页面：<div data-friend-apply></div>  然后，e.js 会自动加载本文件
@@ -125,6 +125,15 @@
     return '';
   }
 
+  /** 裸域名自动补 https://，其余原样返回 */
+  function normalizeUrlText(v) {
+    var s = String(v == null ? '' : v).trim();
+    if (!s) return '';
+    if (/^https?:\/\//i.test(s)) return s;
+    if (/^[\w-]+(?:\.[\w-]+)+(?::\d+)?(?:[/?#].*)?$/i.test(s)) return 'https://' + s;
+    return s;
+  }
+
   function parsePaste(raw) {
     var out = {};
     var text = String(raw == null ? '' : raw).replace(/\r\n?/g, '\n').trim();
@@ -224,13 +233,16 @@
       '.bma-row label{flex:0 0 28px;margin:0;padding-top:10px;font-size:13.5px;font-weight:600;' +
       'color:var(--text,#16202c);line-height:1.6;white-space:nowrap}' +
       '.bma-row label b{display:none}' +
-      '.bma-row input{flex:1 1 auto;min-width:0;width:100%;box-sizing:border-box;height:40px;' +
+      '.bma-field{flex:1 1 auto;min-width:0}' +
+      '.bma-row input{width:100%;box-sizing:border-box;height:40px;' +
       'padding:8px 13px;border-radius:10px;border:1px solid rgba(128,128,128,.22);' +
       'background:transparent;color:inherit;font:inherit;font-size:13.5px;outline:none;' +
       'transition:border-color .18s,box-shadow .18s,background .18s}' +
       '.bma-row input:focus{border-color:#18a999;box-shadow:0 0 0 3px rgba(24,169,153,.14);' +
       'background:rgba(128,128,128,.03)}' +
       '.bma-row input::placeholder{color:rgba(128,128,128,.62)}' +
+      '.bma-autofill{display:block;margin-top:6px;font-size:12px;line-height:1.55;' +
+      'color:#18a999;min-height:1em}' +
       '.bma-paste{margin-top:16px;margin-left:40px}' +
       '.bma-paste label{display:block;margin:0 0 7px;font-size:12.5px;line-height:1.6;' +
       'color:rgba(24,169,153,.92);opacity:.9}' +
@@ -272,13 +284,7 @@
 
     var rows = FIELDS.map(function (f) {
       var required = f.required || (f.name === 'email' && needEmail);
-      return (
-        '<div class="bma-row">' +
-        '<label for="bma-' +
-        f.name +
-        '">' +
-        esc(f.label) +
-        '</label>' +
+      var input =
         '<input id="bma-' +
         f.name +
         '" name="' +
@@ -291,7 +297,18 @@
         esc(f.placeholder) +
         '" autocomplete="off"' +
         (required ? ' required' : '') +
-        '>' +
+        '>';
+      return (
+        '<div class="bma-row">' +
+        '<label for="bma-' +
+        f.name +
+        '">' +
+        esc(f.label) +
+        '</label>' +
+        '<div class="bma-field">' +
+        input +
+        (f.name === 'url' ? '<span class="bma-autofill" data-autofill></span>' : '') +
+        '</div>' +
         '</div>'
       );
     }).join('');
@@ -366,12 +383,59 @@
       });
     }
 
-    // 输入网址失焦时即时查重，提前告诉用户「该站点已存在」
+    // 输入网址失焦时：补全协议、即时查重，并读取站点信息自动填表
+    var urlHint = form.querySelector('[data-autofill]');
+    var fillState = { url: '', fields: {} };
+
+    function fillFromUrl(url) {
+      if (url === fillState.url) return;
+      fillState.url = url;
+      if (urlHint) urlHint.textContent = '正在识别站点信息…';
+      fetch(SERVER + '/api/e/site-info?url=' + encodeURIComponent(url), {
+        mode: 'cors',
+        credentials: 'omit',
+      })
+        .then(function (r) {
+          return r.json();
+        })
+        .then(function (info) {
+          if (!info || !info.ok) throw new Error((info && info.error) || '未能识别该站点信息');
+          var labels = { name: '名称', avatar: '头像', rss: 'RSS', desc: '简介' };
+          var filled = [];
+          ['name', 'avatar', 'rss', 'desc'].forEach(function (key) {
+            var val = String(info[key] || '').trim();
+            if (!val) return;
+            var el = form.querySelector('[name="' + key + '"]');
+            if (!el) return;
+            var cur = el.value.trim();
+            // 用户自己填过的内容不覆盖；只覆盖空字段或上一次自动带出的值
+            if (cur && cur !== fillState.fields[key]) return;
+            el.value = val;
+            fillState.fields[key] = val;
+            filled.push(labels[key]);
+          });
+          if (urlHint) {
+            urlHint.textContent = filled.length
+              ? '已自动填充：' + filled.join('、') + '（可修改）'
+              : '已读取该站点，所需字段已有内容，未覆盖';
+          }
+        })
+        .catch(function (err) {
+          fillState.url = '';
+          if (urlHint) {
+            urlHint.textContent =
+              (err && err.message ? err.message : '未能识别该站点信息') + '，请手动填写';
+          }
+        });
+    }
+
     var urlInput = form.querySelector('[name="url"]');
     if (urlInput) {
       urlInput.addEventListener('blur', function () {
-        var v = urlInput.value.trim();
+        var v = normalizeUrlText(urlInput.value);
+        if (v && v !== urlInput.value) urlInput.value = v;
         if (!/^https?:\/\/.+\..+/.test(v)) return;
+        fillFromUrl(v);
         fetch(SERVER + '/api/e/friend-check?url=' + encodeURIComponent(v), {
           mode: 'cors',
           credentials: 'omit',
@@ -499,7 +563,7 @@
   }
 
   window.BeaconApply = {
-    version: '0.2.0',
+    version: '0.3.0',
     server: SERVER,
     parsePaste: parsePaste,
     reload: boot,

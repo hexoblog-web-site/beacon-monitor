@@ -356,6 +356,7 @@ module.exports = {
   fetchText,
   mapLimit,
   cleanText,
+  decodeEntities,
   absolutize,
   assertPublicHost,
   isPrivateIp,
