@@ -944,6 +944,42 @@ function postsPage(page = 1, pageSize = 10) {
   };
 }
 
+/**
+ * 后台预览：每个已通过友链只取最新一篇文章；没抓到内容的站点也一并返回，
+ * 便于确认哪些站点的 RSS 有问题（按「无文章在前、其余按文章时间倒序」排列）。
+ */
+function latestBySite() {
+  const rows = db
+    .prepare(
+      `SELECT l.id AS link_id, l.name, l.url AS site_url, l.feed_state, l.feed_error,
+              l.feed_fetched_at, l.rss,
+              p.id AS post_id, p.title AS post_title, p.url AS post_url,
+              COALESCE(p.published_at, p.fetched_at) AS post_ts
+         FROM friend_link l
+         LEFT JOIN friend_post p ON p.id = (
+           SELECT id FROM friend_post
+            WHERE link_id = l.id
+            ORDER BY COALESCE(published_at, fetched_at) DESC, id DESC
+            LIMIT 1
+         )
+        WHERE l.status = 'approved'
+        ORDER BY (p.id IS NULL) DESC, post_ts DESC, l.name ASC`
+    )
+    .all();
+
+  return rows.map((r) => ({
+    id: r.link_id,
+    name: r.name,
+    url: r.site_url,
+    feed_state: r.feed_state || '',
+    feed_error: r.feed_error || '',
+    fetched_at: r.feed_fetched_at || null,
+    post: r.post_id
+      ? { id: r.post_id, title: r.post_title, url: r.post_url, publishedAt: r.post_ts || null }
+      : null,
+  }));
+}
+
 /** 朋友圈页面用：每个朋友一张卡，卡里放他那几条最新文章 */
 function momentCards({ perFriend = 3, limit = 30 } = {}) {
   const friends = db
@@ -1058,6 +1094,7 @@ module.exports = {
   downDays,
   latestPosts,
   postsPage,
+  latestBySite,
   deletePost,
   momentCards,
   randomPost,

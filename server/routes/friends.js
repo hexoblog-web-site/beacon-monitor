@@ -273,6 +273,12 @@ router.post('/api/admin/friends/fetch-stream', requireAdmin, async (req, res) =>
   }
 });
 
+// 后台朋友动态预览：每个已通过友链一条，取最新文章；没抓到的站点也列出
+router.get('/api/admin/moments/sites', requireAdmin, (req, res) => {
+  res.set('cache-control', 'no-store');
+  res.json({ sites: friends.latestBySite(), stats: friends.stats() });
+});
+
 router.get('/api/admin/moments', requireAdmin, (req, res) => {
   res.set('cache-control', 'no-store');
   // 兼容旧参数 limit（不分页时一次取若干条）；新前端传 page/pageSize 走分页

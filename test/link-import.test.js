@@ -237,3 +237,47 @@ test('导入扩展字段、分组输出与导出一致', () => {
   assert.equal(friends.downDays(now, now), 1);
   assert.equal(friends.downDays(now - 86400000 - 60000, now), 2);
 });
+
+test('latestBySite: 每站只取最新一篇，无内容站点也返回并排在前', () => {
+  const { db } = require('../server/db');
+  const withPosts = friends.createLink({
+    name: '有文章站点',
+    url: 'https://latest-a.example.com',
+    group_name: '未分组',
+    status: 'approved',
+  });
+  friends.createLink({
+    name: '空站点',
+    url: 'https://latest-b.example.com',
+    group_name: '未分组',
+    status: 'approved',
+  });
+  friends.createLink({
+    name: '待审核站点',
+    url: 'https://latest-pending.example.com',
+    group_name: '未分组',
+    status: 'pending',
+  });
+
+  const now = Date.now();
+  const ins = db.prepare(
+    'INSERT INTO friend_post (link_id, title, url, summary, published_at, fetched_at) VALUES (?,?,?,?,?,?)'
+  );
+  ins.run(withPosts.id, '旧文章', 'https://latest-a.example.com/p/old', null, now - 86400000, now);
+  ins.run(withPosts.id, '最新文章', 'https://latest-a.example.com/p/new', null, now - 1000, now);
+
+  const sites = friends.latestBySite();
+  assert.equal(sites.filter((s) => s.url === 'https://latest-a.example.com').length, 1);
+  assert.equal(sites.some((s) => s.url === 'https://latest-pending.example.com'), false);
+
+  const a = sites.find((s) => s.url === 'https://latest-a.example.com');
+  assert.equal(a.post.title, '最新文章');
+  assert.equal(a.post.url, 'https://latest-a.example.com/p/new');
+
+  const b = sites.find((s) => s.url === 'https://latest-b.example.com');
+  assert.equal(b.post, null);
+
+  const firstWithPost = sites.findIndex((s) => s.post);
+  const lastWithout = sites.map((s) => !!s.post).lastIndexOf(false);
+  assert.ok(firstWithPost > lastWithout, '无文章的站点应排在有文章的站点之前');
+});

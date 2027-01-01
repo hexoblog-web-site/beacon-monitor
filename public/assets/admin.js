@@ -1408,41 +1408,58 @@
 
   // ---------- 友圈文章 ----------
 
-  // 后台只做抓取结果预览：展示最新 20 篇，完整时间线由博客前台的朋友动态组件渲染
-  const MOMENT_PREVIEW_COUNT = 20;
-
+  // 后台只做抓取结果预览：每个已通过友链一条，展示其最新一篇文章；没抓到的站点也列出
   async function loadMoments() {
     try {
-      const data = await api(`/api/admin/moments?page=1&pageSize=${MOMENT_PREVIEW_COUNT}`);
-      const posts = data.posts || [];
-      renderMoments(posts);
-      const total = Number(data.stats?.posts) || 0;
-      const shown = Math.min(posts.length, MOMENT_PREVIEW_COUNT);
-      $('#momentCount').textContent = total > shown ? `最新 ${fmtNum(shown)} 篇 · 共 ${fmtNum(total)} 篇` : `共 ${fmtNum(total)} 篇`;
+      const data = await api('/api/admin/moments/sites');
+      const sites = data.sites || [];
+      renderMoments(sites);
+      const total = sites.length;
+      const okCount = sites.filter((s) => s.post).length;
+      $('#momentCount').textContent = total ? `抓到 ${fmtNum(okCount)} / ${fmtNum(total)} 站` : '还没有已通过友链';
     } catch (err) {
       toast(err.message, true);
     }
   }
 
-  function renderMoments(posts) {
+  function momentMissReason(s) {
+    if (s.feed_error) return s.feed_error;
+    if (s.feed_state === 'none') return '未发现 RSS';
+    if (s.feed_state === 'error') return '抓取失败';
+    if (!s.fetched_at) return '尚未抓取';
+    return 'RSS 里没有文章';
+  }
+
+  function renderMoments(sites) {
     const tbody = $('#momentRows');
-    if (!posts.length) {
-      tbody.innerHTML = '<tr><td colspan="4" class="table-empty">还没有抓到文章</td></tr>';
+    if (!sites.length) {
+      tbody.innerHTML = '<tr><td colspan="4" class="table-empty">还没有已通过的友情链接</td></tr>';
       return;
     }
 
-    tbody.innerHTML = posts
-      .map(
-        (p) => `
-        <tr data-mid="${p.id}">
-          <td><a class="sgt-kw-link moment-title" href="${esc(p.url)}" target="_blank" rel="noopener" title="${esc(
-            p.title
-          )}">${esc(p.title)}</a></td>
-          <td>${esc(p.friend?.name || '')}</td>
-          <td class="sgt-nowrap">${fmtDate(p.publishedAt)}</td>
-          <td style="text-align:right"><button class="sgt-mini-btn sgt-mini-danger" data-mact="del">删除</button></td>
-        </tr>`
-      )
+    tbody.innerHTML = sites
+      .map((s) => {
+        const p = s.post;
+        const article = p
+          ? `<a class="sgt-kw-link moment-title" href="${esc(p.url)}" target="_blank" rel="noopener" title="${esc(
+              p.title
+            )}">${esc(p.title)}</a>`
+          : `<span class="content-ok-text">未抓到文章</span><div class="sgt-fhint" style="margin:3px 0 0">${esc(
+              momentMissReason(s)
+            )}</div>`;
+        return `
+        <tr data-mid="${p ? p.id : ''}" data-lid="${s.id}">
+          <td>
+            <div class="sgt-kwcell"><b>${esc(s.name)}</b></div>
+            <a class="sgt-url" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.url)}</a>
+          </td>
+          <td>${article}</td>
+          <td class="sgt-nowrap">${p ? fmtDate(p.publishedAt) : '—'}</td>
+          <td style="text-align:right">${
+            p ? '<button class="sgt-mini-btn sgt-mini-danger" data-mact="del">删除</button>' : ''
+          }</td>
+        </tr>`;
+      })
       .join('');
   }
 

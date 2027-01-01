@@ -1193,7 +1193,8 @@ beacon-monitor/
 | POST | `/api/admin/friends/:id/review` | 审核通过 / 拒绝 |
 | POST | `/api/admin/friends/:id/check` | 互链检测 + 自动发现 RSS |
 | POST | `/api/admin/friends/fetch` | 抓取全部友链 RSS |
-| GET | `/api/admin/moments` | 友圈文章列表（需登录） |
+| GET | `/api/admin/moments/sites` | 各站最新一篇文章（后台朋友动态预览，需登录；无文章站点排在前并带原因） |
+| GET | `/api/admin/moments` | 友圈文章列表（需登录，按篇文章分页） |
 | GET | `/api/admin/engage/overview?days=14` | 统计总览与趋势（需登录） |
 | GET | `/api/admin/engage/pages?range=&sort=&page=&pageSize=` | 文章明细分页排行（需登录），返回 `pages/total/page/pageSize/totalPages`，`pageSize` 默认 10（兼容旧 `limit`） |
 | POST | `/api/admin/engage/reset` | 清空统计（需登录，要传 `confirm: "RESET"`） |
