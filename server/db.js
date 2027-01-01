@@ -133,7 +133,8 @@ CREATE TABLE IF NOT EXISTS cert_state (
   last_check     INTEGER,
   notified_marks TEXT    NOT NULL DEFAULT '',
   fail_count     INTEGER NOT NULL DEFAULT 0,
-  last_error     TEXT
+  last_error     TEXT,
+  fingerprint    TEXT
 );
 `);
 
@@ -152,6 +153,12 @@ CREATE TABLE IF NOT EXISTS cert_state (
   db.exec(
     'CREATE UNIQUE INDEX IF NOT EXISTS idx_monitors_auto_key ON monitors(auto_key) WHERE auto_key IS NOT NULL'
   );
+
+  // 证书指纹：多个域名共用一张证书时用来分组（旧库补列）
+  const certCols = db.prepare('PRAGMA table_info(cert_state)').all().map((c) => c.name);
+  if (!certCols.includes('fingerprint')) {
+    db.exec('ALTER TABLE cert_state ADD COLUMN fingerprint TEXT');
+  }
 
   // 维护期内产生的检测结果打标，统计可用率时排除
   const checkCols = db.prepare('PRAGMA table_info(checks)').all().map((c) => c.name);

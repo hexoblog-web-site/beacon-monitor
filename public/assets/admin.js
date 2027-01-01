@@ -1885,6 +1885,75 @@
     return '安全';
   };
 
+  const CERT_TOPO_SVG = {
+    shared:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="3.2"/><circle cx="17" cy="7" r="3.2"/><circle cx="12" cy="17" r="3.2"/><path d="M9.2 8.6 10.8 14M14.8 8.6 13.2 14M10.2 7h3.6"/></svg>',
+    separate:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="7" height="7" rx="2"/><rect x="13.5" y="4" width="7" height="7" rx="2"/><rect x="3.5" y="13" width="7" height="7" rx="2"/><rect x="13.5" y="13" width="7" height="7" rx="2"/></svg>',
+  };
+
+  // 证书结构提示：共享证书（一张证书覆盖多个域名）与独立证书（每个域名各自一张）
+  function renderCertTopology(topo, items) {
+    const box = $('#certTopology');
+    if (!box) return;
+    const shared = (topo && Array.isArray(topo.shared)) ? topo.shared : [];
+    const separate = (topo && Array.isArray(topo.separate)) ? topo.separate : [];
+    const blocks = [];
+
+    for (const g of shared) {
+      const hosts = g.hosts || [];
+      const exp = g.expires_at ? certFmtDate(g.expires_at) : '';
+      const expiry = exp ? `到期 ${exp}${g.days != null ? ` · 剩余 ${g.days} 天` : ''}` : '';
+      blocks.push(`<div class="cert-advice" data-kind="shared">
+        <span class="cert-advice-ico">${CERT_TOPO_SVG.shared}</span>
+        <div class="cert-advice-body">
+          <div class="cert-advice-head">
+            <b>共享证书</b>
+            <span class="cert-chip is-tone">${hosts.length} 个域名共用 1 张证书</span>
+            ${expiry ? `<span class="cert-advice-meta">${esc(expiry)}</span>` : ''}
+          </div>
+          <p>${hosts.map((h) => `<code>${esc(h)}</code>`).join(' 与 ')} 读到的是同一张证书（指纹一致）：续签任意一个域名都会同时更新全部；但只要其中任一域名验证失败（例如 DNS 没解析到本机），整张证书都会续签失败，这几个站点一起受影响。建议把不再使用的域名及时从证书中移除，并确保证书里每个域名都能正常解析。</p>
+        </div>
+      </div>`);
+    }
+
+    if (separate.length) {
+      const label = separate.length === 1 ? '独立证书' : '独立证书（多个域名各用各的）';
+      blocks.push(`<div class="cert-advice" data-kind="separate">
+        <span class="cert-advice-ico">${CERT_TOPO_SVG.separate}</span>
+        <div class="cert-advice-body">
+          <div class="cert-advice-head">
+            <b>${esc(label)}</b>
+            <span class="cert-chip is-tone">${separate.length} 个域名各自 1 张证书</span>
+          </div>
+          <p><code>${separate.map((h) => esc(h)).join('</code>、<code>')}</code> 各用一张证书，续签与到期互不影响，单个站点出问题不会波及别的站点。建议让每个 HTTPS 域名都在本机 acme.sh / 宝塔面板 管理，这样都能一键续签；到期前 30 天内留意提醒即可。</p>
+        </div>
+      </div>`);
+    }
+
+    // 有些域名没取到有效期时提示一句，避免用户以为漏了
+    const known = items.filter((it) => it.days != null && it.fingerprint).length;
+    const covered = shared.reduce((n, g) => n + (g.hosts ? g.hosts.length : 0), 0) + separate.length;
+    const unknown = items.filter((it) => it.days == null).length;
+    if (known && unknown) {
+      blocks.push(`<div class="cert-advice" data-kind="note">
+        <span class="cert-advice-ico">${CERT_TOPO_SVG.separate}</span>
+        <div class="cert-advice-body">
+          <div class="cert-advice-head"><b>有待确认的域名</b></div>
+          <p>还有 ${unknown} 个域名暂未读到证书有效期，暂不参与证书结构判断；可点「立即检查」重试。</p>
+        </div>
+      </div>`);
+    }
+
+    if (!blocks.length || !covered) {
+      box.hidden = true;
+      box.innerHTML = '';
+      return;
+    }
+    box.innerHTML = blocks.join('');
+    box.hidden = false;
+  }
+
   function renderCert(data) {
     certData = data;
     const items = data.items || [];
@@ -1960,6 +2029,8 @@
       )
       .join('');
 
+    renderCertTopology(data.topology, items);
+
     const list = $('#certRows');
     $('#certCount').textContent = items.length ? `共 ${items.length} 个域名，按剩余天数升序` : '';
     if (!items.length) {
@@ -1969,9 +2040,15 @@
       return;
     }
 
+    const sharedMap = new Map();
+    for (const g of (data.topology && data.topology.shared) || []) {
+      for (const h of g.hosts || []) sharedMap.set(h, g);
+    }
+
     list.innerHTML = items
       .map((it) => {
         const tone = certToneOf(it);
+        const sharedGroup = sharedMap.get(it.host) || null;
         const knownDays = it.days != null;
         const absDays = knownDays ? Math.abs(Number(it.days)) : 0;
         const ratio = knownDays ? Math.max(0, Math.min(1, it.days / CERT_WINDOW_DAYS)) : 0;
@@ -1989,6 +2066,14 @@
           : it.last_error || '暂未读取到证书有效期，可点「立即检查」重试';
         const chips = [];
         chips.push(`<span class="cert-chip is-tone">${esc(certLevelText(it))}</span>`);
+        if (sharedGroup) {
+          const peers = sharedGroup.hosts.filter((h) => h !== it.host);
+          chips.push(
+            `<span class="cert-chip" title="与 ${esc(peers.join('、'))} 共用同一张证书">共享证书 <b>${sharedGroup.hosts.length} 个域名</b></span>`
+          );
+        } else if (knownDays && it.fingerprint) {
+          chips.push('<span class="cert-chip">独立证书 <b>仅此域名</b></span>');
+        }
         if (it.subject && it.subject !== it.host) {
           chips.push(`<span class="cert-chip">证书主体 <b>${esc(it.subject)}</b></span>`);
         }

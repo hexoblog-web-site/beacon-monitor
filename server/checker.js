@@ -130,6 +130,8 @@ function getCertInfo(rawUrl, opts = {}) {
           expiresAt,
           issuer: cert.issuer ? (cert.issuer.O || cert.issuer.CN || '') : '',
           subject: cert.subject ? cert.subject.CN || '' : '',
+          // 同一张证书在不同域名上握手得到的指纹相同，用于判断多个域名是否共用一张证书
+          fingerprint: String(cert.fingerprint256 || cert.fingerprint || ''),
         });
       }
     );

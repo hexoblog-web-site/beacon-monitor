@@ -194,9 +194,24 @@ fetch_and_overlay_source() {
     # 调试 / 自建镜像：用空格分隔的自定义源码包地址覆盖默认 GitHub 源
     read -r -a urls <<<"${UPDATE_SRC_URL}"
   else
-    urls=("https://codeload.github.com/${REPO_SLUG}/tar.gz/refs/heads/${BRANCH}"
-          "https://ghfast.top/https://github.com/${REPO_SLUG}/archive/refs/heads/${BRANCH}.tar.gz"
-          "https://gh-proxy.com/https://github.com/${REPO_SLUG}/archive/refs/heads/${BRANCH}.tar.gz")
+    # 先解析最新提交 SHA，按 SHA 下载源码包，避免 CDN 缓存的分支包落后一两个提交
+    local head_sha=""
+    if command -v git >/dev/null 2>&1; then
+      head_sha="$(git ls-remote "https://github.com/${REPO_SLUG}.git" "refs/heads/${BRANCH}" 2>/dev/null | awk 'NR==1{print $1}' || true)"
+    fi
+    if [ -z "$head_sha" ]; then
+      head_sha="$(curl -fsSL --max-time 20 "https://api.github.com/repos/${REPO_SLUG}/commits/${BRANCH}" 2>/dev/null | sed -n 's/.*"sha"[[:space:]]*:[[:space:]]*"\([0-9a-f]\{40\}\)".*/\1/p' | head -n 1 || true)"
+    fi
+    if [ -n "$head_sha" ]; then
+      urls=("https://codeload.github.com/${REPO_SLUG}/tar.gz/${head_sha}"
+            "https://ghfast.top/https://github.com/${REPO_SLUG}/archive/${head_sha}.tar.gz"
+            "https://gh-proxy.com/https://github.com/${REPO_SLUG}/archive/${head_sha}.tar.gz")
+    else
+      urls=()
+    fi
+    urls+=("https://codeload.github.com/${REPO_SLUG}/tar.gz/refs/heads/${BRANCH}"
+           "https://ghfast.top/https://github.com/${REPO_SLUG}/archive/refs/heads/${BRANCH}.tar.gz"
+           "https://gh-proxy.com/https://github.com/${REPO_SLUG}/archive/refs/heads/${BRANCH}.tar.gz")
   fi
   for u in "${urls[@]}"; do
     if curl -fsSL --max-time 90 "$u" -o "$tmp_tar" >>"${LOG_FILE}" 2>&1 && [ -s "$tmp_tar" ]; then ok_dl=1; break; fi

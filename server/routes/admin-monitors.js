@@ -103,26 +103,28 @@ router.get('/api/admin/cert', requireAdmin, (req, res) => {
   res.set('cache-control', 'no-store');
   const tool = certRenew.info();
   const activeHosts = new Set(certwatch.targets().map((t) => t.host.toLowerCase()));
+  const items = certwatch.listCertState().map((it) => {
+    const check = certRenew.checkHost(it.host);
+    const monitored = activeHosts.has(String(it.host).toLowerCase());
+    return {
+      ...it,
+      renewable: check.renewable && monitored,
+      renew_provider: check.renewable ? check.provider || '' : '',
+      renew_primary: check.renewable ? check.primary || '' : '',
+      renew_reason: check.renewable
+        ? monitored
+          ? ''
+          : '对应监控未启用或不是 HTTPS 地址'
+        : check.reason,
+    };
+  });
   res.json({
     enabled: db.getSetting('cert_alert_enabled') !== '0',
     hours: Math.min(168, Math.max(1, Number(db.getSetting('cert_check_hours')) || 6)),
     thresholds: certwatch.thresholds(),
     renew: tool,
-    items: certwatch.listCertState().map((it) => {
-      const check = certRenew.checkHost(it.host);
-      const monitored = activeHosts.has(String(it.host).toLowerCase());
-      return {
-        ...it,
-        renewable: check.renewable && monitored,
-        renew_provider: check.renewable ? check.provider || '' : '',
-        renew_primary: check.renewable ? check.primary || '' : '',
-        renew_reason: check.renewable
-          ? monitored
-            ? ''
-            : '对应监控未启用或不是 HTTPS 地址'
-          : check.reason,
-      };
-    }),
+    topology: certwatch.certTopology(items),
+    items,
   });
 });
 

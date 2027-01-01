@@ -2123,3 +2123,59 @@ html[data-theme="dark"] .pill-maintenance { background: rgba(96, 165, 250, 0.16)
   .cert-node-side { width: 100%; align-items: flex-start; margin-left: 0; }
   .cert-node-side small { max-width: none; text-align: left; }
 }
+
+/* ============================================================
+   证书结构提示（共享证书 / 独立证书）
+   ============================================================ */
+
+.cert-topology { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+.cert-advice {
+  --tone-c: var(--brand);
+  position: relative;
+  display: flex;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--tone-c) 26%, var(--border));
+  background:
+    radial-gradient(90% 160% at 0% 0%, color-mix(in srgb, var(--tone-c) 9%, transparent), transparent 60%),
+    var(--card);
+  overflow: hidden;
+}
+.cert-advice[data-kind="separate"] { --tone-c: var(--green); }
+.cert-advice[data-kind="note"] { --tone-c: var(--amber); }
+.cert-advice-ico {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--tone-c) 13%, var(--card));
+  color: var(--tone-c);
+}
+.cert-advice-ico svg { width: 18px; height: 18px; }
+.cert-advice-body { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.cert-advice-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.cert-advice-head b { font-size: 13px; font-weight: 680; color: var(--text); letter-spacing: -0.01em; }
+.cert-advice-head .cert-chip.is-tone {
+  color: var(--tone-c);
+  border-color: color-mix(in srgb, var(--tone-c) 34%, var(--border));
+  background: color-mix(in srgb, var(--tone-c) 10%, var(--card));
+}
+.cert-advice-meta { font-family: var(--mono); font-size: 11px; color: var(--muted-2); }
+.cert-advice p { margin: 0; font-size: 12.5px; line-height: 1.68; color: var(--muted); }
+.cert-advice p code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--card-soft);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 689px) {
+  .cert-advice { padding: 12px; }
+  .cert-advice-ico { width: 30px; height: 30px; }
+}

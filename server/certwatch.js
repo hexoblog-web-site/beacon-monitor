@@ -79,18 +79,28 @@ function clearMarks(host) {
 function upsertSuccess(t, info) {
   db.prepare(
     `INSERT INTO cert_state
-       (host, monitor_id, subject, issuer, expires_at, days, last_check, fail_count, last_error)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL)
+       (host, monitor_id, subject, issuer, expires_at, days, last_check, fail_count, last_error, fingerprint)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL, ?)
      ON CONFLICT(host) DO UPDATE SET
-       monitor_id = excluded.monitor_id,
-       subject    = excluded.subject,
-       issuer     = excluded.issuer,
-       expires_at = excluded.expires_at,
-       days       = excluded.days,
-       last_check = excluded.last_check,
-       fail_count = 0,
-       last_error = NULL`
-  ).run(t.host, t.monitor.id, info.subject || null, info.issuer || null, info.expiresAt, info.days, Date.now());
+       monitor_id  = excluded.monitor_id,
+       subject     = excluded.subject,
+       issuer      = excluded.issuer,
+       expires_at  = excluded.expires_at,
+       days        = excluded.days,
+       last_check  = excluded.last_check,
+       fail_count  = 0,
+       last_error  = NULL,
+       fingerprint = excluded.fingerprint`
+  ).run(
+    t.host,
+    t.monitor.id,
+    info.subject || null,
+    info.issuer || null,
+    info.expiresAt,
+    info.days,
+    Date.now(),
+    info.fingerprint || null
+  );
 }
 
 function upsertFailure(t, message) {
@@ -124,6 +134,38 @@ function listCertState() {
     )
     .all();
   return rows.map((r) => ({ ...r, level: certLevel(r.days) }));
+}
+
+/**
+ * 证书结构：按证书指纹归并，判断「多个域名共用一张证书」还是「每个域名各自一张证书」
+ * 返回 { shared: [{ fingerprint, hosts, days, expires_at, issuer }], separate: [host] }
+ */
+function certTopology(items) {
+  const byFp = new Map();
+  for (const it of items || []) {
+    if (!it || !it.fingerprint || it.days == null) continue;
+    if (!byFp.has(it.fingerprint)) byFp.set(it.fingerprint, []);
+    byFp.get(it.fingerprint).push(it);
+  }
+  const shared = [];
+  const separate = [];
+  for (const group of byFp.values()) {
+    if (group.length > 1) {
+      const first = group.slice().sort((a, b) => (a.days ?? 0) - (b.days ?? 0))[0];
+      shared.push({
+        fingerprint: first.fingerprint,
+        hosts: group.map((it) => it.host).sort(),
+        days: first.days,
+        expires_at: first.expires_at,
+        issuer: first.issuer || '',
+      });
+    } else {
+      separate.push(group[0].host);
+    }
+  }
+  shared.sort((a, b) => String(a.hosts[0]).localeCompare(String(b.hosts[0])));
+  separate.sort();
+  return { shared, separate };
 }
 
 // ---------- 巡检 ----------
@@ -246,4 +288,4 @@ function start() {
   console.log(`[cert] 证书巡检已启动，每 ${hours} 小时一次`);
 }
 
-module.exports = { scanCertificates, listCertState, thresholds, certLevel, start, targets };
+module.exports = { scanCertificates, listCertState, thresholds, certLevel, certTopology, start, targets };
