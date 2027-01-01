@@ -602,9 +602,9 @@ curl -H "X-Traffic-Token: 令牌" "https://你的统计服务域名/api/t/api?ac
 
 令牌无效返回 `401 {"error":"令牌无效"}`，未知 action 返回 `400`；所有响应 `cache-control: no-store`。
 
-### 每日流量日报（Webhook）
+### 每日流量日报（Webhook / 邮箱）
 
-在设置里开启并填写地址，格式支持：`json`（自建接口）/ `wecom`（企业微信群机器人）/ `dingtalk`（钉钉群机器人）/ `feishu`（飞书群机器人）/ `serverchan`（Server酱）。
+在设置里开启并选择推送方式，格式支持：`email`（用「通知渠道」里已启用的邮箱渠道直接发给自己，不需要额外填地址）/ `json`（自建接口）/ `wecom`（企业微信群机器人）/ `dingtalk`（钉钉群机器人）/ `feishu`（飞书群机器人）/ `serverchan`（Server酱）。
 
 - 每天汇总出**昨日**数据后推送一次；失败每小时重试一次；当天 `pv=0` 不推送。
 - `json` 格式字段：`site, label, date, text, pv, uv, humans, sessions, bounces, dwell, spider, ai, scanner`（`text` 是整理好的中文日报文本）。
@@ -876,6 +876,7 @@ https://status.你的域名/apply
 
 | 类型 | 需要的配置 |
 | --- | --- |
+| 邮箱（SMTP） | SMTP 服务器、端口与加密方式、邮箱账号、授权码/密码、收件人（自己）；可选发件人（默认同账号） |
 | Telegram | Bot Token（@BotFather）+ Chat ID（群组填 `-100…`，频道填 `@name`） |
 | 通用 Webhook | URL；可选自定义 header、`secret`（会加 `X-Beacon-Signature` HMAC 头）、`template` |
 | Bark | `https://api.day.app/你的key` |
@@ -883,12 +884,23 @@ https://status.你的域名/apply
 | 飞书机器人 | `https://open.feishu.cn/open-apis/bot/v2/hook/xxx` |
 | 钉钉机器人 | `https://oapi.dingtalk.com/robot/send?access_token=xxx` |
 
+邮箱（SMTP）自己发给自己，常用配置：
+
+| 邮箱 | SMTP 服务器 | 端口 / 加密 | 密码填什么 |
+| --- | --- | --- | --- |
+| QQ 邮箱 | `smtp.qq.com` | 465 SSL/TLS | 设置 → 账户 → 生成「授权码」 |
+| 163 邮箱 | `smtp.163.com` | 465 SSL/TLS | 开启 SMTP 后得到的授权码 |
+| Gmail | `smtp.gmail.com` | 465 SSL/TLS 或 587 STARTTLS | 应用专用密码（需开两步验证） |
+| 阿里企业邮 | `smtp.qiye.aliyun.com` | 465 SSL/TLS | 邮箱登录密码 |
+
+收件人可以填多个（逗号分隔）；发件人留空时默认与邮箱账号相同。添加后点「测试」确认能收到邮件。授权码在后台脱敏保存、不会回显，前端回传脱敏值时保留原值。每日流量日报也可以选「邮箱」直接发到这些已启用的邮箱渠道；后续的报告类通知同样复用这套 SMTP 配置。
+
 发送策略：
 
 - **状态翻转**时发一次（恢复也发，带中断时长）
 - 持续故障按「持续故障重复提醒」间隔再提醒（默认 30 分钟，设 0 关闭）
 - 每个渠道有**静默期**（默认 300 秒），同监控同类事件不会刷屏
-- 失败自动重试 2 次（4xx 不重试，429 按 `retry_after` 退避），全部结果写进「通知记录」
+- 失败自动重试 2 次（4xx 与 SMTP 认证失败不重试，429 按 `retry_after` 退避），全部结果写进「通知记录」
 
 通用 Webhook 收到的 JSON：
 
@@ -1060,7 +1072,7 @@ git tag v1.1.1 && git push && git push --tags
 不会。`update.sh` 只替换代码与 `node_modules`，`data/`（数据库）和 `.env`（密码、端口、站点信息）原样保留；升级前还会在线备份一份数据库到 `backups/`。
 
 **支持邮件 / Telegram？**
-通知渠道支持 Telegram（Bot Token + Chat ID）、通用 Webhook、Bark、企业微信机器人、飞书机器人、钉钉机器人，详见「通知」一节。
+通知渠道支持邮箱（SMTP，自己发给自己）、Telegram（Bot Token + Chat ID）、通用 Webhook、Bark、企业微信机器人、飞书机器人、钉钉机器人，详见「通知」一节。
 
 ## 本地开发
 
@@ -1174,7 +1186,7 @@ Node.js 20+ · Express 4 · better-sqlite3（WAL）· 原生前端。无构建�
 - 单机部署，无多节点 / 多用户 / 团队权限
 - 自动发现只扫描本机（nginx 站点与监听端口），不跨服务器
 - 只有 HTTP(S) 检测，没有 TCP、ICMP、DNS 检查
-- 通知只有 Webhook，无邮件和短信
+- 通知支持 Webhook / Telegram / 邮箱，无短信
 
 ## 致谢
 

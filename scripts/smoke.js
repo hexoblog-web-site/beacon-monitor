@@ -238,6 +238,35 @@ async function main() {
     const buf = Buffer.from(await backup.arrayBuffer());
     record('在线备份下载', backup.status === 200 && buf.subarray(0, 15).toString() === 'SQLite format 3', `${buf.length} bytes`);
 
+    const badEmail = await req('POST', '/api/admin/notify/channels', {
+      auth: true,
+      body: { name: '坏邮箱', type: 'email', config: { host: 'smtp.qq.com', to: 'not-an-email' } },
+    });
+    record('邮箱渠道配置校验', badEmail.status === 400, `HTTP ${badEmail.status}`);
+    const emailCh = await req('POST', '/api/admin/notify/channels', {
+      auth: true,
+      body: {
+        name: '冒烟邮箱',
+        type: 'email',
+        config: {
+          host: '127.0.0.1',
+          port: 1,
+          secure: false,
+          user: 'bot@example.com',
+          pass: 'smoke-pass',
+          to: 'me@example.com',
+        },
+        active: 0,
+        cooldown_sec: 30,
+      },
+    });
+    const emailChJson = await emailCh.json();
+    record(
+      '创建邮箱渠道并脱敏',
+      emailCh.status === 200 && emailChJson.channel?.config?.pass === '****',
+      `HTTP ${emailCh.status}`
+    );
+
     for (const [name, url] of [
       ['通知渠道', '/api/admin/notify/channels'],
       ['通知记录', '/api/admin/notify/logs'],

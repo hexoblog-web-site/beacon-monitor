@@ -11,7 +11,7 @@
  *   - 搜索词监控：真人第一页搜索词、无结果标记、有价值标记、屏蔽词自动识别（敏感词 / 广告引流 / 垃圾词）、可选兜底屏蔽
  *   - 关键词词库：正常搜索词自动入库、题材自动归类、状态流转（待写/已写/忽略/重点选题）、发文方向推荐
  *   - 日汇总：daily + uvday，区间 KPI/趋势读汇总表；过期明细分批清理，日汇总长期保留
- *   - 开放接口（令牌）、日报 Webhook（json/wecom/dingtalk/feishu/serverchan）、多站汇总上报
+ *   - 开放接口（令牌）、日报推送（email/json/wecom/dingtalk/feishu/serverchan）、多站汇总上报
  *
  * 所有表都以 traffic_ 开头，与 Beacon Monitor 原有表互不影响。
  */
@@ -21,6 +21,7 @@ const { db, getSetting, setSetting } = require('./db');
 const geo = require('./geo');
 const feed = require('./feed');
 const { validDay, shiftDay, diffDays, resolveRange: resolveDayRange } = require('./date-range');
+const { escHtml } = require('./notify/format');
 
 /** 缓存 prepared statement：traffic.js 的所有 SQL 都是固定/有限变体，避免每次调用重复编译 */
 const stmtCache = new Map();
@@ -2370,7 +2371,7 @@ function saveSettings(body = {}) {
   if (has('site_label')) setCfg('site_label', cut(normalizeKeyword(body.site_label), 60));
   if (has('webhook_type')) {
     const v = String(body.webhook_type || 'json');
-    setCfg('webhook_type', ['json', 'wecom', 'dingtalk', 'feishu', 'serverchan'].includes(v) ? v : 'json');
+    setCfg('webhook_type', ['json', 'wecom', 'dingtalk', 'feishu', 'serverchan', 'email'].includes(v) ? v : 'json');
   }
   for (const k of ['webhook_url', 'hub_url']) {
     if (!has(k)) continue;
@@ -2551,9 +2552,11 @@ function reportText(date) {
 
 async function webhookSend(date, force = false) {
   if (!force && !cfgBool('webhook_enabled')) return { ok: false, error: '未开启每日推送' };
+  const type = ['json', 'wecom', 'dingtalk', 'feishu', 'serverchan', 'email'].includes(cfg('webhook_type'))
+    ? cfg('webhook_type')
+    : 'json';
   const url = cfg('webhook_url');
-  if (!url) return { ok: false, error: '未填写推送地址' };
-  const type = ['json', 'wecom', 'dingtalk', 'feishu', 'serverchan'].includes(cfg('webhook_type')) ? cfg('webhook_type') : 'json';
+  if (type !== 'email' && !url) return { ok: false, error: '未填写推送地址' };
   if (!dailyRow(date)) {
     try {
       rollupDay(date);
@@ -2565,6 +2568,21 @@ async function webhookSend(date, force = false) {
   const text = reportText(date);
   if (!row || !text || Number(row.pv) <= 0) return { ok: false, error: '没有可推送的汇总数据' };
   const site = siteLabel();
+  if (type === 'email') {
+    const subject = `【${site}】流量日报 ${date}`;
+    const bodyLines = text.split('\n').slice(1).filter(Boolean);
+    const html = `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;color:#1f2937;line-height:1.8;">
+<div style="font-size:16px;font-weight:600;margin-bottom:10px;">${escHtml(subject)}</div>
+<div style="font-size:14px;color:#374151;">${bodyLines.map(escHtml).join('<br>')}</div>
+</div>`;
+    const r = await require('./notify').sendMail({
+      subject,
+      text,
+      html,
+      headers: { 'X-Beacon-Event': 'traffic.daily' },
+    });
+    return r.ok ? { ok: true } : { ok: false, error: r.error || '邮件发送失败' };
+  }
   if (type === 'wecom') {
     return httpPost(url, JSON.stringify({ msgtype: 'markdown', markdown: { content: text } }), 'application/json');
   }
@@ -2635,7 +2653,11 @@ async function afterRollupPush() {
   const now = nowSec();
   const out = { pushed: false };
   try {
-    if (cfgBool('webhook_enabled') && cfg('webhook_url') && cfg('last_webhook') !== y) {
+    if (
+      cfgBool('webhook_enabled') &&
+      (cfg('webhook_url') || cfg('webhook_type') === 'email') &&
+      cfg('last_webhook') !== y
+    ) {
       if (now - (cfgInt('last_webhook_try', 0) || 0) >= 3600) {
         setCfg('last_webhook_try', now);
         const res = await webhookSend(y);

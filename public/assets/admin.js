@@ -1660,6 +1660,7 @@
 
   const TYPE_TEXT = {
     telegram: 'Telegram',
+    email: '邮箱',
     webhook: 'Webhook',
     wecom: '企业微信',
     feishu: '飞书',
@@ -1671,7 +1672,7 @@
     const tbody = $('#chRows');
     if (!channels.length) {
       tbody.innerHTML =
-        '<tr><td colspan="5" class="table-empty">还没有渠道，添加一个 Telegram 或 Webhook 就能收到告警</td></tr>';
+        '<tr><td colspan="5" class="table-empty">还没有渠道，添加一个邮箱、Telegram 或 Webhook 就能收到告警</td></tr>';
       return;
     }
     tbody.innerHTML = channels
@@ -1723,22 +1724,36 @@
   }
 
   $('#chType').addEventListener('change', () => {
-    const isTg = $('#chType').value === 'telegram';
-    document.querySelectorAll('.ch-telegram').forEach((el) => (el.hidden = !isTg));
-    document.querySelectorAll('.ch-url').forEach((el) => (el.hidden = isTg));
+    const type = $('#chType').value;
+    document.querySelectorAll('.ch-telegram').forEach((el) => (el.hidden = type !== 'telegram'));
+    document.querySelectorAll('.ch-email').forEach((el) => (el.hidden = type !== 'email'));
+    document.querySelectorAll('.ch-url').forEach((el) => (el.hidden = type === 'telegram' || type === 'email'));
   });
   $('#chType').dispatchEvent(new Event('change'));
 
   $('#chAddBtn').addEventListener('click', async () => {
     const btn = $('#chAddBtn');
     const type = $('#chType').value;
+    let config;
+    if (type === 'telegram') {
+      config = { bot_token: $('#chToken').value.trim(), chat_id: $('#chChatId').value.trim() };
+    } else if (type === 'email') {
+      config = {
+        host: $('#chHost').value.trim(),
+        port: Number($('#chPort').value) || 465,
+        secure: $('#chSecure').value === '1',
+        user: $('#chUser').value.trim(),
+        pass: $('#chPass').value,
+        from: $('#chFrom').value.trim(),
+        to: $('#chTo').value.trim(),
+      };
+    } else {
+      config = { url: $('#chUrl').value.trim() };
+    }
     const body = {
       name: $('#chName').value.trim(),
       type,
-      config:
-        type === 'telegram'
-          ? { bot_token: $('#chToken').value.trim(), chat_id: $('#chChatId').value.trim() }
-          : { url: $('#chUrl').value.trim() },
+      config,
       min_level: $('#chLevel').value,
       cooldown_sec: Number($('#chCooldown').value) || 300,
       active: $('#chActive').checked,
@@ -1751,6 +1766,13 @@
       $('#chToken').value = '';
       $('#chChatId').value = '';
       $('#chUrl').value = '';
+      $('#chHost').value = '';
+      $('#chPort').value = '465';
+      $('#chSecure').value = '1';
+      $('#chUser').value = '';
+      $('#chPass').value = '';
+      $('#chFrom').value = '';
+      $('#chTo').value = '';
       await loadChannels();
     } catch (err) {
       toast(err.message, true);

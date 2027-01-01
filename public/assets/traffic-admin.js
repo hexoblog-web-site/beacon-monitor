@@ -666,6 +666,7 @@
     set('#tfSetSearchUrl', s.search_url);
     set('#tfSetWebhookType', s.webhook_type);
     set('#tfSetWebhookUrl', s.webhook_url);
+    syncWebhookTypeUi();
     set('#tfSetHubUrl', s.hub_url);
     set('#tfSetHubToken', s.hub_token);
 
@@ -688,6 +689,13 @@
         : '离线地域库不可用，地域统计将为空';
     }
 
+  }
+
+  function syncWebhookTypeUi() {
+    const typeEl = $('#tfSetWebhookType');
+    const field = $('#tfSetWebhookUrlField');
+    if (!typeEl || !field) return;
+    field.hidden = typeEl.value === 'email';
   }
 
   async function saveSettings(e) {
@@ -944,6 +952,8 @@
     } else if (t.id === 'tfKwKc') {
       state.kwKc = t.value || '';
       loadTab('kwlib', true);
+    } else if (t.id === 'tfSetWebhookType') {
+      syncWebhookTypeUi();
     } else if (t.id === 'tfERange') {
       state.engageRange = t.value || '30d';
       state.engagePage = 1;

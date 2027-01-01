@@ -3,16 +3,19 @@
 const { db, getSetting, setSetting } = require('../db');
 const { LEVELS, buildEvent, renderPlain } = require('./format');
 const telegram = require('./channels/telegram');
+const email = require('./channels/email');
 const webhook = require('./channels/webhook');
 const legacy = require('./channels/legacy');
 
-const CHANNEL_TYPES = ['telegram', 'webhook', 'wecom', 'bark', 'feishu', 'dingtalk'];
+const CHANNEL_TYPES = ['telegram', 'email', 'webhook', 'wecom', 'bark', 'feishu', 'dingtalk'];
 const MIN_LEVELS = ['info', 'warn', 'down'];
 const SCOPES = ['all', 'group', 'monitor'];
 const MASK = '****';
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const adapters = {
   telegram,
+  email,
   webhook,
   wecom: legacy,
   bark: legacy,
@@ -50,6 +53,7 @@ function maskUrl(url) {
 function maskConfig(type, cfg) {
   const out = { ...cfg };
   if (type === 'telegram' && out.bot_token) out.bot_token = maskToken(out.bot_token);
+  if (type === 'email' && out.pass) out.pass = MASK;
   if (out.url) out.url = maskUrl(out.url);
   if (out.secret) out.secret = MASK;
   if (out.headers && typeof out.headers === 'object') {
@@ -155,6 +159,23 @@ function validateConfig(type, config) {
   if (type === 'telegram') {
     if (!String(config.bot_token || '').trim()) throw new Error('请填写 Bot Token');
     if (!String(config.chat_id || '').trim()) throw new Error('请填写 Chat ID');
+  } else if (type === 'email') {
+    if (!String(config.host || '').trim()) throw new Error('请填写 SMTP 服务器地址');
+    if (config.port !== undefined && config.port !== null && config.port !== '') {
+      const port = Number(config.port);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('SMTP 端口应为 1-65535');
+    }
+    const toList = String(config.to || '')
+      .split(/[,;\n，；]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (!toList.length) throw new Error('请填写收件人邮箱');
+    if (toList.some((addr) => !EMAIL_RE.test(addr))) throw new Error('收件人邮箱格式不正确');
+    const from = String(config.from || '').trim();
+    if (from && !EMAIL_RE.test(from)) throw new Error('发件人邮箱格式不正确');
+    if (String(config.user || '').trim() && !String(config.pass || '')) {
+      throw new Error('请填写邮箱授权码或密码');
+    }
   } else {
     const url = String(config.url || '').trim();
     if (!url) throw new Error('请填写 Webhook 地址');
@@ -333,6 +354,19 @@ async function dispatch(event, opts = {}) {
   return results;
 }
 
+/**
+ * 用已启用的邮箱渠道发一封邮件（流量日报、后续巡检报告等非告警通知）。
+ * 所有启用的邮箱渠道都会收到；没有可用的邮箱渠道时返回明确错误。
+ */
+async function sendMail(mail) {
+  const channels = listChannels({ withSecrets: true }).filter((c) => c.type === 'email' && c.active);
+  if (!channels.length) return { ok: false, error: '未配置启用的邮箱渠道，请先到「通知渠道」添加邮箱' };
+  const results = await Promise.all(channels.map((c) => email.sendMail(c.config, mail || {})));
+  const okCount = results.filter((r) => r.ok).length;
+  if (!okCount) return { ok: false, error: results[0].error || '邮件发送失败' };
+  return { ok: true, sent: okCount, failed: results.length - okCount };
+}
+
 /** 某监控某类事件最近一次发送成功的时间 */
 function lastNotifiedAt(monitorId, kind, refKey) {
   const row = db
@@ -426,6 +460,7 @@ module.exports = {
   updateChannel,
   deleteChannel,
   dispatch,
+  sendMail,
   buildEvent,
   testChannel,
   listLogs,

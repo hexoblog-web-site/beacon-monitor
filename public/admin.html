@@ -702,7 +702,7 @@
             </div>
 
             <div class="sgt-card">
-              <div class="sgt-card-title">每日流量日报（Webhook） <small>每天汇总出昨日数据后推送一次</small></div>
+              <div class="sgt-card-title">每日流量日报（Webhook / 邮箱） <small>每天汇总出昨日数据后推送一次</small></div>
               <div class="sgt-form">
                 <label class="sgt-field">
                   <span>开启每日推送</span>
@@ -710,8 +710,9 @@
                   <small>每天汇总出昨日数据后推送一次</small>
                 </label>
                 <label class="sgt-field">
-                  <span>推送格式</span>
+                  <span>推送方式</span>
                   <select id="tfSetWebhookType" class="sgt-select">
+                    <option value="email">邮箱（用「通知渠道」里的 SMTP 发给自己）</option>
                     <option value="json">JSON（自建接口）</option>
                     <option value="wecom">企业微信群机器人</option>
                     <option value="dingtalk">钉钉群机器人</option>
@@ -719,7 +720,7 @@
                     <option value="serverchan">Server酱</option>
                   </select>
                 </label>
-                <label class="sgt-field">
+                <label class="sgt-field" id="tfSetWebhookUrlField">
                   <span>推送地址（Webhook URL）</span>
                   <input type="url" id="tfSetWebhookUrl" class="sgt-input" maxlength="250" placeholder="https://..." />
                 </label>
@@ -1071,6 +1072,7 @@
           <span>类型</span>
           <select id="chType" class="select">
             <option value="telegram">Telegram</option>
+            <option value="email">邮箱（SMTP）</option>
             <option value="webhook">通用 Webhook</option>
             <option value="wecom">企业微信</option>
             <option value="feishu">飞书</option>
@@ -1085,6 +1087,37 @@
         <label class="field ch-telegram">
           <span>Chat ID</span>
           <input type="text" id="chChatId" placeholder="-1001234567890 或 @channel" />
+        </label>
+        <label class="field ch-email">
+          <span>SMTP 服务器</span>
+          <input type="text" id="chHost" placeholder="smtp.qq.com" autocomplete="off" />
+        </label>
+        <label class="field ch-email">
+          <span>端口</span>
+          <input type="number" id="chPort" min="1" max="65535" value="465" />
+        </label>
+        <label class="field ch-email">
+          <span>加密方式</span>
+          <select id="chSecure" class="select">
+            <option value="1">SSL/TLS（通常 465）</option>
+            <option value="0">STARTTLS / 自动（通常 587）</option>
+          </select>
+        </label>
+        <label class="field ch-email">
+          <span>邮箱账号</span>
+          <input type="text" id="chUser" placeholder="you@qq.com" autocomplete="off" />
+        </label>
+        <label class="field ch-email">
+          <span>授权码 / 密码</span>
+          <input type="password" id="chPass" placeholder="QQ / 163 邮箱填授权码" autocomplete="new-password" />
+        </label>
+        <label class="field ch-email">
+          <span>发件人（可选）</span>
+          <input type="text" id="chFrom" placeholder="默认同邮箱账号" />
+        </label>
+        <label class="field field-full ch-email">
+          <span>收件人</span>
+          <input type="text" id="chTo" placeholder="you@qq.com，多个用逗号分隔" />
         </label>
         <label class="field field-full ch-url">
           <span>Webhook 地址</span>
