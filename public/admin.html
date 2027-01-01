@@ -841,8 +841,25 @@
       <div class="sgt-wrap">
         <div class="sgt-kpis sgt-kpis-3" id="momentStats"></div>
 
+        <div class="sgt-card sgt-nopad" id="momentErrorCard" hidden>
+          <div class="sgt-card-title sgt-padtitle" id="momentErrorHead">异常站点 <small id="momentErrorCount">—</small></div>
+          <div class="sgt-scroll">
+            <table class="sgt-table moment-table">
+              <thead>
+                <tr>
+                  <th>站点</th>
+                  <th>报错原因</th>
+                  <th>状态</th>
+                  <th style="text-align:right">操作</th>
+                </tr>
+              </thead>
+              <tbody id="momentErrorRows"></tbody>
+            </table>
+          </div>
+        </div>
+
         <div class="sgt-card sgt-nopad">
-          <div class="sgt-card-title sgt-padtitle" id="momentListHead">各站最新文章 <small id="momentCount">—</small>
+          <div class="sgt-card-title sgt-padtitle" id="momentListHead">各站最新内容 <small id="momentCount">—</small>
             <div class="sgt-head-act">
               <button class="sgt-btn sgt-btn-primary sgt-btn-sm" id="friendFetchBtn" type="button">即时抓取</button>
             </div>
@@ -873,7 +890,7 @@
 
         <div class="sgt-card">
           <div class="sgt-card-title">说明</div>
-          <div class="sgt-kwhint" style="margin:0">每站只列最新一篇文章，用来确认抓取是否正常；抓不到内容的站点会排在最前面并写明原因（未发现 RSS / 抓取失败 / 尚未抓取）。完整时间线展示在博客的朋友动态页面，接入代码在侧边栏「博客接入 → 点赞互动 / 朋友动态」中复制。</div>
+          <div class="sgt-kwhint" style="margin:0">正常站点每站列出最新一篇文章，用来确认是否更新；网站可访问但暂无内容的也会保留展示并注明原因（尚未抓取 / 未发现 RSS / RSS 里没有文章）。站点无法访问或 RSS 抓取失败的归入上方「异常站点」并给出报错，不会出现在博客的朋友动态里，点「重新检测」核实后自动恢复。完整时间线在博客的朋友动态页面，接入代码在侧边栏「博客接入 → 点赞互动 / 朋友动态」中复制。</div>
         </div>
 
         <div class="sgt-foot">Beacon 朋友动态 · 点「即时抓取」立刻抓取全部友情链接的最新文章，后台每 3 小时自动刷新一次 · 此页仅作抓取结果预览，完整时间线展示在博客的朋友动态页面</div>

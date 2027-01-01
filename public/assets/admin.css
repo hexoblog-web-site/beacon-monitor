@@ -1245,6 +1245,20 @@ html[data-theme="dark"] .snippet-code code .tk-p { color: #64748b; }
 }
 .moment-title:hover { color: var(--brand); text-decoration: underline; }
 
+.moment-error-text {
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: #dc2626;
+  word-break: break-word;
+  max-width: 420px;
+}
+.moment-down-days {
+  font-size: 12px;
+  font-weight: 600;
+  color: #dc2626;
+  white-space: nowrap;
+}
+
 /* 接入代码里有很长的 script 标签，允许换行，避免横向截断 */
 .engage-snippets .snippet pre code {
   white-space: pre-wrap;
