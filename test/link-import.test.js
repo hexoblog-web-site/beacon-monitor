@@ -237,3 +237,32 @@ test('导入扩展字段、分组输出与导出一致', () => {
   assert.equal(friends.downDays(now, now), 1);
   assert.equal(friends.downDays(now - 86400000 - 60000, now), 2);
 });
+
+test('公开友链只暴露在线/失联状态，不外泄运维字段', () => {
+  const { db } = require('../server/db');
+  friends.importLinks(`- class_name: 状态
+  link_list:
+    - name: 失联站
+      link: https://down.example.com
+    - name: 正常站
+      link: https://ok.example.com
+`, { approve: true });
+  const approved = friends.listLinks('approved');
+  const downId = approved.find((l) => l.url === 'https://down.example.com').id;
+  const okId = approved.find((l) => l.url === 'https://ok.example.com').id;
+  db.prepare("UPDATE friend_link SET site_state='down', site_error='timeout', mutual=0, cert_days=3 WHERE id=?").run(downId);
+  db.prepare("UPDATE friend_link SET site_state='ok', site_error=NULL, mutual=1, cert_days=80 WHERE id=?").run(okId);
+
+  const pub = friends.publicLinks();
+  const down = pub.find((l) => l.url === 'https://down.example.com');
+  const ok = pub.find((l) => l.url === 'https://ok.example.com');
+  assert.equal(down.site_state, 'down');
+  assert.equal(ok.site_state, 'ok');
+  for (const key of ['site_error', 'mutual', 'cert_days', 'checked_at', 'down_since']) {
+    assert.ok(!(key in down), `公开接口不应暴露 ${key}`);
+  }
+
+  // 未检测归一为空串，不冒充正常
+  db.prepare('UPDATE friend_link SET site_state = NULL WHERE id = ?').run(okId);
+  assert.equal(friends.publicLinks().find((l) => l.url === 'https://ok.example.com').site_state, '');
+});

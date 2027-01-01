@@ -179,14 +179,26 @@
   .link-body{flex:1;min-width:0}
   .link-name{display:block;font-size:15px;font-weight:700;line-height:1.4;
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .link-host{display:block;margin-top:1px;font-size:12px;color:var(--muted);
+  .link-meta{display:flex;align-items:center;gap:6px;min-width:0;margin-top:1px}
+  .link-host{display:block;flex:1;min-width:0;margin-top:0;font-size:12px;color:var(--muted);
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .link-flag{
+    flex:none;padding:1px 6px;border-radius:6px;font-size:11px;line-height:1.5;
+    color:#7b8698;background:rgba(148,163,184,.14);border:1px solid rgba(148,163,184,.22);
+    white-space:nowrap;
+  }
   .link-desc{display:block;margin-top:2px;font-size:12.5px;color:var(--muted);line-height:1.5;
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .link-dot{
     position:absolute;top:14px;right:14px;width:7px;height:7px;border-radius:50%;
     background:#2bb3a3;box-shadow:0 0 0 3px rgba(43,179,163,.16);
   }
+  .link.is-unknown .link-dot{background:#c3ccd8;box-shadow:0 0 0 3px rgba(195,204,216,.18)}
+  .link.is-down{opacity:.74}
+  .link.is-down:hover{opacity:1}
+  .link.is-down .link-avatar{filter:grayscale(1);opacity:.8}
+  .link.is-down .link-dot{background:#a3adbb;box-shadow:0 0 0 3px rgba(148,163,184,.18)}
+  .link.is-down .link-name{color:var(--muted)}
   .empty{
     grid-column:1/-1;padding:20px;text-align:center;font-size:12.5px;color:var(--muted);
     border:1px dashed var(--line);border-radius:14px;
@@ -459,21 +471,27 @@
       box.innerHTML = '<div class="empty">还没有收录任何站点</div>';
       return;
     }
-    count.textContent = links.length + ' 个';
+    var downCount = links.filter(function (l) { return l.site_state === 'down'; }).length;
+    count.textContent = links.length + ' 个' + (downCount ? ' · ' + downCount + ' 个暂时无法访问' : '');
     box.innerHTML = links.map(function (l) {
       var name = l.name || l.url || '未命名';
       var avatar = l.avatar
         ? '<span class="link-avatar"><img src="' + esc(l.avatar) + '" alt="" loading="lazy" referrerpolicy="no-referrer"></span>'
         : '<i class="link-avatar" style="background:linear-gradient(135deg,hsl(' + hueOf(name) + ',55%,58%),hsl(' +
           ((hueOf(name) + 40) % 360) + ',60%,62%))">' + esc(String(name).slice(0, 1)) + '</i>';
-      return '<a class="link" href="' + esc(l.url) + '" target="_blank" rel="noopener">' +
+      var state = l.site_state === 'down' ? 'down' : (l.site_state === 'ok' ? 'ok' : 'unknown');
+      var stateText = state === 'down' ? '暂时无法访问' : (state === 'ok' ? '运行正常' : '暂未检测');
+      return '<a class="link' + (state === 'down' ? ' is-down' : state === 'unknown' ? ' is-unknown' : '') + '" href="' + esc(l.url) + '" target="_blank" rel="noopener">' +
         avatar +
         '<span class="link-body">' +
         '<strong class="link-name">' + esc(l.name) + '</strong>' +
+        '<span class="link-meta">' +
         '<span class="link-host">' + esc(hostOf(l.url)) + '</span>' +
+        (state === 'down' ? '<span class="link-flag">暂时无法访问</span>' : '') +
+        '</span>' +
         (l.desc ? '<span class="link-desc">' + esc(l.desc) + '</span>' : '') +
         '</span>' +
-        '<span class="link-dot" aria-hidden="true"></span>' +
+        '<span class="link-dot" role="img" aria-label="' + stateText + '" title="' + stateText + '"></span>' +
         '</a>';
     }).join('');
     box.querySelectorAll('.link-avatar img').forEach(function (img) {

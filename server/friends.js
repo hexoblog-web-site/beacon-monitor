@@ -795,13 +795,21 @@ function trimPosts() {
 
 // ---------- 对外读 ----------
 
+/**
+ * 对外友链（申请页站点墙用）。
+ * 只暴露「在线 / 失联 / 未检测」三元状态，不外泄 site_error、互链、证书等站长运维信息。
+ */
 function publicLinks() {
   return db
     .prepare(
-      `SELECT name, url, avatar, desc, group_name, siteshot, tag, color FROM friend_link
+      `SELECT name, url, avatar, desc, group_name, siteshot, tag, color, site_state FROM friend_link
         WHERE status = 'approved' ORDER BY created_at ASC`
     )
-    .all();
+    .all()
+    .map((l) => ({
+      ...l,
+      site_state: l.site_state === 'down' ? 'down' : l.site_state === 'ok' ? 'ok' : '',
+    }));
 }
 
 /** 分组标题 / 描述：未分组（或留空）时用站点设置里的默认分组标题与描述 */
