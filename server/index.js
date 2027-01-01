@@ -103,6 +103,26 @@ app.use(TRAFFIC_PUBLIC, (req, res, next) => {
   next();
 });
 
+// ---------- 后台接口跨站写操作防护 ----------
+// Cookie 为 SameSite=Lax，跨站请求本就不会带 Cookie；但同站点子域（如同一主域下的其它站点）
+// 发起的请求仍会带 Cookie。写操作再校验 Origin，与当前 Host 不一致直接拒绝。
+app.use('/api/admin', (req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
+  const origin = req.headers.origin;
+  if (origin) {
+    let originHost = '';
+    try {
+      originHost = new URL(origin).host;
+    } catch {
+      originHost = '';
+    }
+    if (originHost && originHost !== req.headers.host) {
+      return res.status(403).json({ error: '跨站请求被拒绝' });
+    }
+  }
+  next();
+});
+
 // ---------- 领域路由 ----------
 app.use(require('./routes/public'));
 app.use(require('./routes/admin-system'));

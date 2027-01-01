@@ -1067,7 +1067,8 @@ ADMIN_PASSWORD=dev PORT=8080 HOST_GATEWAY=127.0.0.1 npm start
 - 零构建：前端是 `public/` 下的原生 HTML/CSS/JS，改完刷新即可
 - 数据库默认落在 `./data/`（`DATA_DIR` 可改）
 - `npm run dev` 用 `node --watch` 自动重启
-- 测试：`npm test`（`node:test`，覆盖自动发现、反代解析、流量统计、通知等）
+- 测试：`npm test`（`node:test`，覆盖自动发现、反代解析、流量统计、通知、SSRF 防护等）
+- 冒烟：`npm run smoke`（临时实例跑 44 项 HTTP 冒烟：页面/脚本/公开接口/后台鉴权/CRUD/备份/设置/CSRF 拦截）
 
 ```
 beacon-monitor/
@@ -1156,6 +1157,8 @@ Node.js 20+ · Express 4 · better-sqlite3（WAL）· 原生前端。无构建�
 - 密码走环境变量，Cookie 为 `HttpOnly` + `SameSite=Lax`，签名密钥由密码派生
 - SQL 全部参数绑定；前端输出统一 HTML 转义
 - 不挂载 `docker.sock`、不监听 Docker 端口；systemd 服务以 root 运行是为了 `ss -ltnp` 能读到其他进程的端口归属与读取 nginx 配置，对外只暴露 nginx 反代
+- 后台写接口校验 `Origin` 与当前 Host 一致，配合 `SameSite=Lax` Cookie 防跨站写入；登录按真实 IP 限流（10 次/10 分钟）且有全站失败上限
+- 友链 / 流量推送等对外抓取拒绝内网、回环、链路本地（含 IPv6 `fe80::/10`、IPv4 映射地址）等保留地址，手动跟随重定向并逐跳校验；内网互推场景可 `ALLOW_PRIVATE_FETCH=1` 放开
 - 绑域名后安装脚本会自动把后台收紧为只监听 `127.0.0.1`，用 Nginx + HTTPS 对外；未绑域名暴露公网时，`/admin` 有登录限流（10 次失败），建议尽快改强密码或绑域名
 
 ## 已知限制

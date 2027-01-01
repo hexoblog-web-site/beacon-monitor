@@ -25,7 +25,6 @@ router.get('/api/admin/update', requireAdmin, async (req, res, next) => {
     res.set('cache-control', 'no-store');
     res.json({
       ...info,
-      autoUpdate: process.env.AUTO_UPDATE === '1',
       installDir: process.env.INSTALL_DIR || null,
     });
   } catch (err) {
@@ -116,16 +115,17 @@ router.get('/api/admin/backup', requireAdmin, async (req, res, next) => {
     .replace('T', '-')
     .slice(0, 15);
   const filename = `beacon-monitor-${localIso}.db`;
-  const tmpFile = path.join(os.tmpdir(), `beacon-backup-${process.pid}-${Date.now()}.sqlite`);
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'beacon-backup-'));
+  const tmpFile = path.join(tmpDir, filename);
+  const cleanup = () => fs.rmSync(tmpDir, { recursive: true, force: true });
 
   try {
     await db.db.backup(tmpFile);
   } catch (err) {
-    fs.unlink(tmpFile, () => {});
+    cleanup();
     return next(err);
   }
 
-  const cleanup = () => fs.unlink(tmpFile, () => {});
   res.set({
     'content-type': 'application/octet-stream',
     'content-disposition': `attachment; filename="${filename}"`,

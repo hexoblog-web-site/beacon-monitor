@@ -179,6 +179,9 @@ function isPrivateIpv4(ip) {
   if (a === 172 && b >= 16 && b <= 31) return true; // 内网
   if (a === 192 && b === 168) return true; // 内网
   if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+  if (a === 192 && b === 0 && parts[2] === 0) return true; // 192.0.0.0/24 IETF 保留
+  if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15 基准测试
+  if (a >= 224) return true; // 组播 / 保留 / 广播
   return false;
 }
 
@@ -186,9 +189,16 @@ function isPrivateIp(ip) {
   if (net.isIPv4(ip)) return isPrivateIpv4(ip);
   const low = String(ip).toLowerCase().replace(/^\[|\]$/g, '');
   if (low === '::' || low === '::1') return true; // 未指定 / 回环
-  if (/^f[cd]/.test(low)) return true; // fc00::/7 唯一本地 + fe80::/10 链路本地
-  const mapped = low.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/); // IPv4 映射地址
+  if (/^f[cd]/.test(low)) return true; // fc00::/7 唯一本地
+  if (/^fe[89ab]/.test(low)) return true; // fe80::/10 链路本地
+  const mapped = low.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/); // IPv4 映射地址（点分）
   if (mapped) return isPrivateIpv4(mapped[1]);
+  const hexMapped = low.match(/^(?:::ffff:|0:0:0:0:0:ffff:)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/); // IPv4 映射地址（十六进制）
+  if (hexMapped) {
+    const hi = parseInt(hexMapped[1], 16);
+    const lo = parseInt(hexMapped[2], 16);
+    return isPrivateIpv4(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+  }
   return false;
 }
 
