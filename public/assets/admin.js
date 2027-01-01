@@ -1408,49 +1408,21 @@
 
   // ---------- 友圈文章 ----------
 
-  const MOMENT_PAGE_SIZE = 10;
-  let momentPage = 1;
-  let momentTotalPages = 1;
+  // 后台只做抓取结果预览：展示最新 20 篇，完整时间线由博客前台的朋友动态组件渲染
+  const MOMENT_PREVIEW_COUNT = 20;
 
-  function renderMomentPager(data) {
-    const pager = $('#momentPager');
-    const total = Number(data.total) || 0;
-    momentTotalPages = Math.max(1, Number(data.totalPages) || 1);
-    momentPage = Math.max(1, Number(data.page) || 1);
-    if (!total) {
-      pager.hidden = true;
-      return;
-    }
-    $('#momentPagerInfo').textContent = `共 ${fmtNum(total)} 篇 · 每页 ${data.pageSize || MOMENT_PAGE_SIZE} 条`;
-    $('#momentPageNum').textContent = `第 ${momentPage} / ${momentTotalPages} 页`;
-    $('#momentPrev').disabled = momentPage <= 1;
-    $('#momentNext').disabled = momentPage >= momentTotalPages;
-    pager.hidden = false;
-  }
-
-  async function loadMoments(page = momentPage) {
+  async function loadMoments() {
     try {
-      const target = Math.max(1, Number(page) || 1);
-      const data = await api(`/api/admin/moments?page=${target}&pageSize=${MOMENT_PAGE_SIZE}`);
-      renderMoments(data.posts || []);
-      renderMomentPager(data);
-      $('#momentCount').textContent = `共 ${fmtNum(data.stats?.posts || 0)} 篇`;
+      const data = await api(`/api/admin/moments?page=1&pageSize=${MOMENT_PREVIEW_COUNT}`);
+      const posts = data.posts || [];
+      renderMoments(posts);
+      const total = Number(data.stats?.posts) || 0;
+      const shown = Math.min(posts.length, MOMENT_PREVIEW_COUNT);
+      $('#momentCount').textContent = total > shown ? `最新 ${fmtNum(shown)} 篇 · 共 ${fmtNum(total)} 篇` : `共 ${fmtNum(total)} 篇`;
     } catch (err) {
       toast(err.message, true);
     }
   }
-
-  function jumpMomentPage(page) {
-    if (page < 1 || page > momentTotalPages || page === momentPage) return;
-    loadMoments(page).then(() => {
-      // 翻页后回到标题，避免停在页面底部看不到新内容
-      const head = $('#momentListHead');
-      if (head) head.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
-  }
-
-  $('#momentPrev').addEventListener('click', () => jumpMomentPage(momentPage - 1));
-  $('#momentNext').addEventListener('click', () => jumpMomentPage(momentPage + 1));
 
   function renderMoments(posts) {
     const tbody = $('#momentRows');
