@@ -76,7 +76,7 @@ test('主域名识别：同根域下优先 www，其余作为项目只统计不�
   assert.deepEqual(twikoo.shared_with, ['www.manimblog.cn']);
 });
 
-test('证书统一：主根域下只有一张证书时 unified=true', () => {
+test('证书统一：主根域下只有一张证书时 unified=true，covered 列出被主证书覆盖的域名', () => {
   const topo = certTopology([
     { host: 'www.example.com', fingerprint: 'FP1', days: 80 },
     { host: 'twikoo.example.com', fingerprint: 'FP1', days: 80 },
@@ -86,9 +86,11 @@ test('证书统一：主根域下只有一张证书时 unified=true', () => {
   assert.equal(topo.primary, 'www.example.com');
   assert.equal(topo.unified, true);
   assert.equal(topo.cert_count, 1);
+  assert.deepEqual(topo.covered, ['www.example.com', 'twikoo.example.com', 'beacon.example.com']);
+  assert.deepEqual(topo.missing, []);
 });
 
-test('多域名：检测到其他根域站点时主域名仍取 www 主域，每个项目单独续签', () => {
+test('多域名：同根域项目未统一时只统计不单独续签，其他根域站点单独续签', () => {
   const topo = certTopology(
     [
       { host: 'www.manimblog.cn', fingerprint: 'FP1', days: 89 },
@@ -103,16 +105,45 @@ test('多域名：检测到其他根域站点时主域名仍取 www 主域，每
   assert.equal(topo.primary, 'www.manimblog.cn');
   assert.equal(topo.primary_source, 'www');
   assert.equal(topo.stats_host, 'beacon.manimblog.cn');
+  assert.equal(topo.unified, false);
+  assert.deepEqual(topo.missing, ['beacon.manimblog.cn']);
   assert.deepEqual(topo.others, ['www.hexoblog.cn']);
   assert.equal(topo.other_count, 1);
   assert.deepEqual(
     topo.projects.map((p) => p.host),
     ['beacon.manimblog.cn', 'twikoo.manimblog.cn', 'www.hexoblog.cn']
   );
-  assert.ok(topo.projects.every((p) => p.renew === true));
+  const beacon = topo.projects.find((p) => p.host === 'beacon.manimblog.cn');
+  const twikoo = topo.projects.find((p) => p.host === 'twikoo.manimblog.cn');
   const other = topo.projects.find((p) => p.host === 'www.hexoblog.cn');
+  assert.equal(beacon.renew, false);
+  assert.equal(twikoo.renew, false);
+  assert.equal(other.renew, true);
   assert.equal(other.same_root, false);
   assert.equal(other.root, 'hexoblog.cn');
+});
+
+test('多域名 + 已统一：同根域项目跟随主域名统一证书，其他站点仍可单独续签', () => {
+  const topo = certTopology(
+    [
+      { host: 'www.manimblog.cn', fingerprint: 'FP1', days: 89 },
+      { host: 'twikoo.manimblog.cn', fingerprint: 'FP1', days: 89 },
+      { host: 'beacon.manimblog.cn', fingerprint: 'FP1', days: 89 },
+      { host: 'www.hexoblog.cn', fingerprint: 'FP3', days: 20 },
+    ],
+    { statsHost: 'beacon.manimblog.cn' }
+  );
+  assert.equal(topo.mode, 'multi');
+  assert.equal(topo.primary, 'www.manimblog.cn');
+  assert.equal(topo.unified, true);
+  assert.equal(topo.cert_count, 2);
+  assert.deepEqual(topo.covered, ['www.manimblog.cn', 'twikoo.manimblog.cn', 'beacon.manimblog.cn']);
+  assert.deepEqual(topo.missing, []);
+  assert.deepEqual(topo.others, ['www.hexoblog.cn']);
+  assert.deepEqual(
+    topo.projects.map((p) => `${p.host}:${p.renew}`),
+    ['beacon.manimblog.cn:false', 'twikoo.manimblog.cn:false', 'www.hexoblog.cn:true']
+  );
 });
 
 test('主域名回退：没有 www 时取根域，根域也没有时取统计程序绑定域名', () => {

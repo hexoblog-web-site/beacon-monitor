@@ -1922,14 +1922,8 @@
     const expireDate = item ? certFmtDate(item.expires_at) : '—';
     const expireClock = item ? certFmtClock(item.expires_at) : '';
 
-    const sourceText =
-      topo.primary_source === 'stats'
-        ? mode === 'multi'
-          ? '统计程序绑定域名 · 各项目独立续签'
-          : '统计程序绑定域名 · 统一续签入口'
-        : mode === 'multi'
-          ? '站点主域 · 各项目独立续签'
-          : '站点主域 · 统一续签入口';
+    const sourceLabel = topo.primary_source === 'stats' ? '统计程序绑定域名' : '站点主域';
+    const sourceText = topo.unified ? `${sourceLabel} · 统一证书` : `${sourceLabel} · 主域名续签`;
     const note = knownDays
       ? `${item.days < 0 ? '已于' : '将于'} ${expireDate}${expireClock ? ` ${expireClock}` : ''} 到期${
           item.issuer ? ` · 签发 ${item.issuer}` : ''
@@ -1938,14 +1932,14 @@
 
     const chips = [];
     chips.push(`<span class="cert-chip is-tone">${esc(certLevelText(item))}</span>`);
-    if (mode === 'single') {
-      const n = Number(topo.project_count) || 0;
-      chips.push(
-        topo.unified
-          ? `<span class="cert-chip">统一证书 <b>覆盖 ${n} 个域名</b></span>`
-          : `<span class="cert-chip">主域下 <b>${Number(topo.cert_count) || 0} 张证书</b></span>`
-      );
-    } else if (Number(topo.other_count) > 0) {
+    const coveredCount = Array.isArray(topo.covered) ? topo.covered.length : 0;
+    if (topo.unified) {
+      const n = coveredCount || Number(topo.project_count) || 0;
+      chips.push(`<span class="cert-chip">统一证书 <b>覆盖 ${n} 个域名</b></span>`);
+    } else if (Number(topo.cert_count) > 1) {
+      chips.push(`<span class="cert-chip">主域下 <b>${Number(topo.cert_count) || 0} 张证书</b></span>`);
+    }
+    if (Number(topo.other_count) > 0) {
       chips.push(`<span class="cert-chip">其他站点 <b>${Number(topo.other_count)} 个</b></span>`);
     }
     if (item && item.subject && item.subject !== primaryHost) {
@@ -1970,14 +1964,22 @@
       : `<button class="btn btn-primary cert-hero-renew is-off" type="button" data-cert-off="${esc(
           (item && item.renew_reason) || '当前环境不支持一键续签'
         )}">${CERT_SVG.renew}<span>一键续签</span></button>`;
-    const hint =
-      mode === 'single' && !topo.unified && topo.cert_count > 1
-        ? '统一成一张证书后，这里一键续签即可覆盖全部项目'
-        : mode === 'multi'
-          ? '各项目证书独立，可在下方卡片逐个续签'
-          : canRenew
-            ? '续签一次，主域名与关联项目同步生效'
-            : (item && item.renew_reason) || '当前环境不支持一键续签';
+    const coveredOthers = Array.isArray(topo.covered)
+      ? topo.covered.filter((h) => h && h !== primaryHost)
+      : [];
+    const scope = topo.unified && coveredOthers.length
+      ? `<div class="cert-hero-scope"><span>证书覆盖</span>${coveredOthers
+          .map((h) => `<code>${esc(h)}</code>`)
+          .join('')}</div>`
+      : '';
+    const syncN = Math.max(0, (coveredCount || Number(topo.project_count) || 0) - 1);
+    const hint = topo.unified
+      ? `续签一次，主域名与 ${syncN} 个同域项目同步生效`
+      : Number(topo.cert_count) > 1
+        ? '建议把主域项目统一成一张证书，之后在这里一键续签即可覆盖全部项目'
+        : canRenew
+          ? '续签一次，主域名证书立即更新'
+          : (item && item.renew_reason) || '当前环境不支持一键续签';
 
     box.innerHTML = `<article class="cert-hero" data-tone="${tone}" data-mode="${mode}" data-host="${esc(
       primaryHost
@@ -1990,6 +1992,7 @@
         <h3 class="cert-hero-host">${esc(primaryHost)}</h3>
         <p class="cert-hero-note">${esc(note)}</p>
         <div class="cert-hero-chips">${chips.join('')}</div>
+        ${scope}
       </div>
       <div class="cert-hero-side">
         <div class="cert-hero-ring" aria-hidden="true">
@@ -2021,43 +2024,49 @@
       box.innerHTML = '';
       return;
     }
-    const mode = topo.mode === 'multi' ? 'multi' : 'single';
     const blocks = [];
+    const others = Array.isArray(topo.others) ? topo.others : [];
+    const covered = Array.isArray(topo.covered) ? topo.covered : [];
+    const projectN = Number(topo.project_count) || covered.length;
 
-    if (mode === 'single') {
-      if (topo.unified) {
-        const n = Number(topo.project_count) || 0;
-        blocks.push(`<div class="cert-advice" data-kind="shared">
-          <span class="cert-advice-ico">${CERT_TOPO_SVG.shared}</span>
-          <div class="cert-advice-body">
-            <div class="cert-advice-head">
-              <b>证书已统一 · 主域名续签即全部生效</b>
-              <span class="cert-chip is-tone">1 张证书覆盖 ${n} 个域名</span>
-            </div>
-            <p>主域名 <code>${esc(primary)}</code> 与其余项目读到的是同一张证书（指纹一致）：只需在顶部主域名处一键续签一次，全部项目同步更新，不需要逐个项目维护。注意证书里的每个域名都必须能正常解析到本机并完成验证，不再使用的域名请及时移除，否则整张证书会续签失败。</p>
+    if (topo.unified) {
+      blocks.push(`<div class="cert-advice" data-kind="shared">
+        <span class="cert-advice-ico">${CERT_TOPO_SVG.shared}</span>
+        <div class="cert-advice-body">
+          <div class="cert-advice-head">
+            <b>证书已统一 · 主域名续签即全部生效</b>
+            <span class="cert-chip is-tone">1 张证书覆盖 ${projectN} 个域名</span>
           </div>
-        </div>`);
-      } else if (Number(topo.cert_count) > 0) {
-        const suggest = (topo.suggest || []).filter(Boolean);
-        const rest = suggest.filter((h) => h !== primary);
-        const cmd = `acme.sh --issue --ecc ${suggest.map((h) => `-d ${h}`).join(' ')}`;
-        blocks.push(`<div class="cert-advice" data-kind="unify">
-          <span class="cert-advice-ico">${CERT_TOPO_SVG.unify}</span>
-          <div class="cert-advice-body">
-            <div class="cert-advice-head">
-              <b>建议统一成一张证书</b>
-              <span class="cert-chip is-tone">${Number(topo.cert_count) || 0} 张证书 · ${Number(topo.project_count) || 0} 个项目</span>
-            </div>
-            <p>主域名 <code>${esc(primary)}</code> 下的项目目前是各自独立的证书${
-              rest.length ? `（<code>${rest.map((h) => esc(h)).join('</code>、<code>')}</code> 未纳入主域名证书）` : ''
-            }。建议把它们合并为一张多域名证书（SAN）：之后只需要在顶部主域名处一键续签一次，全部项目同步生效，不用逐个域名续签、也不会因为漏续某个项目导致证书过期。合并示例（按实际验证方式补充 <code>--webroot</code> / <code>--dns</code> 参数）：</p>
+          <p>主域名 <code>${esc(primary)}</code>${
+            covered.length > 1
+              ? ` 与 <code>${covered.filter((h) => h !== primary).map((h) => esc(h)).join('</code>、<code>')}</code>`
+              : ''
+          } 共用同一张证书（指纹一致）：只需在顶部主域名处一键续签一次，全部项目同步更新，不需要逐个项目维护；下方项目卡片只做统计展示。${
+            others.length ? `其他站点（<code>${others.map((h) => esc(h)).join('</code>、<code>')}</code>）证书独立，可在各自卡片单独续签。` : ''
+          }注意证书里的每个域名都必须能正常解析到本机并完成验证，不再使用的域名请及时移除，否则整张证书会续签失败。</p>
+        </div>
+      </div>`);
+    } else if (Number(topo.cert_count) > 1 || (Array.isArray(topo.missing) && topo.missing.some((h) => h !== primary))) {
+      const missing = (Array.isArray(topo.missing) ? topo.missing : []).filter((h) => h !== primary);
+      const suggest = (topo.suggest || []).filter(Boolean);
+      const cmd = `acme.sh --issue --ecc ${suggest.map((h) => `-d ${h}`).join(' ')}`;
+      blocks.push(`<div class="cert-advice" data-kind="unify">
+        <span class="cert-advice-ico">${CERT_TOPO_SVG.unify}</span>
+        <div class="cert-advice-body">
+          <div class="cert-advice-head">
+            <b>建议统一成一张证书</b>
+            <span class="cert-chip is-tone">${Number(topo.cert_count) || 0} 张证书 · ${projectN} 个项目</span>
+          </div>
+          <p>主域名 <code>${esc(primary)}</code> 下的项目目前并非同一张证书${
+            missing.length ? `（<code>${missing.map((h) => esc(h)).join('</code>、<code>')}</code> 未纳入主域名证书）` : ''
+          }。建议把它们合并为一张多域名证书（SAN）：之后只需要在顶部主域名处一键续签一次，全部项目同步生效，不用逐个域名续签、也不会因为漏续某个项目导致证书过期。合并示例（按实际验证方式补充 <code>--webroot</code> / <code>--dns</code> 参数）：</p>
             <code class="cert-cmd">${esc(cmd)}</code>
           </div>
-        </div>`);
-      }
-    } else {
-      const others = Array.isArray(topo.others) ? topo.others : [];
-      const root = topo.root || '';
+        </div>
+      </div>`);
+    }
+
+    if (others.length) {
       blocks.push(`<div class="cert-advice" data-kind="multi">
         <span class="cert-advice-ico">${CERT_TOPO_SVG.multi}</span>
         <div class="cert-advice-body">
@@ -2066,12 +2075,12 @@
             <span class="cert-chip is-tone">${Number(topo.other_count) || others.length} 个其他站点</span>
           </div>
           <p>${
-            root
-              ? `除 <code>${esc(root)}</code> 外，服务器上还检测到其他根域的站点${others.length ? `：<code>${others
-                  .map((h) => esc(h))
-                  .join('</code>、<code>')}</code>` : ''}。`
-              : '服务器上检测到多个不同根域的站点。'
-          }主域名 <code>${esc(primary)}</code> 显示在顶部；各项目的证书相互独立，每个项目卡片后都可以单独一键续签，互不影响。</p>
+            topo.root
+              ? `除 <code>${esc(topo.root)}</code> 外，服务器上还检测到其他根域的站点：`
+              : '服务器上检测到其他根域的站点：'
+          }<code>${others.map((h) => esc(h)).join('</code>、<code>')}</code>。主域名 <code>${esc(
+            primary
+          )}</code> 显示在顶部；这些站点属于其他网站/项目，各自维护证书，可点击对应卡片上的「一键续签」单独续签，互不影响。</p>
         </div>
       </div>`);
     }
@@ -2107,7 +2116,6 @@
     $('#certCard').dataset.enabled = enabled ? '1' : '0';
     const topo = data.topology || {};
     const primaryHost = topo.primary || '';
-    const multi = topo.mode === 'multi';
 
     const okCount = items.filter((it) => it.level === 'ok').length;
     const soonCount = items.filter((it) => it.level === 'warn' || it.level === 'critical').length;
@@ -2181,12 +2189,21 @@
     const listed = items.filter((it) => it.host !== primaryHost);
     const list = $('#certRows');
     const listTitle = $('#certListTitle');
-    if (listTitle) listTitle.textContent = multi ? '项目与站点证书' : '项目证书';
-    $('#certCount').textContent = !listed.length
-      ? ''
-      : multi
-        ? `共 ${listed.length} 个项目 · 按剩余天数升序 · 每个项目可单独续签`
-        : `主域名下共 ${Number(topo.project_count) || listed.length + 1} 个域名 · 其余项目仅统计展示`;
+    const projByHost = new Map();
+    for (const p of topo.projects || []) projByHost.set(p.host, p);
+    const isSameRootItem = (it) => {
+      const p = projByHost.get(it.host);
+      return !p || p.same_root !== false;
+    };
+    const sameRootListed = listed.filter(isSameRootItem).length;
+    const otherListed = listed.length - sameRootListed;
+    if (listTitle) listTitle.textContent = otherListed ? '项目与站点证书' : '项目证书';
+    const countBits = [];
+    if (sameRootListed) countBits.push(`同主域 ${sameRootListed} 个项目仅统计展示`);
+    if (otherListed) countBits.push(`其他站点 ${otherListed} 个可单独续签`);
+    $('#certCount').textContent = listed.length
+      ? `共 ${listed.length} 个项目 · ${countBits.join(' · ')} · 按剩余天数升序`
+      : '';
     if (!listed.length) {
       list.innerHTML = `<div class="cert-empty">${
         !items.length
@@ -2206,6 +2223,8 @@
     list.innerHTML = listed
       .map((it) => {
         const tone = certToneOf(it);
+        const proj = projByHost.get(it.host) || null;
+        const isOtherSite = Boolean(proj && proj.same_root === false);
         const sharedGroup = sharedMap.get(it.host) || null;
         const knownDays = it.days != null;
         const absDays = knownDays ? Math.abs(Number(it.days)) : 0;
@@ -2237,7 +2256,7 @@
         }
         if (it.last_check) chips.push(`<span class="cert-chip">上次巡检 <b>${esc(fmtDT(it.last_check))}</b></span>`);
         if (knownDays && it.last_error) chips.push(`<span class="cert-chip is-error">${esc(it.last_error)}</span>`);
-        const side = multi
+        const side = isOtherSite
           ? `${
               it.renewable
                 ? `<button class="btn btn-sm cert-renew-btn${renewing ? ' is-busy' : ''}" type="button" data-cert-renew="${esc(it.host)}" ${busyAny ? 'disabled' : ''}>${
@@ -2248,7 +2267,7 @@
                   )}">${CERT_SVG.renew}<span>一键续签</span></button>`
             }${it.renewable ? '' : `<small>${esc(it.renew_reason || '当前环境不支持一键续签')}</small>`}`
           : `<small class="cert-follow">${topo.unified ? '跟随主域名统一续签' : '仅统计展示 · 在顶部主域名续签'}</small>`;
-        return `<article class="cert-node${renewing && multi ? ' is-renewing' : ''}" data-tone="${tone}" data-host="${esc(it.host)}" role="listitem">
+        return `<article class="cert-node${renewing && isOtherSite ? ' is-renewing' : ''}" data-tone="${tone}" data-host="${esc(it.host)}" role="listitem">
           <div class="cert-node-main">
             <div class="cert-node-ring" aria-hidden="true">
               <svg viewBox="0 0 120 120">
@@ -2262,7 +2281,11 @@
             </div>
             <div class="cert-node-copy">
               <span class="cert-node-eyebrow"><i aria-hidden="true"></i>${esc(
-                it.monitor_name ? `关联监控 · ${it.monitor_name}` : '站点证书'
+                it.monitor_name
+                  ? `关联监控 · ${it.monitor_name}`
+                  : isOtherSite
+                    ? '其他站点 · 独立证书'
+                    : '站点证书'
               )}</span>
               <h4 class="cert-node-host">${esc(it.host)}</h4>
               <p class="cert-node-note">${esc(note)}</p>

@@ -2445,3 +2445,25 @@ html[data-theme="dark"] .pill-maintenance { background: rgba(96, 165, 250, 0.16)
   .cert-hero-action { max-width: none; }
   .cert-advice-head .cert-chip { white-space: normal; }
 }
+
+/* 主域名卡片：证书覆盖域名列表 */
+.cert-hero-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--muted-2);
+}
+.cert-hero-scope span { letter-spacing: 0.06em; }
+.cert-hero-scope code {
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.5;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--tone-c) 28%, var(--border));
+  background: color-mix(in srgb, var(--tone-c) 8%, transparent);
+  color: var(--text-2);
+}

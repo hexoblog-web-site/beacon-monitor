@@ -186,10 +186,11 @@ function listCertState() {
  * 规则：
  *  - 主根域优先取统计程序绑定域名（statsHost）的根域（manimblog.cn）
  *  - 主域名优先取 www.<root>（如 www.manimblog.cn），其次根域本身、统计程序绑定域名
- *  - 所有域名都在主根域下 → mode=single：其余为「项目」，只统计展示，不单独提供一键续签；
- *    证书未统一时建议合并成一张多域名证书，统一后只需在主域名续签
- *  - 检测到其他根域的站点（服务器上的其他网站/项目）→ mode=multi：主域名不变，顶部显示；
- *    每个项目各自维护证书，单独一键续签
+ *  - 主根域下的域名（项目）默认统一到主域名的同一张证书：以主域名证书指纹为准计算
+ *    covered / missing，全部覆盖时 unified=true；同根域项目只统计展示、不单独提供一键续签，
+ *    未统一时给出合并成一张多域名证书的建议（只在顶部主域名续签）
+ *  - 检测到其他根域的站点（服务器上的其他网站/项目）→ 这些站点各自独立维护证书，
+ *    项目卡片后保留单独的一键续签按钮
  *
  * @param {Array} items listCertState() 的结果
  * @param {{ statsHost?: string }} [opts] statsHost：统计程序当前绑定的访问域名
@@ -285,13 +286,18 @@ function certTopology(items, opts = {}) {
   const primaryInfo = sitePrimary();
   const primary = primaryInfo.host;
 
-  // 4) 主根域下证书是否已统一为一张
-  const sameRootKnown = sameRoot.filter((h) => groupOf.has(h));
-  const fps = new Set(sameRootKnown.map((h) => groupOf.get(h).fingerprint));
-  const unified = sameRootKnown.length > 0 && fps.size === 1;
+  // 4) 主根域下证书是否已统一为一张：以主域名证书的指纹为准，覆盖主根域下全部 HTTPS 域名
+  const primaryFp = primary && groupOf.has(primary) ? groupOf.get(primary).fingerprint : null;
+  const covered = primaryFp
+    ? sameRoot.filter((h) => (groupOf.get(h) || {}).fingerprint === primaryFp)
+    : [];
+  const coveredSet = new Set(covered);
+  const missing = sameRoot.filter((h) => !coveredSet.has(h));
+  const unified = Boolean(primaryFp) && sameRoot.length > 0 && missing.length === 0;
   const pending = hosts.filter((h) => !groupOf.has(h)).length;
 
   // 5) 项目列表（主域名之外的所有域名，同根域在前）
+  // 同根域项目跟随主域名统一证书，只统计展示、不单独续签；其他根域站点各自独立续签
   const ordered = hosts
     .filter((h) => h !== primary)
     .sort((a, b) => {
@@ -302,14 +308,15 @@ function certTopology(items, opts = {}) {
     });
   const projects = ordered.map((h) => {
     const g = groupOf.get(h) || null;
+    const sameRootHost = baseDomain(h) === root;
     return {
       host: h,
-      same_root: baseDomain(h) === root,
+      same_root: sameRootHost,
       root: baseDomain(h) || '',
       group: g ? (g.size > 1 ? 'shared' : 'independent') : 'unknown',
       group_size: g ? g.size : 0,
       shared_with: g && g.size > 1 ? g.hosts.filter((x) => x !== h) : [],
-      renew: mode === 'multi',
+      renew: !sameRootHost,
     };
   });
 
@@ -318,6 +325,7 @@ function certTopology(items, opts = {}) {
   if (primary && sameRoot.includes(primary)) suggest.push(primary);
   for (const h of sameRoot.slice().sort()) if (h !== primary) suggest.push(h);
 
+  const fps = new Set([...groupOf.values()].map((g) => g.fingerprint));
   return {
     mode,
     root,
@@ -329,6 +337,8 @@ function certTopology(items, opts = {}) {
     project_count: sameRoot.length,
     other_count: others.length,
     pending,
+    covered,
+    missing,
     shared,
     separate,
     projects,
