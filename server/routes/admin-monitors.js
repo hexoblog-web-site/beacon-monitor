@@ -118,12 +118,44 @@ router.get('/api/admin/cert', requireAdmin, (req, res) => {
         : check.reason,
     };
   });
+
+  // 统计程序当前绑定的访问域名（后台是通过哪个域名打开的）
+  const pickHost = (raw) => {
+    const h = String(raw || '').trim().toLowerCase().replace(/\.$/, '');
+    return certwatch.baseDomain(h) ? h : '';
+  };
+  const statsHost = pickHost(req.hostname) || pickHost(process.env.PUBLIC_HOST);
+  const topology = certwatch.certTopology(items, { statsHost });
+  // 主域名尚未读取到证书（例如统计程序域名还没纳入巡检）时补一条占位，保证顶部主域卡片有数据可渲染
+  if (topology.primary && !items.some((it) => it.host === topology.primary)) {
+    items.push({
+      host: topology.primary,
+      monitor_id: null,
+      monitor_name: null,
+      monitor_url: null,
+      subject: null,
+      issuer: null,
+      expires_at: null,
+      days: null,
+      last_check: null,
+      notified_marks: '',
+      fail_count: 0,
+      last_error: null,
+      fingerprint: null,
+      level: 'unknown',
+      renewable: false,
+      renew_provider: '',
+      renew_primary: '',
+      renew_reason: '尚未读取到该域名的证书，点「立即检查」重试',
+    });
+  }
+
   res.json({
     enabled: db.getSetting('cert_alert_enabled') !== '0',
     hours: Math.min(168, Math.max(1, Number(db.getSetting('cert_check_hours')) || 6)),
     thresholds: certwatch.thresholds(),
     renew: tool,
-    topology: certwatch.certTopology(items),
+    topology,
     items,
   });
 });

@@ -2260,3 +2260,188 @@ html[data-theme="dark"] .pill-maintenance { background: rgba(96, 165, 250, 0.16)
   .ui-dialog { padding: 16px; }
   .ui-dialog-panel { width: 100%; border-radius: 16px; }
 }
+
+/* ============================================================
+   证书：主域名卡片（顶部）/ 项目与站点
+   ============================================================ */
+
+.cert-primary { margin-top: 16px; }
+.cert-hero {
+  --tone-c: var(--brand);
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px 28px;
+  flex-wrap: wrap;
+  padding: 22px 24px;
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--tone-c) 34%, var(--border));
+  background:
+    radial-gradient(110% 180% at 0% 0%, color-mix(in srgb, var(--tone-c) 15%, transparent), transparent 58%),
+    radial-gradient(90% 150% at 100% 100%, color-mix(in srgb, var(--brand) 10%, transparent), transparent 62%),
+    var(--card);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+.cert-hero[data-tone="ok"] { --tone-c: var(--green); }
+.cert-hero[data-tone="warn"] { --tone-c: var(--amber); }
+.cert-hero[data-tone="danger"] { --tone-c: var(--red); }
+.cert-hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--tone-c) 17%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--tone-c) 17%, transparent) 1px, transparent 1px);
+  background-size: 26px 26px;
+  -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.62), transparent 62%);
+  mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.62), transparent 62%);
+  pointer-events: none;
+}
+.cert-hero::after {
+  content: '';
+  position: absolute;
+  top: -110px;
+  right: 12%;
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--tone-c) 16%, transparent), transparent 66%);
+  pointer-events: none;
+}
+.cert-hero-copy {
+  position: relative;
+  z-index: 1;
+  flex: 1 1 340px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.cert-hero-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.cert-hero-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--brand), color-mix(in srgb, var(--brand) 70%, #7c3aed));
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  box-shadow: 0 8px 18px -10px color-mix(in srgb, var(--brand) 85%, transparent);
+}
+.cert-hero-source {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--muted-2);
+}
+.cert-hero-host {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: clamp(20px, 2.4vw, 26px);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+.cert-hero-note { margin: 0; font-size: 12.8px; line-height: 1.5; color: var(--muted); }
+.cert-hero-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 3px; }
+
+.cert-hero-side {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex: 0 0 auto;
+}
+.cert-hero-ring {
+  position: relative;
+  width: 88px;
+  height: 88px;
+  flex: 0 0 auto;
+}
+.cert-hero-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); display: block; }
+.cert-hero-ring-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+}
+.cert-hero-ring-center b {
+  font-family: var(--mono);
+  font-size: 23px;
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.cert-hero-ring-center small { font-size: 10px; color: var(--muted-2); white-space: nowrap; }
+.cert-hero-action {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: 220px;
+}
+.cert-hero-action small { font-size: 11px; line-height: 1.45; color: var(--muted-2); }
+.cert-hero-renew { height: 36px; padding: 0 16px; border-radius: 10px; font-size: 13px; }
+.cert-hero-renew .i { width: 14px; height: 14px; }
+.cert-hero-renew.is-off {
+  opacity: 0.6;
+  cursor: not-allowed;
+  background: var(--bg-soft);
+  border-color: var(--border);
+  color: var(--muted);
+  box-shadow: none;
+}
+.cert-hero-renew.is-busy { opacity: 0.78; }
+
+.cert-advice[data-kind="unify"] { --tone-c: var(--brand); }
+.cert-advice[data-kind="shared"] { --tone-c: var(--green); }
+.cert-advice[data-kind="multi"] { --tone-c: #7c3aed; }
+.cert-advice p code,
+.cert-cmd {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+.cert-cmd {
+  display: block;
+  margin-top: 2px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--bg-soft);
+  overflow-x: auto;
+  white-space: pre;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+.cert-follow {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--border);
+  font-size: 11.5px;
+  color: var(--muted-2);
+  white-space: nowrap;
+}
+
+@media (max-width: 689px) {
+  .cert-hero { padding: 18px; }
+  .cert-hero-side { width: 100%; justify-content: space-between; align-items: center; }
+  .cert-hero-action { max-width: none; }
+  .cert-advice-head .cert-chip { white-space: normal; }
+}

@@ -1189,13 +1189,15 @@
       </div>
     </section>
 
-    <section class="cert-topology" id="certTopology" aria-label="证书结构分析" hidden></section>
+    <section class="cert-primary" id="certPrimary" aria-label="主域名证书" hidden></section>
+
+    <section class="cert-topology" id="certTopology" aria-label="证书结构建议" hidden></section>
 
     <section class="settings-card cert-card" id="certCard">
       <div class="cert-list-head">
         <h3>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.2 8 8 9 4.8-1 8-4 8-9V6l-8-3Z" /><path d="m9 12 2 2 4-4" /></svg>
-          证书清单
+          <span id="certListTitle">项目证书</span>
         </h3>
         <div class="toolbar-actions">
           <span class="cert-list-count" id="certCount"></span>

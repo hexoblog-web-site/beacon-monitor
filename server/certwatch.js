@@ -7,8 +7,28 @@
 const { db, getSetting } = require('./db');
 const { getCertInfo } = require('./checker');
 const notify = require('./notify');
+const reverseProxy = require('./reverse-proxy');
 
 const HOUR = 3600 * 1000;
+
+// 常见的二级后缀：用来正确切出「根域」（manimblog.cn / example.com.cn）
+const MULTI_SUFFIX = new Set([
+  'com.cn', 'net.cn', 'org.cn', 'gov.cn', 'edu.cn', 'ac.cn', 'com.hk', 'com.tw', 'com.mo',
+  'co.uk', 'org.uk', 'co.jp', 'ne.jp', 'com.au', 'net.au', 'com.sg', 'com.br', 'com.my',
+  'co.kr', 'com.tr', 'com.vn', 'co.in', 'co.nz', 'com.mx', 'com.ar', 'com.ru', 'co.id',
+  'com.ph', 'com.ua', 'com.pk', 'com.eg', 'com.sa', 'co.za', 'com.co', 'com.pe', 'com.ng',
+  'com.bd', 'co.il', 'com.pl', 'com.es', 'com.pt', 'co.th', 'com.gr', 'com.de',
+]);
+
+/** 域名 → 根域（eTLD+1）；IP、localhost 等非域名返回空串 */
+function baseDomain(host) {
+  const h = String(host || '').trim().toLowerCase().replace(/\.$/, '');
+  if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,24}$/.test(h)) return '';
+  const parts = h.split('.');
+  if (parts.length <= 2) return h;
+  const last2 = parts.slice(-2).join('.');
+  return MULTI_SUFFIX.has(last2) ? parts.slice(-3).join('.') : last2;
+}
 
 function thresholds() {
   return String(getSetting('cert_alert_days') || '')
@@ -18,7 +38,23 @@ function thresholds() {
     .sort((a, b) => b - a);
 }
 
-/** 活跃监控里的 https 目标，按 host 去重（同一域名只查一次） */
+/** 服务器上 nginx 站点里启用了 HTTPS 的域名（用于发现未加入监控的站点，如统计程序自身） */
+function siteTargets() {
+  const out = [];
+  try {
+    for (const site of reverseProxy.scan()) {
+      if (!site || !String(site.url || '').startsWith('https://')) continue;
+      const host = String(site.host || '').toLowerCase();
+      if (!baseDomain(host)) continue;
+      out.push({ host, url: site.url });
+    }
+  } catch {
+    // 读取 nginx 配置失败时忽略，仅巡检监控域名
+  }
+  return out;
+}
+
+/** 活跃监控里的 https 目标 + 服务器 nginx 的 HTTPS 站点，按 host 去重（同一域名只查一次） */
 function targets() {
   const rows = db
     .prepare(
@@ -39,11 +75,19 @@ function targets() {
         host,
         url: m.url,
         monitor: m,
+        site: false,
         count: 1,
       });
     } else {
       map.get(host).count += 1;
     }
+  }
+  for (const s of siteTargets()) {
+    if (map.has(s.host)) {
+      map.get(s.host).site = true;
+      continue;
+    }
+    map.set(s.host, { host: s.host, url: s.url, monitor: null, site: true, count: 1 });
   }
   return [...map.values()];
 }
@@ -93,7 +137,7 @@ function upsertSuccess(t, info) {
        fingerprint = excluded.fingerprint`
   ).run(
     t.host,
-    t.monitor.id,
+    t.monitor ? t.monitor.id : null,
     info.subject || null,
     info.issuer || null,
     info.expiresAt,
@@ -112,7 +156,7 @@ function upsertFailure(t, message) {
        last_check = excluded.last_check,
        fail_count = cert_state.fail_count + 1,
        last_error = excluded.last_error`
-  ).run(t.host, t.monitor.id, Date.now(), String(message || 'TLS 握手失败').slice(0, 200));
+  ).run(t.host, t.monitor ? t.monitor.id : null, Date.now(), String(message || 'TLS 握手失败').slice(0, 200));
 }
 
 function certLevel(days) {
@@ -137,35 +181,160 @@ function listCertState() {
 }
 
 /**
- * 证书结构：按证书指纹归并，判断「多个域名共用一张证书」还是「每个域名各自一张证书」
- * 返回 { shared: [{ fingerprint, hosts, days, expires_at, issuer }], separate: [host] }
+ * 证书结构：按证书指纹归并 + 按根域划分「主域名 / 项目 / 其他站点」
+ *
+ * 规则：
+ *  - 主根域优先取统计程序绑定域名（statsHost，如 beacon.manimblog.cn）的根域（manimblog.cn）
+ *  - 所有域名都在主根域下 → mode=single：主域名优先取 www.<root>（如 www.manimblog.cn），
+ *    其余为「项目」，只统计展示，不单独提供一键续签；证书未统一时建议合并成一张多域名证书
+ *  - 检测到其他根域的站点（服务器上的其他网站/项目）→ mode=multi：主域名取统计程序绑定域名，
+ *    在顶部显示；每个项目各自维护证书，单独一键续签
+ *
+ * @param {Array} items listCertState() 的结果
+ * @param {{ statsHost?: string }} [opts] statsHost：统计程序当前绑定的访问域名
  */
-function certTopology(items) {
+function certTopology(items, opts = {}) {
+  const list = (items || []).filter((it) => it && it.host);
+
+  // 1) 共享 / 独立证书分组（按证书指纹）
   const byFp = new Map();
-  for (const it of items || []) {
-    if (!it || !it.fingerprint || it.days == null) continue;
+  for (const it of list) {
+    if (!it.fingerprint || it.days == null) continue;
     if (!byFp.has(it.fingerprint)) byFp.set(it.fingerprint, []);
     byFp.get(it.fingerprint).push(it);
   }
   const shared = [];
   const separate = [];
+  const groupOf = new Map(); // host -> { fingerprint, hosts, size }
   for (const group of byFp.values()) {
     if (group.length > 1) {
       const first = group.slice().sort((a, b) => (a.days ?? 0) - (b.days ?? 0))[0];
+      const hosts = group.map((it) => String(it.host).toLowerCase()).sort();
       shared.push({
         fingerprint: first.fingerprint,
-        hosts: group.map((it) => it.host).sort(),
+        hosts,
         days: first.days,
         expires_at: first.expires_at,
         issuer: first.issuer || '',
       });
+      for (const h of hosts) groupOf.set(h, { fingerprint: first.fingerprint, hosts, size: hosts.length });
     } else {
-      separate.push(group[0].host);
+      const h = String(group[0].host).toLowerCase();
+      separate.push(h);
+      groupOf.set(h, { fingerprint: group[0].fingerprint, hosts: [h], size: 1 });
     }
   }
   shared.sort((a, b) => String(a.hosts[0]).localeCompare(String(b.hosts[0])));
   separate.sort();
-  return { shared, separate };
+
+  const hosts = [];
+  const seen = new Set();
+  for (const it of list) {
+    const h = String(it.host).toLowerCase();
+    if (seen.has(h)) continue;
+    seen.add(h);
+    hosts.push(h);
+  }
+
+  // 2) 根域归类
+  const roots = new Map();
+  for (const h of hosts) {
+    const r = baseDomain(h);
+    if (!r) continue;
+    if (!roots.has(r)) roots.set(r, []);
+    roots.get(r).push(h);
+  }
+  const rawStats = String(opts.statsHost || '').trim().toLowerCase();
+  const statsHost = baseDomain(rawStats) ? rawStats : '';
+  const statsRoot = statsHost ? baseDomain(statsHost) : '';
+
+  let root = '';
+  if (statsRoot) {
+    root = statsRoot;
+  } else if (roots.size) {
+    // 没拿到统计程序访问域名时：取域名最多的根域，其次优先带 www 的根域
+    root = [...roots.entries()]
+      .sort((a, b) => {
+        if (b[1].length !== a[1].length) return b[1].length - a[1].length;
+        const aw = a[1].includes(`www.${a[0]}`) ? 0 : 1;
+        const bw = b[1].includes(`www.${b[0]}`) ? 0 : 1;
+        if (aw !== bw) return aw - bw;
+        return a[0].localeCompare(b[0]);
+      })[0][0];
+  }
+
+  const sameRoot = hosts.filter((h) => baseDomain(h) === root);
+  const others = hosts.filter((h) => {
+    const r = baseDomain(h);
+    return r && r !== root;
+  });
+  const mode = others.length ? 'multi' : 'single';
+
+  // 3) 主域名
+  const sitePrimary = () => {
+    if (root) {
+      if (sameRoot.includes(`www.${root}`)) return { host: `www.${root}`, source: 'www' };
+      if (sameRoot.includes(root)) return { host: root, source: 'root' };
+    }
+    if (statsHost && sameRoot.includes(statsHost)) return { host: statsHost, source: 'stats' };
+    if (sameRoot.length) return { host: sameRoot.slice().sort()[0], source: 'first' };
+    if (statsHost) return { host: statsHost, source: 'stats' };
+    return { host: '', source: 'none' };
+  };
+  const primaryInfo =
+    mode === 'multi' && statsHost ? { host: statsHost, source: 'stats' } : sitePrimary();
+  const primary = primaryInfo.host;
+
+  // 4) 主根域下证书是否已统一为一张
+  const sameRootKnown = sameRoot.filter((h) => groupOf.has(h));
+  const fps = new Set(sameRootKnown.map((h) => groupOf.get(h).fingerprint));
+  const unified = sameRootKnown.length > 0 && fps.size === 1;
+  const pending = hosts.filter((h) => !groupOf.has(h)).length;
+
+  // 5) 项目列表（主域名之外的所有域名，同根域在前）
+  const ordered = hosts
+    .filter((h) => h !== primary)
+    .sort((a, b) => {
+      const ar = baseDomain(a) === root ? 0 : 1;
+      const br = baseDomain(b) === root ? 0 : 1;
+      if (ar !== br) return ar - br;
+      return a.localeCompare(b);
+    });
+  const projects = ordered.map((h) => {
+    const g = groupOf.get(h) || null;
+    return {
+      host: h,
+      same_root: baseDomain(h) === root,
+      root: baseDomain(h) || '',
+      group: g ? (g.size > 1 ? 'shared' : 'independent') : 'unknown',
+      group_size: g ? g.size : 0,
+      shared_with: g && g.size > 1 ? g.hosts.filter((x) => x !== h) : [],
+      renew: mode === 'multi',
+    };
+  });
+
+  // 统一证书时建议包含的域名（主域名在前）
+  const suggest = [];
+  if (primary && sameRoot.includes(primary)) suggest.push(primary);
+  for (const h of sameRoot.slice().sort()) if (h !== primary) suggest.push(h);
+
+  return {
+    mode,
+    root,
+    primary,
+    primary_source: primaryInfo.source,
+    stats_host: statsHost,
+    unified,
+    cert_count: fps.size,
+    project_count: sameRoot.length,
+    other_count: others.length,
+    pending,
+    shared,
+    separate,
+    projects,
+    others,
+    suggest,
+  };
 }
 
 // ---------- 巡检 ----------
@@ -241,12 +410,12 @@ async function scanCertificates({ force = false, hosts = null } = {}) {
           issuer: info.issuer,
           subject: info.subject,
         },
-        monitor: t.monitor,
+        monitor: t.monitor || null,
         level: info.days <= 3 ? 'down' : 'warn',
         refKey: `c:${t.host}`,
       });
 
-      const results = await notify.dispatch(event, { monitorId: t.monitor.id });
+      const results = await notify.dispatch(event, { monitorId: t.monitor ? t.monitor.id : undefined });
       const delivered = results.some((r) => r.ok);
       if (delivered) {
         addMarks(t.host, crossed);
@@ -288,4 +457,13 @@ function start() {
   console.log(`[cert] 证书巡检已启动，每 ${hours} 小时一次`);
 }
 
-module.exports = { scanCertificates, listCertState, thresholds, certLevel, certTopology, start, targets };
+module.exports = {
+  scanCertificates,
+  listCertState,
+  thresholds,
+  certLevel,
+  certTopology,
+  baseDomain,
+  start,
+  targets,
+};
