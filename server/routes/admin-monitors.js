@@ -144,7 +144,10 @@ router.post('/api/admin/cert/renew', requireAdmin, async (req, res, next) => {
     const renew = await certRenew.renew(host);
     const scan = await certwatch.scanCertificates({ force: true, hosts: [host] });
     invalidateStatusCache();
-    const item = (scan.items && scan.items[0]) || null;
+    const scanItem = (scan.items && scan.items[0]) || null;
+    // 巡检结果只带 days/level，补上 expires_at / issuer 供前端展示新有效期
+    const stateRow = certwatch.listCertState().find((it) => it.host === host) || null;
+    const item = scanItem && stateRow ? { ...stateRow, ...scanItem } : scanItem;
     const hasNewCert = Boolean(item && item.days != null);
     const expiryChanged = hasNewCert && before && before.expires_at != null
       ? item.expires_at !== before.expires_at

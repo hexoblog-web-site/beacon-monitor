@@ -2165,7 +2165,7 @@
     $('#certRenewDesc').textContent = '新证书已签发并安装到 Web 服务。';
     $('#certRenewResultText').textContent =
       days != null
-        ? `「${host}」已完成续签，新证书有效期至 ${expireAt}，剩余 ${days} 天。`
+        ? `「${host}」已完成续签${expireAt ? `，新证书有效期至 ${expireAt}` : ''}，剩余 ${days} 天。`
         : `「${host}」已完成续签，证书到期时间已更新。`;
     certModalPhase('success');
     fillCertDetail(result && result.detail);
