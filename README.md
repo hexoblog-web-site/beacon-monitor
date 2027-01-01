@@ -36,6 +36,8 @@ curl -fsSL https://raw.githubusercontent.com/hexoblog-web-site/beacon-monitor/ma
 - [友链与朋友圈](#友链与朋友圈)
 - [配置项](#配置项)
 - [通知](#通知)
+- [证书到期](#证书到期)
+- [内容自动化](#内容自动化收录提交友链巡检运营周报)
 - [从 Glue 迁移](#从-glue-迁移)
 - [升级与运维](#升级与运维)
 - [常见问题](#常见问题)
@@ -957,6 +959,37 @@ https://status.你的域名/apply
   - 读不到证书时，巡检会记录 DNS 解析结果与失败原因（未解析 / 解析到的 IP 与握手失败），帮助判断是 DNS 未指向本机、经过 CDN 还是站点未启用 HTTPS；不需要巡检的站点可点「忽略」，之后巡检会跳过该站点、不再提醒，也不参与证书结构判断，页面底部「已忽略的站点」可随时点「恢复检测」（忽略名单存于 `settings.cert_ignored_hosts`，仅允许忽略没有启用中监控项的域名）
   - 概览环、顶部主域名卡片都固定展示主域名证书（不再被其他更早到期的域名顶掉）
   - 主域名顶部卡片自带状态环、剩余天数、到期时间、证书类型、覆盖域名与一键续签；其余项目以环形进度卡展示（剩余天数、状态、到期时间、签发机构、关联监控、上次巡检）
+
+## 内容自动化（收录提交、友链巡检、运营周报）
+
+后台「内容自动化」一页三个标签，全部零侵入，不需要改 Hexo 主题或加部署钩子：
+
+### 1. 收录提交：新文章自动推给搜索引擎
+
+- 定时（默认每 6 小时，可设 1–24 小时）读取站点 `sitemap.xml`（支持 `sitemapindex` 展开、CDATA 与实体转义，默认只收集与站点同 host 的 URL），与本地 `index_url` 表比对发现新文章
+- **第一次扫描**到的存量文章记为「基线」（`baseline=1`），不提交，避免开通当天把历史文章全部推一遍；之后新出现的 URL 才会推送
+- 推送引擎：
+  - **百度普通收录**：在百度搜索资源平台 → 普通收录 → API 提交拿到 token 填到后台；按 50 条一批调用 `http://data.zz.baidu.com/urls?site=<站点>&token=<token>`
+  - **IndexNow**（Bing / Yandex 等）：填 8–128 位字母数字 Key，并把 `<Key>.txt`（内容就是 Key）放到站点根目录（例如 Hexo 的 `source/<Key>.txt`）；请求带 `keyLocation` 指向 `https://<站点>/<Key>.txt`
+- 每条 URL 的百度 / IndexNow 提交状态、失败原因都落库，可看列表并「重试待提交 / 失败项」；只配置一个引擎也能用
+- 站点地址优先取本页填写值，其次「站点设置 → 站点网址」，再其次第一个启用中的 HTTPS 监控；sitemap 地址留空默认 `站点地址/sitemap.xml`
+- 接口：`GET /api/admin/index`、`PUT /api/admin/index/config`、`POST /api/admin/index/scan`、`POST /api/admin/index/submit`
+- 说明：收录提交只能加快搜索引擎发现，不保证收录结果；扫描与推送失败都会给出可读原因（例如 sitemap 404、百度 token 失效 `401`、IndexNow Key 校验失败 `403`）
+
+### 2. 友链巡检：定时检查 + 只报新异常
+
+- 定时（默认每 24 小时）检测所有**已通过**友链：站点能否访问、首页和 `/links` `/friends` `/link` 是否还带本站链接、HTTPS 证书剩余天数（`friend_link.cert_days` / `cert_expires_at`）
+- 与上一次结果比对，**只汇总新出现的异常**：上次不是 down 现在打不开 / 上次已互链现在找不到本站链接 / 证书首次进入阈值（默认 14 天，可调 1–60）；持续存在的问题不反复打扰，恢复后只在下次通知的「同期恢复 N 项」里体现
+- 异常通过已配置的通知渠道（范围需为「全部」的渠道，邮件 / Webhook 等）发一条 `friend.alert` 汇总；后台「内容自动化 → 友链巡检」可看 KPI、异常列表与「重新检测」「立即巡检」，保存设置写 `friend_inspect_enabled` / `friend_inspect_hours` / `friend_cert_alert_days`
+- 接口：`GET /api/admin/friend-inspect`、`PUT /api/admin/friend-inspect/config`、`POST /api/admin/friend-inspect/run`；原有「友情链接」页的「一键检测」保持不变（手动单条检测也会刷新证书信息）
+
+### 3. 运营周报：每周一封
+
+- 统计上一个完整自然周（昨天往前 7 天，不含今天）并与再往前 7 天对比，按 `maint_timezone`（默认 `Asia/Shanghai`）切日
+- 内容：流量（PV / UV / 真人浏览及环比、会话、平均停留、跳出率、蜘蛛/AI）、热门文章 Top 5、点赞互动（赞/收藏/有用/没用）、sitemap 中本周零访问页面、收录提交情况、友链异常与证书临期
+- 默认每周一 09:00 之后自动发送一次（同一周只自动发一次；`report_auto` / `report_weekday` / `report_hour` 可调）；也可在后台「立即发送周报」连续手动发送
+- 发送走通知渠道（`report.weekly` 事件，范围选「全部」的渠道都收到）；没有可用渠道或通知总开关关闭时给出明确错误
+- 接口：`GET /api/admin/report`（含本期预览文本与结构化数据）、`PUT /api/admin/report/config`、`POST /api/admin/report/send`
 
 ## 从 Glue 迁移
 

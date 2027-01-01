@@ -10,7 +10,8 @@
  *   2. 互动统计表（engage）
  *   3. 友链表（friends，依赖 settings）
  *   4. 流量统计表与初始密钥 / 历史回填（traffic，依赖 settings）
- *   5. 种子监控与旧版 webhook 渠道迁移（幂等，只执行一次）
+ *   5. 收录提交表（index-push）
+ *   6. 种子监控与旧版 webhook 渠道迁移（幂等，只执行一次）
  */
 
 let migrated = false;
@@ -23,6 +24,7 @@ function runMigrations() {
   require('./engage').migrate();
   require('./friends').migrate();
   require('./traffic').migrate();
+  require('./index-push').migrate();
 
   // 种子与数据迁移：保持失败不阻断启动
   db.ensureSeed();

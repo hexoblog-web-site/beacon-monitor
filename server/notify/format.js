@@ -13,6 +13,8 @@ const KIND_LABEL = {
   'cert.expiring': '证书到期提醒',
   'maintenance.start': '计划维护开始',
   'maintenance.end': '计划维护结束',
+  'friend.alert': '友链巡检异常',
+  'report.weekly': '运营周报',
   test: '测试通知',
 };
 
@@ -63,6 +65,8 @@ function buildEvent(kind, ctx = {}) {
         : `⚠️ 证书 ${cert ? cert.days : '?'} 天后到期：${cert ? cert.host : ''}`,
     'maintenance.start': `🔧 计划维护开始：${win ? win.title : ''}`,
     'maintenance.end': `✅ 计划维护结束：${win ? win.title : ''}`,
+    'friend.alert': `⚠️ 友链巡检发现 ${Array.isArray(ctx.items) ? ctx.items.length : 0} 个异常`,
+    'report.weekly': ctx.title || '📊 内容运营周报',
     test: '🔔 Beacon Monitor 测试通知',
   };
 
@@ -103,6 +107,17 @@ function buildEvent(kind, ctx = {}) {
       if (win.note) lines.push(`说明：${win.note}`);
     }
     if (ctx.affected != null) lines.push(`影响监控：${ctx.affected} 个`);
+  } else if (kind === 'friend.alert') {
+    const items = Array.isArray(ctx.items) ? ctx.items : [];
+    lines.push('友链自动巡检发现以下新异常，请及时处理：');
+    items.slice(0, 20).forEach((it) => {
+      lines.push(`- ${it.name || '友链'}（${it.url || '—'}）：${it.text || '异常'}`);
+    });
+    if (items.length > 20) lines.push(`… 另有 ${items.length - 20} 个异常，请到后台「内容自动化 → 友链巡检」查看完整列表`);
+    if (ctx.recovered) lines.push(`同期恢复：${ctx.recovered} 项`);
+    lines.push(`时间：${fmtTime(ts)}`);
+  } else if (kind === 'report.weekly') {
+    if (ctx.body) lines.push(String(ctx.body));
   } else if (kind === 'test') {
     lines.push('这是一条测试通知，收到说明渠道配置正确。');
     lines.push(`时间：${fmtTime(ts)}`);
@@ -110,7 +125,15 @@ function buildEvent(kind, ctx = {}) {
 
   const level =
     ctx.level ||
-    (kind === 'monitor.down' ? 'down' : kind === 'cert.expiring' ? (cert && cert.days <= 3 ? 'down' : 'warn') : 'info');
+    (kind === 'monitor.down'
+      ? 'down'
+      : kind === 'cert.expiring'
+        ? cert && cert.days <= 3
+          ? 'down'
+          : 'warn'
+        : kind === 'friend.alert'
+          ? 'warn'
+          : 'info');
 
   return {
     kind,

@@ -25,6 +25,9 @@ const discovery = require('./discovery');
 const traffic = require('./traffic');
 const friends = require('./friends');
 const engage = require('./engage');
+const indexPush = require('./index-push');
+const friendInspect = require('./friend-inspect');
+const weeklyReport = require('./weekly-report');
 
 const PORT = Number(process.env.PORT) || 8080;
 // 监听地址：install.sh 绑定域名后写 HOST=127.0.0.1（只让本机 nginx 反代访问）；
@@ -131,6 +134,7 @@ app.use(require('./routes/notify'));
 app.use(require('./routes/engage'));
 app.use(require('./routes/friends'));
 app.use(require('./routes/traffic'));
+app.use(require('./routes/content'));
 
 // ---------- static ----------
 app.use(express.static(PUBLIC_DIR, { extensions: ['html'], maxAge: '5m' }));
@@ -152,6 +156,10 @@ app.use((err, req, res, next) => {
 scheduler.start();
 certwatch.start();
 discovery.start();
+// 内容自动化：新文章收录提交 / 友链自动巡检 / 运营周报
+indexPush.start();
+friendInspect.start();
+weeklyReport.start();
 
 // 每 12 小时清一次过期的历史数据：心跳 checks / 通知日志（db.cleanup）+ 访客明细（engage.cleanup）
 function runDataRetentionCleanup() {

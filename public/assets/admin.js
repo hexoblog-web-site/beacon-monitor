@@ -16,6 +16,7 @@
     maintenance: { title: '计划维护', desc: '维护期内照常检测，但不再告警，也不计入可用率' },
     notify: { title: '邮件通知', desc: '设置收件邮箱与 SMTP，站点异常、恢复、证书到期和每日流量日报都会发到这个邮箱' },
     cert: { title: '证书到期', desc: 'HTTPS 证书巡检、到期提醒与一键续签；同一域名只查一次，续期后自动重置' },
+    content: { title: '内容自动化', desc: '新文章自动提交搜索引擎收录、友链自动巡检与运营周报' },
     settings: { title: '站点设置', desc: '公开状态页信息、统计开关与告警策略' },
     embed: { title: '博客接入', desc: '复制粘贴到博客即可，无需改后端' },
   };
@@ -31,6 +32,8 @@
     maintenance: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4L14 13l-3-3 3.7-3.7Z" />',
     notify: '<path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9Z" /><path d="M10 21h4" />',
     cert: '<path d="M12 3 4 6v6c0 5 3.2 8 8 9 4.8-1 8-4 8-9V6l-8-3Z" /><path d="m9 12 2 2 4-4" />',
+    content:
+      '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z" /><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z" />',
     settings:
       '<path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h6M14 18h6" /><circle cx="16" cy="6" r="2" /><circle cx="8" cy="12" r="2" /><circle cx="12" cy="18" r="2" />',
     embed: '<path d="m8 9-4 3 4 3M16 9l4 3-4 3M13 5l-2 14" />',
@@ -71,6 +74,8 @@
     setSidebarOpen(false);
     // 流量概览面板由独立脚本承载（新增模块，不影响其它面板逻辑）
     if (key === 'traffic' && window.BmTrafficAdmin) window.BmTrafficAdmin.show();
+    // 内容自动化（收录提交 / 友链巡检 / 运营周报）同样是独立脚本
+    if (key === 'content' && window.BmContentAdmin) window.BmContentAdmin.show();
     if (opts.hash !== false && location.hash !== '#' + key) {
       history.replaceState(null, '', '#' + key);
     }

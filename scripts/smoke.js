@@ -158,6 +158,12 @@ async function main() {
       ['GET', '/api/admin/friends'],
       ['GET', '/api/admin/traffic/overview'],
       ['PUT', '/api/admin/traffic/settings'],
+      ['GET', '/api/admin/index'],
+      ['POST', '/api/admin/index/scan'],
+      ['GET', '/api/admin/friend-inspect'],
+      ['POST', '/api/admin/friend-inspect/run'],
+      ['GET', '/api/admin/report'],
+      ['POST', '/api/admin/report/send'],
     ];
     let guardOk = true;
     for (const [m, u] of guardCases) {
@@ -276,10 +282,48 @@ async function main() {
       ['流量设置', '/api/admin/traffic/settings'],
       ['发现状态', '/api/admin/discover'],
       ['证书状态', '/api/admin/cert'],
+      ['收录提交', '/api/admin/index'],
+      ['友链巡检', '/api/admin/friend-inspect'],
+      ['运营周报', '/api/admin/report'],
     ]) {
       const res = await req('GET', url, { auth: true });
       record(`GET ${url}（${name}）`, res.status === 200, `HTTP ${res.status}`);
     }
+
+    // 内容自动化：配置校验、周报预览与发送（无渠道时返回可读错误）
+    const badIdx = await req('PUT', '/api/admin/index/config', { auth: true, body: { bing_key: 'short' } });
+    record('收录提交 IndexNow Key 校验', badIdx.status === 400, `HTTP ${badIdx.status}`);
+    const savedIdx = await req('PUT', '/api/admin/index/config', {
+      auth: true,
+      body: { baidu_token: 'smoke-token', bing_key: 'smoke-key-1234', interval_hours: 6, auto: true },
+    });
+    const savedIdxJson = await savedIdx.json();
+    record(
+      '收录提交配置保存',
+      savedIdx.status === 200 && savedIdxJson.config?.baidu_token === 'smoke-token' && savedIdxJson.counts?.total === 0,
+      `HTTP ${savedIdx.status}`
+    );
+    const idxScan = await req('POST', '/api/admin/index/scan', { auth: true });
+    const idxScanJson = await idxScan.json();
+    record('收录提交扫描（无站点地址时给出可读提示）', idxScan.status === 200 && idxScanJson.ok === false && idxScanJson.error, JSON.stringify(idxScanJson).slice(0, 80));
+
+    const insCfg = await req('PUT', '/api/admin/friend-inspect/config', { auth: true, body: { hours: 12, cert_alert_days: 14 } });
+    const insCfgJson = await insCfg.json();
+    record('友链巡检配置保存', insCfg.status === 200 && insCfgJson.config?.hours === 12, `HTTP ${insCfg.status}`);
+
+    const report = await (await req('GET', '/api/admin/report', { auth: true })).json();
+    record(
+      '运营周报预览结构完整',
+      Boolean(report.preview && report.preview.title && report.preview.text && report.preview.data),
+      report.preview?.title || ''
+    );
+    const repSend = await req('POST', '/api/admin/report/send', { auth: true });
+    const repSendJson = await repSend.json();
+    record(
+      '未配置通知渠道时手动发周报返回可读错误',
+      repSend.status === 200 && repSendJson.result?.ok === false && /渠道/.test(repSendJson.result?.error || ''),
+      repSendJson.result?.error || ''
+    );
 
     const del = await req('DELETE', `/api/admin/monitors/${id}`, { auth: true });
     record('删除监控项', del.status === 200, `HTTP ${del.status}`);

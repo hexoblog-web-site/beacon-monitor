@@ -10,6 +10,7 @@
 const crypto = require('crypto');
 const { db, getSetting } = require('./db');
 const feed = require('./feed');
+const { getCertInfo } = require('./checker');
 const { parseLinkYml } = require('./link-yml');
 
 const POST_PER_FRIEND = 20;
@@ -63,6 +64,13 @@ CREATE INDEX IF NOT EXISTS idx_friend_post_link ON friend_post (link_id);
   }
   if (!cols.includes('site_error')) {
     db.exec('ALTER TABLE friend_link ADD COLUMN site_error TEXT');
+  }
+  // 友链站点证书：巡检时顺带读一次 TLS 证书，临近过期算异常
+  if (!cols.includes('cert_days')) {
+    db.exec('ALTER TABLE friend_link ADD COLUMN cert_days INTEGER');
+  }
+  if (!cols.includes('cert_expires_at')) {
+    db.exec('ALTER TABLE friend_link ADD COLUMN cert_expires_at INTEGER');
   }
   // 历史数据：从 note 里的「分组:X」回填（仅处理仍是默认分组的行，幂等可重复执行）
   const rows = db
@@ -475,31 +483,45 @@ function stripHost(raw) {
     .toLowerCase();
 }
 
-/** 站点是否存在（首页可访问）+ 首页 / 友链页是否带本站链接；不抓 RSS */
+/** 站点是否存在（首页可访问）+ 首页 / 友链页是否带本站链接 + HTTPS 证书剩余天数；不抓 RSS */
 async function checkSiteAndBackLink(siteUrl, myHost) {
   let origin;
   try {
     origin = new URL(siteUrl).origin;
   } catch {
-    return { site: 'down', siteError: '地址不合法', mutual: null };
+    return { site: 'down', siteError: '地址不合法', mutual: null, certDays: null, certExpiresAt: null };
   }
+  // 证书检测与页面抓取并行，HTTPS 才有结果；失败不影响站点可达性判断
+  const certPromise = getCertInfo(origin + '/').catch(() => null);
   const bare = stripHost(myHost);
+  let out;
   try {
     const home = await feed.fetchText(origin + '/', 8000);
-    if (!bare) return { site: 'ok', siteError: null, mutual: null };
-    if (home.toLowerCase().includes(bare)) return { site: 'ok', siteError: null, mutual: true };
-    for (const page of ['/links/', '/friends/', '/link/']) {
-      try {
-        const html = await feed.fetchText(origin + page, 7000);
-        if (html.toLowerCase().includes(bare)) return { site: 'ok', siteError: null, mutual: true };
-      } catch {
-        /* 换下一个 */
+    if (!bare) out = { site: 'ok', siteError: null, mutual: null };
+    else if (home.toLowerCase().includes(bare)) out = { site: 'ok', siteError: null, mutual: true };
+    else {
+      out = { site: 'ok', siteError: null, mutual: false };
+      for (const page of ['/links/', '/friends/', '/link/']) {
+        try {
+          const html = await feed.fetchText(origin + page, 7000);
+          if (html.toLowerCase().includes(bare)) {
+            out.mutual = true;
+            break;
+          }
+        } catch {
+          /* 换下一个 */
+        }
       }
     }
-    return { site: 'ok', siteError: null, mutual: false };
   } catch (err) {
-    return { site: 'down', siteError: cleanStr(err.message || '无法访问', 200), mutual: null };
+    out = { site: 'down', siteError: cleanStr(err.message || '无法访问', 200), mutual: null };
   }
+  const cert = await certPromise;
+  return {
+    ...out,
+    certDays: cert && Number.isFinite(Number(cert.days)) ? Number(cert.days) : null,
+    certExpiresAt: cert && cert.expiresAt ? cert.expiresAt : null,
+  };
 }
 
 /** 单条检测：站点可访问性 + 互链 + 发现 feed，一次搞定，结果落库 */
@@ -520,6 +542,8 @@ async function check(id) {
     checked_at: Date.now(),
     site_state: site.site,
     site_error: site.siteError,
+    cert_days: site.certDays ?? null,
+    cert_expires_at: site.certExpiresAt ?? null,
     rss: found.feedUrl || link.rss || null,
     feed_state: found.error ? (noFeed ? 'none' : 'error') : 'ok',
     feed_error: found.error ? cleanStr(found.error, 200) : null,
@@ -529,6 +553,7 @@ async function check(id) {
     `UPDATE friend_link
         SET mutual = @mutual, checked_at = @checked_at,
             site_state = @site_state, site_error = @site_error,
+            cert_days = @cert_days, cert_expires_at = @cert_expires_at,
             rss = @rss, feed_state = @feed_state, feed_error = @feed_error
       WHERE id = @id`
   ).run(patch);
@@ -542,6 +567,8 @@ async function check(id) {
     mutual: site.mutual,
     site: site.site,
     siteError: site.siteError,
+    certDays: site.certDays,
+    certExpiresAt: site.certExpiresAt,
     hostMissing: !host,
     feedUrl: found.feedUrl || null,
     posts: found.posts?.length || 0,
@@ -562,9 +589,17 @@ async function checkAll() {
       const res = await checkSiteAndBackLink(link.url, host);
       db.prepare(
         `UPDATE friend_link
-            SET mutual = ?, checked_at = ?, site_state = ?, site_error = ?
+            SET mutual = ?, checked_at = ?, site_state = ?, site_error = ?, cert_days = ?, cert_expires_at = ?
           WHERE id = ?`
-      ).run(res.mutual === null ? null : res.mutual ? 1 : 0, Date.now(), res.site, res.siteError, link.id);
+      ).run(
+        res.mutual === null ? null : res.mutual ? 1 : 0,
+        Date.now(),
+        res.site,
+        res.siteError,
+        res.certDays ?? null,
+        res.certExpiresAt ?? null,
+        link.id
+      );
       return { id: link.id, name: link.name, url: link.url, ...res };
     });
     return {

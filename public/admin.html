@@ -86,6 +86,12 @@
             <span>证书到期</span>
           </button>
 
+          <p class="sidebar-label">内容运营</p>
+          <button class="sidebar-item" type="button" data-panel-btn="content">
+            <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z" /><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z" /></svg>
+            <span>内容自动化</span>
+          </button>
+
           <p class="sidebar-label">站点</p>
           <button class="sidebar-item" type="button" data-panel-btn="settings">
             <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h6M14 18h6" /><circle cx="16" cy="6" r="2" /><circle cx="8" cy="12" r="2" /><circle cx="12" cy="18" r="2" /></svg>
@@ -1642,6 +1648,206 @@
     </section>
     </section>
 
+    <section class="admin-panel" data-panel="content" id="panel-content" hidden>
+      <div class="sgt-wrap">
+        <div class="sgt-tabs" id="contentTabs" role="tablist" aria-label="内容自动化">
+          <button class="tf-tab on is-active" type="button" role="tab" aria-selected="true" data-content-tab="index">收录提交</button>
+          <button class="tf-tab" type="button" role="tab" aria-selected="false" data-content-tab="inspector">友链巡检</button>
+          <button class="tf-tab" type="button" role="tab" aria-selected="false" data-content-tab="report">运营周报</button>
+        </div>
+
+        <!-- 收录提交 -->
+        <div data-content-pane="index">
+          <div class="sgt-kpis sgt-kpis-5" id="idxKpis"></div>
+
+          <div class="sgt-card">
+            <div class="sgt-card-title">收录提交设置
+              <small>零侵入：定时读 sitemap 发现新文章，自动提交百度与 IndexNow</small>
+              <div class="sgt-head-act">
+                <button class="sgt-btn sgt-btn-sm" id="idxSaveBtn" type="button">保存设置</button>
+                <button class="sgt-btn sgt-btn-primary sgt-btn-sm" id="idxScanBtn" type="button">立即扫描并提交</button>
+              </div>
+            </div>
+            <div class="content-grid2">
+              <label class="content-field">
+                <span>站点地址</span>
+                <input type="url" id="idxSite" placeholder="https://www.example.com" autocomplete="off" />
+                <small>留空则取「站点设置 → 站点网址」，再没有就取第一个 HTTPS 监控</small>
+              </label>
+              <label class="content-field">
+                <span>Sitemap 地址（可选）</span>
+                <input type="url" id="idxSitemap" placeholder="默认：站点地址/sitemap.xml" autocomplete="off" />
+                <small>Hexo 可用 hexo-generator-sitemap 生成；支持 sitemapindex 自动展开</small>
+              </label>
+              <label class="content-field">
+                <span>百度普通收录 Token</span>
+                <input type="text" id="idxBaidu" placeholder="百度搜索资源平台 → 普通收录 → API 提交" autocomplete="off" />
+                <small>必填项为站点地址与 Token；只配置一个引擎也能用</small>
+              </label>
+              <label class="content-field">
+                <span>IndexNow Key</span>
+                <input type="text" id="idxBing" placeholder="8-128 位字母数字或连字符" autocomplete="off" />
+                <small>Bing / Yandex 等：把 <code>&lt;Key&gt;.txt</code> 放到站点根目录，内容就是这串 Key</small>
+              </label>
+            </div>
+            <div class="content-switch-row">
+              <label class="content-check"><input type="checkbox" id="idxAuto" /> 自动扫描：到达间隔后自动检查 sitemap，发现新文章立即提交</label>
+              <label class="content-inline">
+                <span>扫描间隔</span>
+                <select id="idxInterval">
+                  <option value="1">每 1 小时</option>
+                  <option value="3">每 3 小时</option>
+                  <option value="6">每 6 小时</option>
+                  <option value="12">每 12 小时</option>
+                  <option value="24">每 24 小时</option>
+                </select>
+              </label>
+            </div>
+            <p class="sgt-kwhint content-hint" id="idxLastHint" style="padding:12px 0 0"></p>
+          </div>
+
+          <div class="sgt-card sgt-nopad">
+            <div class="sgt-card-title sgt-padtitle">URL 提交记录
+              <small>首次扫描到的存量文章记为「基线」不提交，之后新出现的才会推送</small>
+              <div class="sgt-head-act">
+                <button class="sgt-btn sgt-btn-sm" id="idxRetryBtn" type="button">重试待提交 / 失败项</button>
+              </div>
+            </div>
+            <div class="sgt-scroll">
+              <table class="sgt-table">
+                <thead>
+                  <tr>
+                    <th>URL</th>
+                    <th>发现时间</th>
+                    <th>类型</th>
+                    <th>百度</th>
+                    <th>IndexNow</th>
+                  </tr>
+                </thead>
+                <tbody id="idxRows">
+                  <tr><td colspan="5" class="table-empty">加载中…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="sgt-card">
+            <div class="sgt-card-title">专业提示</div>
+            <div class="sgt-kwhint" style="margin:0;padding:0">收录提交只能「加快发现」，不保证收录结果；新文章发布后百度通常几分钟内抓取，IndexNow 由 Bing 等引擎实时接收。第一次扫描不会推送任何历史文章，避免浪费配额；若 sitemap 里长时间没有新 URL，检查 Hexo 是否装了 sitemap 插件，或直接在这里填 RSS/自定义 sitemap 地址。</div>
+          </div>
+        </div>
+
+        <!-- 友链巡检 -->
+        <div data-content-pane="inspector" hidden>
+          <div class="sgt-kpis sgt-kpis-5" id="insKpis"></div>
+
+          <div class="sgt-card">
+            <div class="sgt-card-title">自动巡检设置
+              <small>定时检查已通过友链：能否访问、是否互链、HTTPS 证书剩余天数</small>
+              <div class="sgt-head-act">
+                <button class="sgt-btn sgt-btn-sm" id="insSaveBtn" type="button">保存设置</button>
+                <button class="sgt-btn sgt-btn-primary sgt-btn-sm" id="insRunBtn" type="button">立即巡检</button>
+              </div>
+            </div>
+            <div class="content-switch-row">
+              <label class="content-check"><input type="checkbox" id="insEnabled" /> 开启自动巡检</label>
+              <label class="content-inline">
+                <span>巡检间隔</span>
+                <select id="insHours">
+                  <option value="6">每 6 小时</option>
+                  <option value="12">每 12 小时</option>
+                  <option value="24">每 24 小时</option>
+                  <option value="72">每 3 天</option>
+                  <option value="168">每 7 天</option>
+                </select>
+              </label>
+              <label class="content-inline">
+                <span>证书临期阈值</span>
+                <input type="number" id="insCertDays" min="1" max="60" step="1" /> <span>天内算异常</span>
+              </label>
+            </div>
+            <p class="sgt-kwhint content-hint" id="insLastHint" style="padding:12px 0 0"></p>
+          </div>
+
+          <div class="sgt-card sgt-nopad">
+            <div class="sgt-card-title sgt-padtitle">已通过友链状态
+              <small>异常排在前面；只把「新出现」的异常汇总通知，避免反复打扰</small>
+              <div class="sgt-head-act">
+                <a class="sgt-btn sgt-btn-ghost sgt-btn-sm" href="#friends">去友情链接管理</a>
+              </div>
+            </div>
+            <div class="sgt-scroll">
+              <table class="sgt-table">
+                <thead>
+                  <tr>
+                    <th>站点</th>
+                    <th>访问</th>
+                    <th>互链</th>
+                    <th>证书</th>
+                    <th>异常原因</th>
+                    <th style="text-align:right">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="insRows">
+                  <tr><td colspan="6" class="table-empty">加载中…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="sgt-card">
+            <div class="sgt-card-title">说明</div>
+            <div class="sgt-kwhint" style="margin:0;padding:0">巡检只抓取对方首页与 /links、/friends、/link 三个常见友链页，不会打扰对方；证书检测只读取 TLS 证书有效期，不校验证书链。新出现的「无法访问 / 互链丢失 / 证书临期」会通过已配置的通知渠道（邮件、Webhook 等，范围需为「全部」）汇总成一条消息；恢复后不会单独通知，只在下次报告里体现实时状态。</div>
+          </div>
+        </div>
+
+        <!-- 运营周报 -->
+        <div data-content-pane="report" hidden>
+          <div class="sgt-card">
+            <div class="sgt-card-title">发送设置
+              <small>每周汇总一次，发到已配置的通知渠道</small>
+              <div class="sgt-head-act">
+                <button class="sgt-btn sgt-btn-sm" id="repSaveBtn" type="button">保存设置</button>
+                <button class="sgt-btn sgt-btn-primary sgt-btn-sm" id="repSendBtn" type="button">立即发送周报</button>
+              </div>
+            </div>
+            <div class="content-switch-row">
+              <label class="content-check"><input type="checkbox" id="repAuto" /> 每周自动发送</label>
+              <label class="content-inline">
+                <span>发送时间</span>
+                <select id="repWeekday">
+                  <option value="1">每周一</option>
+                  <option value="2">每周二</option>
+                  <option value="3">每周三</option>
+                  <option value="4">每周四</option>
+                  <option value="5">每周五</option>
+                  <option value="6">每周六</option>
+                  <option value="7">每周日</option>
+                </select>
+                <input type="number" id="repHour" min="0" max="23" step="1" /> <span>点之后</span>
+              </label>
+            </div>
+            <p class="sgt-kwhint content-hint" id="repLastHint" style="padding:12px 0 0"></p>
+          </div>
+
+          <div class="sgt-card sgt-nopad">
+            <div class="sgt-card-title sgt-padtitle">本期周报预览
+              <small id="repRange"></small>
+              <div class="sgt-head-act">
+                <button class="sgt-btn sgt-btn-sm" id="repRefreshBtn" type="button">刷新数据</button>
+              </div>
+            </div>
+            <div class="content-kpis" id="repKpis"></div>
+            <pre class="content-report" id="repPreview">加载中…</pre>
+          </div>
+
+          <div class="sgt-card">
+            <div class="sgt-card-title">说明</div>
+            <div class="sgt-kwhint" style="margin:0;padding:0">周报统计上周一至上周日（今天不计入）共 7 天的数据，与再往前 7 天对比。内容包含流量与趋势、热门文章 Top 5、点赞互动、sitemap 中本周零访问的页面、收录提交情况、友链异常与证书临期。发送使用「邮件通知」里的渠道，范围选「全部」的渠道都会收到。</div>
+          </div>
+        </div>
+      </div>
+    </section>
 
         <footer class="footer">
           <p class="footer-note">检测由服务器直接发起 · 状态变更时才会推送通知</p>
@@ -1859,5 +2065,6 @@
   <script src="/assets/admin-shared.js"></script>
   <script src="/assets/admin.js"></script>
   <script src="/assets/traffic-admin.js"></script>
+  <script src="/assets/content-admin.js"></script>
 </body>
 </html>
