@@ -1899,23 +1899,87 @@
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.3 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.3-3.6-8.5S9.6 5.9 12 3.5Z"/></svg>',
   };
 
-  /** 主域名卡片（顶部）：只在这里放统一续签入口（单主域）或统计程序绑定域名的续签入口 */
-  function renderCertPrimary(topo, items) {
+  /** 顶部卡片：证书概览、主域名状态、统一续签入口与巡检指标合并展示 */
+  function renderCertPrimary(topo, items, ctx = {}) {
     const box = $('#certPrimary');
     if (!box) return;
     const primaryHost = topo && topo.primary ? String(topo.primary) : '';
+    const mode = topo && topo.mode === 'multi' ? 'multi' : 'single';
+    const bands = Array.isArray(ctx.bands) ? ctx.bands : [];
+    const c = 2 * Math.PI * 50;
+
+    const runtimeChips = [];
+    if (ctx.lastCheck) runtimeChips.push(`<span class="cert-chip">上次巡检 <b>${esc(fmtDT(ctx.lastCheck))}</b></span>`);
+    runtimeChips.push(
+      ctx.enabled
+        ? `<span class="cert-chip">自动巡检 <b>每 ${esc(ctx.hours || 6)} 小时</b></span>`
+        : '<span class="cert-chip is-off">自动巡检已关闭</span>'
+    );
+    if (bands.length) runtimeChips.push(`<span class="cert-chip">提醒阈值 <b>${esc(bands.join(' / '))} 天</b></span>`);
+    runtimeChips.push(
+      ctx.tool
+        ? `<span class="cert-chip">续签工具 <b>${esc(ctx.tool)}</b></span>`
+        : '<span class="cert-chip is-off">未检测到续签工具</span>'
+    );
+
+    const metricsHtml = (m) => {
+      const rows = [
+        { tone: 'brand', label: '证书总数', value: m.total, sub: 'HTTPS 域名' },
+        { tone: 'ok', label: '正常', value: m.ok, sub: '余量充足' },
+        { tone: 'warn', label: '临期', value: m.soon, sub: bands.length ? `≤ ${bands[0]} 天` : '需留意续期' },
+        { tone: 'danger', label: '需处理', value: m.bad, sub: '过期或查询失败' },
+      ];
+      return `<div class="cert-metrics">${rows
+        .map(
+          (r) =>
+            `<div class="cert-metric" data-tone="${r.tone}"><span>${r.label}</span><b>${fmtNum(r.value || 0)}</b><small>${esc(r.sub)}</small></div>`
+        )
+        .join('')}</div>`;
+    };
+    const metrics = ctx.metrics || {
+      total: (items || []).length,
+      ok: 0,
+      soon: 0,
+      bad: 0,
+    };
+
     if (!primaryHost) {
-      box.hidden = true;
-      box.innerHTML = '';
+      const note = ctx.enabled
+        ? (items || []).length
+          ? '证书巡检暂未返回有效期，可点「立即检查」重试'
+          : '点下方「立即检查」获取证书状态'
+        : '可在「站点设置」里开启证书到期提醒';
+      box.innerHTML = `<article class="cert-hero cert-hero-merged" data-tone="unknown" data-mode="${mode}" data-host="">
+        <div class="cert-hero-top">
+          <div class="cert-hero-main">
+            <div class="cert-hero-ring" aria-hidden="true">
+              <svg viewBox="0 0 120 120">
+                <circle class="cert-node-track" cx="60" cy="60" r="50" />
+                <circle class="cert-node-value" cx="60" cy="60" r="50" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${c.toFixed(2)}" />
+              </svg>
+              <div class="cert-hero-ring-center"><b>—</b><small>待巡检</small></div>
+            </div>
+            <div class="cert-hero-copy">
+              <div class="cert-hero-tags">
+                <span class="cert-eyebrow"><i class="cert-eyebrow-dot" aria-hidden="true"></i>TLS 证书监测</span>
+              </div>
+              <h3 class="cert-hero-host">${ctx.enabled ? '等待首轮巡检' : '证书提醒已关闭'}</h3>
+              <p class="cert-hero-note">${esc(note)}</p>
+              <div class="cert-hero-chips">${runtimeChips.join('')}</div>
+            </div>
+          </div>
+        </div>
+        <div class="cert-hero-foot">${metricsHtml(metrics)}</div>
+      </article>`;
+      box.hidden = false;
       return;
     }
-    const mode = topo.mode === 'multi' ? 'multi' : 'single';
+
     const item = (items || []).find((it) => it.host === primaryHost) || null;
     const tone = certToneOf(item);
     const knownDays = item && item.days != null;
     const absDays = knownDays ? Math.abs(Number(item.days)) : 0;
     const ratio = knownDays ? Math.max(0, Math.min(1, item.days / CERT_WINDOW_DAYS)) : 0;
-    const c = 2 * Math.PI * 50;
     const offset = (c * (1 - ratio)).toFixed(2);
     const daysText = knownDays ? (absDays > 999 ? '999+' : String(absDays)) : '—';
     const ringLabel = !knownDays ? '待确认' : item.days < 0 ? '天前过期' : '天后到期';
@@ -1945,12 +2009,10 @@
     if (item && item.subject && item.subject !== primaryHost) {
       chips.push(`<span class="cert-chip">证书主体 <b>${esc(item.subject)}</b></span>`);
     }
-    if (item && item.last_check) {
-      chips.push(`<span class="cert-chip">上次巡检 <b>${esc(fmtDT(item.last_check))}</b></span>`);
-    }
     if (knownDays && item && item.last_error) {
       chips.push(`<span class="cert-chip is-error">${esc(item.last_error)}</span>`);
     }
+    const allChips = chips.concat(runtimeChips);
 
     const busyAny = Boolean(certBusyHost);
     const renewing = certBusyHost === primaryHost;
@@ -1981,28 +2043,31 @@
           ? '续签一次，主域名证书立即更新'
           : (item && item.renew_reason) || '当前环境不支持一键续签';
 
-    box.innerHTML = `<article class="cert-hero" data-tone="${tone}" data-mode="${mode}" data-host="${esc(
+    box.innerHTML = `<article class="cert-hero cert-hero-merged" data-tone="${tone}" data-mode="${mode}" data-host="${esc(
       primaryHost
     )}">
-      <div class="cert-hero-copy">
-        <div class="cert-hero-tags">
-          <span class="cert-hero-badge">主域名</span>
-          <span class="cert-hero-source">${esc(sourceText)}</span>
-        </div>
-        <h3 class="cert-hero-host">${esc(primaryHost)}</h3>
-        <p class="cert-hero-note">${esc(note)}</p>
-        <div class="cert-hero-chips">${chips.join('')}</div>
-        ${scope}
-      </div>
-      <div class="cert-hero-side">
-        <div class="cert-hero-ring" aria-hidden="true">
-          <svg viewBox="0 0 120 120">
-            <circle class="cert-node-track" cx="60" cy="60" r="50" />
-            <circle class="cert-node-value" cx="60" cy="60" r="50" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${offset}" />
-          </svg>
-          <div class="cert-hero-ring-center">
-            <b>${esc(daysText)}</b>
-            <small>${esc(ringLabel)}</small>
+      <div class="cert-hero-top">
+        <div class="cert-hero-main">
+          <div class="cert-hero-ring" aria-hidden="true">
+            <svg viewBox="0 0 120 120">
+              <circle class="cert-node-track" cx="60" cy="60" r="50" />
+              <circle class="cert-node-value" cx="60" cy="60" r="50" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${offset}" />
+            </svg>
+            <div class="cert-hero-ring-center">
+              <b>${esc(daysText)}</b>
+              <small>${esc(ringLabel)}</small>
+            </div>
+          </div>
+          <div class="cert-hero-copy">
+            <div class="cert-hero-tags">
+              <span class="cert-eyebrow"><i class="cert-eyebrow-dot" aria-hidden="true"></i>TLS 证书监测</span>
+              <span class="cert-hero-badge">主域名</span>
+              <span class="cert-hero-source">${esc(sourceText)}</span>
+            </div>
+            <h3 class="cert-hero-host">${esc(primaryHost)}</h3>
+            <p class="cert-hero-note">${esc(note)}</p>
+            <div class="cert-hero-chips">${allChips.join('')}</div>
+            ${scope}
           </div>
         </div>
         <div class="cert-hero-action">
@@ -2010,6 +2075,7 @@
           <small>${esc(hint)}</small>
         </div>
       </div>
+      <div class="cert-hero-foot">${metricsHtml(metrics)}</div>
     </article>`;
     box.hidden = false;
   }
@@ -2120,70 +2186,17 @@
     const okCount = items.filter((it) => it.level === 'ok').length;
     const soonCount = items.filter((it) => it.level === 'warn' || it.level === 'critical').length;
     const badCount = items.filter((it) => it.level === 'expired' || it.level === 'unknown').length;
-
-    // 概览环：固定展示主域名（www 主域）的证书，不再被其他更早到期的域名顶掉
-    const known = items.filter((it) => it.days != null).sort((a, b) => a.days - b.days);
-    const primaryItem = primaryHost ? items.find((it) => it.host === primaryHost) || null : null;
-    const nearest = primaryItem || known[0] || null;
-    const ring = $('#certRing');
-    const ringValue = $('#certRingValue');
-    const circumference = 2 * Math.PI * 50;
-    const ratio = nearest ? Math.max(0, Math.min(1, nearest.days / CERT_WINDOW_DAYS)) : 0;
-    ring.dataset.level = nearest ? nearest.level : 'unknown';
-    ringValue.setAttribute('stroke-dasharray', circumference.toFixed(2));
-    ringValue.setAttribute('stroke-dashoffset', (circumference * (1 - ratio)).toFixed(2));
-    if (nearest) {
-      const absDays = Math.abs(Number(nearest.days));
-      $('#certRingDays').textContent = absDays > 999 ? '999+' : String(absDays);
-      $('#certRingLabel').textContent = nearest.days < 0 ? '天前过期' : '天后到期';
-      $('#certNearestHost').textContent = nearest.host;
-      const exp = certFmtDate(nearest.expires_at);
-      const issuer = nearest.issuer ? ` · 签发 ${nearest.issuer}` : '';
-      $('#certNearestNote').textContent =
-        nearest.days < 0
-          ? `已于 ${exp} 过期，建议立即续签`
-          : `将于 ${exp} 到期${issuer}`;
-    } else {
-      $('#certRingDays').textContent = '—';
-      $('#certRingLabel').textContent = primaryItem ? '待确认' : '主域名到期';
-      $('#certNearestHost').textContent = items.length ? '暂无可解析的证书' : enabled ? '等待首轮巡检' : '证书提醒已关闭';
-      $('#certNearestNote').textContent = items.length
-        ? '证书巡检暂未返回有效期，可点「立即检查」重试'
-        : enabled
-          ? '点下方「立即检查」获取证书状态'
-          : '可在「站点设置」里开启证书到期提醒';
-    }
-
-    const chips = [];
-    chips.push(
-      enabled
-        ? `<span class="cert-chip">自动巡检 <b>每 ${esc(hours)} 小时</b></span>`
-        : '<span class="cert-chip is-off">自动巡检已关闭</span>'
-    );
-    if (bands.length) chips.push(`<span class="cert-chip">提醒阈值 <b>${esc(bands.join(' / '))} 天</b></span>`);
-    chips.push(
-      tool
-        ? `<span class="cert-chip">续签工具 <b>${esc(tool)}</b></span>`
-        : '<span class="cert-chip is-off">未检测到续签工具</span>'
-    );
     const lastCheck = items.reduce((m, it) => Math.max(m, Number(it.last_check) || 0), 0);
-    if (lastCheck) chips.push(`<span class="cert-chip">上次巡检 <b>${esc(fmtDT(lastCheck))}</b></span>`);
-    $('#certChips').innerHTML = chips.join('');
+    const circumference = 2 * Math.PI * 50;
 
-    const metrics = [
-      { tone: 'brand', label: '证书总数', value: items.length, sub: 'HTTPS 域名' },
-      { tone: 'ok', label: '正常', value: okCount, sub: '余量充足' },
-      { tone: 'warn', label: '临期', value: soonCount, sub: bands.length ? `≤ ${bands[0]} 天` : '需留意续期' },
-      { tone: 'danger', label: '需处理', value: badCount, sub: '过期或查询失败' },
-    ];
-    $('#certMetrics').innerHTML = metrics
-      .map(
-        (m) =>
-          `<div class="cert-metric" data-tone="${m.tone}"><span>${m.label}</span><b>${fmtNum(m.value)}</b><small>${esc(m.sub)}</small></div>`
-      )
-      .join('');
-
-    renderCertPrimary(topo, items);
+    renderCertPrimary(topo, items, {
+      enabled,
+      hours,
+      bands,
+      tool,
+      lastCheck,
+      metrics: { total: items.length, ok: okCount, soon: soonCount, bad: badCount },
+    });
     renderCertTopology(topo, items);
 
     const listed = items.filter((it) => it.host !== primaryHost);

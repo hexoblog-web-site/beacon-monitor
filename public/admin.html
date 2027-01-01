@@ -1162,34 +1162,7 @@
 
     <section class="admin-panel" data-panel="cert" id="panel-cert" hidden>
     <!-- 证书 -->
-    <section class="cert-overview" id="certOverview" aria-label="证书巡检概览">
-      <div class="cert-gauges">
-        <div class="cert-ring" id="certRing" data-level="unknown" aria-hidden="true">
-          <svg viewBox="0 0 120 120">
-            <circle class="cert-ring-track" cx="60" cy="60" r="50" />
-            <circle class="cert-ring-value" id="certRingValue" cx="60" cy="60" r="50" stroke-dasharray="314.16" stroke-dashoffset="314.16" />
-          </svg>
-          <div class="cert-ring-center">
-            <b id="certRingDays">—</b>
-            <small id="certRingLabel">最近到期</small>
-          </div>
-        </div>
-        <div class="cert-overview-copy">
-          <span class="cert-eyebrow"><i class="cert-eyebrow-dot" aria-hidden="true"></i>TLS 证书监测</span>
-          <h2 id="certNearestHost">等待首轮巡检</h2>
-          <p id="certNearestNote">巡检完成后，这里会显示最近到期的那张证书</p>
-          <div class="cert-chips" id="certChips"></div>
-        </div>
-      </div>
-      <div class="cert-metrics" id="certMetrics">
-        <div class="cert-metric" data-tone="brand"><span>证书总数</span><b>—</b><small>HTTPS 域名</small></div>
-        <div class="cert-metric" data-tone="ok"><span>正常</span><b>—</b><small>余量充足</small></div>
-        <div class="cert-metric" data-tone="warn"><span>临期</span><b>—</b><small>需留意续期</small></div>
-        <div class="cert-metric" data-tone="danger"><span>需处理</span><b>—</b><small>过期或查询失败</small></div>
-      </div>
-    </section>
-
-    <section class="cert-primary" id="certPrimary" aria-label="主域名证书" hidden></section>
+    <section class="cert-primary" id="certPrimary" aria-label="证书概览与主域名证书" hidden></section>
 
     <section class="cert-topology" id="certTopology" aria-label="证书结构建议" hidden></section>
 

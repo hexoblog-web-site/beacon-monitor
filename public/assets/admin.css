@@ -2467,3 +2467,49 @@ html[data-theme="dark"] .pill-maintenance { background: rgba(96, 165, 250, 0.16)
   background: color-mix(in srgb, var(--tone-c) 8%, transparent);
   color: var(--text-2);
 }
+
+/* ============================================================
+   证书：顶部概览与主域名卡片合并
+   ============================================================ */
+.cert-hero-merged { display: block; }
+.cert-hero-top {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px 28px;
+  flex-wrap: wrap;
+}
+.cert-hero-main {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex: 1 1 480px;
+  min-width: 0;
+}
+.cert-hero-main .cert-hero-copy { flex: 1 1 auto; }
+.cert-hero-tags .cert-eyebrow { margin: 0; }
+.cert-hero-merged .cert-hero-action { max-width: 230px; }
+.cert-hero-foot {
+  position: relative;
+  z-index: 1;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px dashed var(--border);
+}
+.cert-hero-foot .cert-metrics {
+  width: 100%;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.cert-hero-foot .cert-metric {
+  padding: 10px 12px 10px 14px;
+  background: color-mix(in srgb, var(--card) 78%, transparent);
+}
+
+@media (max-width: 689px) {
+  .cert-hero-main { flex-wrap: wrap; }
+  .cert-hero-merged .cert-hero-action { max-width: none; width: 100%; }
+  .cert-hero-foot { margin-top: 14px; padding-top: 14px; }
+  .cert-hero-foot .cert-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
