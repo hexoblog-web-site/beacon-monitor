@@ -21,11 +21,13 @@ let sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>
 
 const calls = { baidu: [], indexnow: [], baiduFail: false };
 let port = 0;
+let localSitemapXml = '';
 
 const server = http.createServer((req, res) => {
   if (req.url === '/sitemap.xml') {
     res.writeHead(200, { 'content-type': 'application/xml' });
-    return res.end(sitemapXml);
+    const host = String(req.headers.host || '');
+    return res.end(host.startsWith('localhost') ? localSitemapXml : sitemapXml);
   }
   let body = '';
   req.on('data', (c) => (body += c));
@@ -65,6 +67,7 @@ test.before(async () => {
   process.env.BAIDU_SUBMIT_ENDPOINT = `http://127.0.0.1:${port}/baidu`;
   process.env.INDEXNOW_ENDPOINT = `http://127.0.0.1:${port}/indexnow`;
   sitemapXml = sitemapXml.replace(/http:\/\/127\.0\.0\.1/g, `http://127.0.0.1:${port}`);
+  localSitemapXml = `<?xml version="1.0"?><urlset><url><loc>http://localhost:${port}/local-1/</loc></url></urlset>`;
   require('../server/migrations').runMigrations();
   dbmod = require('../server/db');
   indexPush = require('../server/index-push');
@@ -196,4 +199,52 @@ test('未配置引擎时扫描只发现不提交；sitemap 缺失给出可读错
   assert.equal(missing.ok, false);
   assert.match(missing.error, /读取 sitemap 失败/);
   assert.equal(dbmod.getSetting('index_last_result').includes('ok":false'), true);
+});
+
+test('多站点隔离：只统计并提交当前站点的记录，切换站点不串台', async () => {
+  const beforeBaidu = calls.baidu.length;
+  const beforeIndexNow = calls.indexnow.length;
+  const localOrigin = `http://localhost:${port}`;
+  const oldOrigin = `http://127.0.0.1:${port}`;
+  indexPush.saveConfig({ site: localOrigin, sitemap: '', baidu_token: 'token-abc', bing_key: 'abcd-1234-efgh', auto: 1 });
+
+  // 新站点第一次扫描：虽然库里已有别的站点记录，本站首页仍记为基线不推送
+  const first = await indexPush.scan({ manual: true });
+  assert.equal(first.ok, true, first.error);
+  assert.equal(first.found, 1);
+  assert.equal(first.added, 1);
+  assert.equal(first.baseline_added, 1);
+  assert.equal(calls.baidu.length, beforeBaidu);
+  assert.equal(calls.indexnow.length, beforeIndexNow);
+
+  // 其它站点留一条待提交记录：不应出现在当前站点统计/列表，也不会被提交
+  dbmod.db
+    .prepare(
+      `INSERT INTO index_url (url, site, first_seen, last_seen, baseline, baidu_state, bing_state)
+       VALUES (?, ?, ?, ?, 0, NULL, NULL)`
+    )
+    .run(`${oldOrigin}/other-pending/`, oldOrigin, Date.now(), Date.now());
+  const ov = indexPush.overview();
+  assert.equal(ov.site, localOrigin);
+  assert.equal(ov.counts.total, 1);
+  assert.equal(ov.counts.pending, 0);
+  assert.equal(ov.rows.length, 1);
+  assert.equal(ov.rows[0].url.startsWith(`${localOrigin}/`), true);
+
+  // 当前站点新增一篇：只提交本站新文章
+  localSitemapXml = localSitemapXml.replace(
+    '</urlset>',
+    `<url><loc>${localOrigin}/local-2/</loc></url></urlset>`
+  );
+  const second = await indexPush.scan({ manual: true });
+  assert.equal(second.ok, true, second.error);
+  assert.equal(second.added, 1);
+  assert.equal(second.baseline_added, 0);
+  assert.equal(second.submitted.baidu.submitted, 1);
+  assert.equal(second.submitted.bing.submitted, 1);
+  assert.deepEqual(calls.baidu[calls.baidu.length - 1].urls, [`${localOrigin}/local-2/`]);
+  assert.deepEqual(calls.indexnow[calls.indexnow.length - 1].urlList, [`${localOrigin}/local-2/`]);
+  assert.equal(calls.indexnow[calls.indexnow.length - 1].host, 'localhost');
+  assert.match(calls.baidu[calls.baidu.length - 1].query, /site=http%3A%2F%2Flocalhost/);
+  assert.equal(indexPush.overview().counts.total, 2);
 });

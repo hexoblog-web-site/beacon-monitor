@@ -11,7 +11,7 @@ const TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-weekly-report-'));
 process.env.DATA_DIR = TMP_DIR;
 
 require('../server/migrations').runMigrations();
-const { db } = require('../server/db');
+const { db, setSetting } = require('../server/db');
 const weeklyReport = require('../server/weekly-report');
 const notify = require('../server/notify');
 
@@ -77,14 +77,18 @@ function seedTraffic() {
   action.run('/2027/01/post-a/', 'like', 'v2', ms);
   action.run('/2027/01/post-a/', 'collect', 'v1', ms);
 
+  setSetting('index_site', 'https://www.example.com');
   const addIndex = db.prepare(
-    `INSERT INTO index_url (url, first_seen, last_seen, baseline, baidu_state, baidu_at, bing_state, bing_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO index_url (url, site, first_seen, last_seen, baseline, baidu_state, baidu_at, bing_state, bing_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   );
-  addIndex.run('https://www.example.com/2027/01/post-a/', ms, ms, 1, null, null, null, null);
-  addIndex.run('https://www.example.com/2027/01/post-b/', ms, ms, 1, null, null, null, null);
-  addIndex.run('https://www.example.com/2027/01/post-c/', ms, ms, 0, 'ok', ms, 'ok', ms);
-  addIndex.run('https://www.example.com/2027/01/post-d/', ms - 3 * 86400000, ms - 3 * 86400000, 0, 'fail', ms, null, null);
+  const origin = 'https://www.example.com';
+  addIndex.run(`${origin}/2027/01/post-a/`, origin, ms, ms, 1, null, null, null, null);
+  addIndex.run(`${origin}/2027/01/post-b/`, origin, ms, ms, 1, null, null, null, null);
+  addIndex.run(`${origin}/2027/01/post-c/`, origin, ms, ms, 0, 'ok', ms, 'ok', ms);
+  addIndex.run(`${origin}/2027/01/post-d/`, origin, ms - 3 * 86400000, ms - 3 * 86400000, 0, 'fail', ms, null, null);
+  // 其他站点的记录不应计入本周报
+  addIndex.run('https://other.example.org/2027/01/post-x/', 'https://other.example.org', ms, ms, 0, 'ok', ms, 'ok', ms);
 
   const addFriend = db.prepare(
     `INSERT INTO friend_link (name, url, status, site_state, mutual, cert_days, created_at)

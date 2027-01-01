@@ -84,6 +84,7 @@
     ].join('');
 
     $('#idxSite').value = d.config.site || '';
+    $('#idxSite').placeholder = d.site ? `默认取自站点设置：${d.site}` : 'https://www.example.com';
     $('#idxSitemap').value = d.config.sitemap || '';
     $('#idxBaidu').value = d.config.baidu_token || '';
     $('#idxBing').value = d.config.bing_key || '';
@@ -91,8 +92,13 @@
     setSelect($('#idxInterval'), d.config.interval_hours || 6);
 
     const parts = [];
-    if (d.site) parts.push(`当前站点：${d.site}${d.sitemap ? ` · sitemap：${d.sitemap}` : ''}`);
-    else parts.push('尚未确定站点地址：请填写上方「站点地址」，或到「站点设置」填写站点网址');
+    if (d.site) {
+      parts.push(
+        `当前站点：${d.site}${d.config.site ? '' : '（取自站点设置）'}${d.sitemap ? ` · sitemap：${d.sitemap}` : ''}`
+      );
+    } else {
+      parts.push('尚未确定站点地址：请填写上方「站点地址」，或到「站点设置」填写站点网址');
+    }
     if (d.last) {
       if (d.last.ok) {
         parts.push(

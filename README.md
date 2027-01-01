@@ -979,6 +979,7 @@ https://status.你的域名/apply
   - **IndexNow**（Bing / Yandex 等）：填 8–128 位字母数字 Key，并把 `<Key>.txt`（内容就是 Key）放到站点根目录（例如 Hexo 的 `source/<Key>.txt`）；请求带 `keyLocation` 指向 `https://<站点>/<Key>.txt`
 - 每条 URL 的百度 / IndexNow 提交状态、失败原因都落库，可看列表并「重试待提交 / 失败项」；只配置一个引擎也能用
 - 站点地址优先取本页填写值，其次「站点设置 → 站点网址」，再其次第一个启用中的 HTTPS 监控；sitemap 地址留空默认 `站点地址/sitemap.xml`
+- 记录按站点归属（`index_url.site`）：切换站点后，列表、统计、待提交推送与运营周报只针对当前站点，旧站点记录保留不删也不串台；新站点第一次扫描同样记为基线不提交
 - 接口：`GET /api/admin/index`、`PUT /api/admin/index/config`、`POST /api/admin/index/scan`、`POST /api/admin/index/submit`
 - 说明：收录提交只能加快搜索引擎发现，不保证收录结果；扫描与推送失败都会给出可读原因（例如 sitemap 404、百度 token 失效 `401`、IndexNow Key 校验失败 `403`）
 

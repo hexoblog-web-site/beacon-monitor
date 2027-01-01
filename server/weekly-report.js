@@ -18,6 +18,7 @@ const { db, getSetting, setSetting } = require('./db');
 const traffic = require('./traffic');
 const friends = require('./friends');
 const notify = require('./notify');
+const indexPush = require('./index-push');
 
 function clampInt(value, min, max, fallback) {
   const n = Math.round(Number(value));
@@ -209,8 +210,13 @@ function buildReport({ now = Date.now() } = {}) {
     useless: Number(eng.useless) || 0,
   };
 
-  // 零访问页面：sitemap（index_url）里本周没有真人访问记录的页面
-  const siteUrls = db.prepare('SELECT url FROM index_url ORDER BY first_seen ASC, id ASC').all().map((r) => r.url);
+  // 零访问页面：sitemap（index_url）里本周没有真人访问记录的页面（只统计当前站点）
+  const indexSite = indexPush.resolveSite();
+  const indexOrigin = indexSite ? indexSite.origin : '';
+  const siteUrls = db
+    .prepare('SELECT url FROM index_url WHERE site = ? ORDER BY first_seen ASC, id ASC')
+    .all(indexOrigin)
+    .map((r) => r.url);
   const visitedRows = db
     .prepare("SELECT DISTINCT url FROM traffic_log WHERE day BETWEEN ? AND ? AND ua_type = 'human'")
     .all(start, end)
@@ -235,19 +241,19 @@ function buildReport({ now = Date.now() } = {}) {
     sample: zeroUrls.slice(0, 5),
   };
 
-  // 收录提交（ms 时间戳）
+  // 收录提交（ms 时间戳；只统计当前站点）
   const indexRow =
     db
       .prepare(
         `SELECT
-           (SELECT COUNT(*) FROM index_url) AS total,
-           (SELECT COUNT(*) FROM index_url WHERE first_seen >= ? AND first_seen < ?) AS new_urls,
-           (SELECT COUNT(*) FROM index_url WHERE baidu_state = 'ok' AND baidu_at >= ? AND baidu_at < ?) AS baidu_ok,
-           (SELECT COUNT(*) FROM index_url WHERE bing_state = 'ok' AND bing_at >= ? AND bing_at < ?) AS bing_ok,
-           (SELECT COUNT(*) FROM index_url WHERE baseline = 0 AND COALESCE(baidu_state, '') <> 'ok' AND COALESCE(bing_state, '') <> 'ok') AS pending,
-           (SELECT COUNT(*) FROM index_url WHERE baidu_state = 'fail' OR bing_state = 'fail') AS failed`
+           (SELECT COUNT(*) FROM index_url WHERE site = @site) AS total,
+           (SELECT COUNT(*) FROM index_url WHERE site = @site AND first_seen >= @from AND first_seen < @to) AS new_urls,
+           (SELECT COUNT(*) FROM index_url WHERE site = @site AND baidu_state = 'ok' AND baidu_at >= @from AND baidu_at < @to) AS baidu_ok,
+           (SELECT COUNT(*) FROM index_url WHERE site = @site AND bing_state = 'ok' AND bing_at >= @from AND bing_at < @to) AS bing_ok,
+           (SELECT COUNT(*) FROM index_url WHERE site = @site AND baseline = 0 AND COALESCE(baidu_state, '') <> 'ok' AND COALESCE(bing_state, '') <> 'ok') AS pending,
+           (SELECT COUNT(*) FROM index_url WHERE site = @site AND (baidu_state = 'fail' OR bing_state = 'fail')) AS failed`
       )
-      .get(fromTs, toTs, fromTs, toTs, fromTs, toTs) || {};
+      .get({ site: indexOrigin, from: fromTs, to: toTs }) || {};
   const index = {
     total: Number(indexRow.total) || 0,
     new_urls: Number(indexRow.new_urls) || 0,

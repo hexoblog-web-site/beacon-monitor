@@ -29,6 +29,7 @@ function migrateSchema() {
 CREATE TABLE IF NOT EXISTS index_url (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   url         TEXT    NOT NULL UNIQUE,
+  site        TEXT    NOT NULL DEFAULT '',
   first_seen  INTEGER NOT NULL,
   last_seen   INTEGER NOT NULL,
   baseline    INTEGER NOT NULL DEFAULT 0,
@@ -46,6 +47,26 @@ CREATE INDEX IF NOT EXISTS idx_index_url_base  ON index_url (baseline);
 
 function migrate() {
   migrateSchema();
+  // 记录归属到站点（origin），不同站点的收录记录互不展示、互不提交
+  const cols = db.prepare('PRAGMA table_info(index_url)').all().map((c) => c.name);
+  if (!cols.includes('site')) {
+    db.exec("ALTER TABLE index_url ADD COLUMN site TEXT NOT NULL DEFAULT ''");
+    const rows = db.prepare('SELECT id, url FROM index_url').all();
+    const upd = db.prepare('UPDATE index_url SET site = ? WHERE id = ?');
+    const tx = db.transaction(() => {
+      for (const r of rows) {
+        let origin = '';
+        try {
+          origin = new URL(r.url).origin;
+        } catch {
+          /* 非法 URL 留空，不参与任何站点 */
+        }
+        if (origin) upd.run(origin, r.id);
+      }
+    });
+    tx();
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_index_url_site ON index_url (site, first_seen)');
 }
 
 // ---------- 配置 ----------
@@ -379,14 +400,15 @@ async function submitPending() {
     if (!cfg.baidu_token && !cfg.bing_key) {
       return { skipped: true, reason: '未配置百度 Token 或 IndexNow Key，已发现的新 URL 会先记为待提交' };
     }
+    const siteKey = site.origin;
     if (cfg.baidu_token) {
       const rows = db
         .prepare(
           `SELECT url FROM index_url
-            WHERE baseline = 0 AND (baidu_state IS NULL OR baidu_state = 'fail')
+            WHERE site = ? AND baseline = 0 AND (baidu_state IS NULL OR baidu_state = 'fail')
             ORDER BY first_seen ASC, id ASC LIMIT 100`
         )
-        .all();
+        .all(siteKey);
       out.baidu = rows.length
         ? await submitBaidu(rows.map((r) => r.url), site, cfg.baidu_token)
         : { engine: 'baidu', submitted: 0, failed: 0, error: null, note: '没有待提交的 URL' };
@@ -395,10 +417,10 @@ async function submitPending() {
       const rows = db
         .prepare(
           `SELECT url FROM index_url
-            WHERE baseline = 0 AND (bing_state IS NULL OR bing_state = 'fail')
+            WHERE site = ? AND baseline = 0 AND (bing_state IS NULL OR bing_state = 'fail')
             ORDER BY first_seen ASC, id ASC LIMIT 100`
         )
-        .all();
+        .all(siteKey);
       out.bing = rows.length
         ? await submitIndexNow(rows.map((r) => r.url), site, cfg.bing_key)
         : { engine: 'indexnow', submitted: 0, failed: 0, error: null, note: '没有待提交的 URL' };
@@ -449,10 +471,11 @@ async function scan({ manual = true } = {}) {
     }
 
     const now = Date.now();
-    const existing = new Set(db.prepare('SELECT url FROM index_url').all().map((r) => r.url));
+    const siteKey = site.origin;
+    const existing = new Set(db.prepare('SELECT url FROM index_url WHERE site = ?').all(siteKey).map((r) => r.url));
     const hadAny = existing.size > 0;
     const insert = db.prepare(
-      'INSERT OR IGNORE INTO index_url (url, first_seen, last_seen, baseline) VALUES (?, ?, ?, ?)'
+      'INSERT OR IGNORE INTO index_url (url, site, first_seen, last_seen, baseline) VALUES (?, ?, ?, ?, ?)'
     );
     const touch = db.prepare('UPDATE index_url SET last_seen = ? WHERE url = ?');
     let added = 0;
@@ -463,9 +486,9 @@ async function scan({ manual = true } = {}) {
           touch.run(now, u);
           continue;
         }
-        // 第一次扫描（库里还没有任何记录）时把存量文章都记为 baseline，不推送
+        // 该站点第一次扫描时把存量文章都记为 baseline，不推送
         const baseline = hadAny ? 0 : 1;
-        const info = insert.run(u, now, now, baseline);
+        const info = insert.run(u, siteKey, now, now, baseline);
         if (info.changes) {
           added += 1;
           if (baseline) baselineAdded += 1;
@@ -505,6 +528,7 @@ async function scan({ manual = true } = {}) {
 function overview() {
   const site = resolveSite();
   const cfg = config();
+  const siteKey = site ? site.origin : '';
   const agg =
     db
       .prepare(
@@ -515,15 +539,15 @@ function overview() {
                 COALESCE(SUM(baidu_state = 'fail'), 0) AS baidu_fail,
                 COALESCE(SUM(bing_state = 'ok'), 0) AS bing_ok,
                 COALESCE(SUM(bing_state = 'fail'), 0) AS bing_fail
-           FROM index_url`
+           FROM index_url WHERE site = ?`
       )
-      .get() || {};
+      .get(siteKey) || {};
   const rows = db
     .prepare(
       `SELECT url, first_seen, last_seen, baseline, baidu_state, baidu_at, baidu_error, bing_state, bing_at, bing_error
-         FROM index_url ORDER BY first_seen DESC, id DESC LIMIT 200`
+         FROM index_url WHERE site = ? ORDER BY first_seen DESC, id DESC LIMIT 200`
     )
-    .all();
+    .all(siteKey);
   return {
     site: site ? site.origin : '',
     sitemap: site ? sitemapUrl(site) : '',
