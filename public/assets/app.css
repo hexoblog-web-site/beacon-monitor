@@ -707,16 +707,27 @@ html[data-embed="1"] body { background: transparent; }
 
 /* ---------- 计划维护 ---------- */
 
-.pill-maintenance {
-  background: rgba(37, 99, 235, 0.1);
-  color: #2563eb;
+.maint-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(37, 99, 235, 0.18);
+  background: rgba(37, 99, 235, 0.08);
+  color: #1d4ed8;
+  font-size: 13px;
+  line-height: 1.55;
 }
-html[data-theme="dark"] .pill-maintenance {
-  background: rgba(96, 165, 250, 0.16);
-  color: #93c5fd;
+.maint-banner-icon { flex: none; }
+.maint-banner-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.maint-banner-item { display: block; word-break: break-word; }
+html[data-theme="dark"] .maint-banner {
+  border-color: rgba(96, 165, 250, 0.24);
+  background: rgba(96, 165, 250, 0.12);
+  color: #bfdbfe;
 }
-
-.card.is-maint::before { background: #2563eb; }
 
 .hb-bar.maint { background: #93c5fd; opacity: 0.9; }
 html[data-theme="dark"] .hb-bar.maint { background: #3b82f6; }
@@ -733,13 +744,4 @@ html[data-theme="dark"] .hb-bar.maint { background: #3b82f6; }
 html[data-theme="dark"] .maint-note {
   background: rgba(96, 165, 250, 0.12);
   color: #93c5fd;
-}
-
-.group-count.is-maint {
-  color: #2563eb;
-  background: rgba(37, 99, 235, 0.1);
-}
-html[data-theme="dark"] .group-count.is-maint {
-  color: #93c5fd;
-  background: rgba(96, 165, 250, 0.14);
 }

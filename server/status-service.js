@@ -33,7 +33,8 @@ async function buildPublicMonitor(m, now, withCert = true) {
     url,
     internal: url === '',
     group: m.group_name,
-    status: mw ? 'maintenance' : rawStatus,
+    // 维护窗口只作叠加标记：状态始终是真实检测结果，不被维护窗口覆盖
+    status: rawStatus,
     rawStatus,
     maintenance: mw
       ? { active: true, title: mw.title, startsAt: mw.occStart, until: mw.occEnd, note: mw.note || null }
@@ -80,7 +81,19 @@ async function buildStatus() {
 
   const up = items.filter((m) => m.status === 'up' || m.status === 'slow').length;
   const down = items.filter((m) => m.status === 'down').length;
-  const maint = items.filter((m) => m.status === 'maintenance').length;
+  // maintenance 是叠加计数（有多少项处于维护窗口内），不参与 up/down/unknown 的划分
+  const maintained = items.filter((m) => m.maintenance && m.maintenance.active);
+
+  // 活跃维护窗口按（标题 + 起止）去重，供状态页顶部横幅展示
+  const windows = new Map();
+  for (const m of maintained) {
+    const w = m.maintenance;
+    const key = `${w.title}|${w.startsAt}|${w.until}`;
+    if (!windows.has(key)) {
+      windows.set(key, { title: w.title, startsAt: w.startsAt, until: w.until, note: w.note || null, count: 0 });
+    }
+    windows.get(key).count += 1;
+  }
 
   return {
     site: {
@@ -92,14 +105,16 @@ async function buildStatus() {
       total: items.length,
       up,
       down,
-      maintenance: maint,
-      unknown: items.length - up - down - maint,
+      maintenance: maintained.length,
+      unknown: items.length - up - down,
     },
+    maintenanceWindows: [...windows.values()],
     groups: groups.map((g) => ({
       ...g,
       up: g.monitors.filter((m) => m.status === 'up' || m.status === 'slow').length,
+      pending: g.monitors.filter((m) => m.status === 'pending').length,
       total: g.monitors.length,
-      maintenance: g.monitors.filter((m) => m.status === 'maintenance').length,
+      maintenance: g.monitors.filter((m) => m.maintenance && m.maintenance.active).length,
     })),
     updatedAt: now,
   };

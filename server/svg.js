@@ -88,11 +88,12 @@ function summarize(monitors, onlyId) {
   }
 
   const maintMap = maintenance.activeWindowsFor(monitors);
-  const statuses = monitors.map((m) => (maintMap.has(m.id) ? 'maintenance' : statusOf(m)));
+  // 维护窗口不覆盖真实状态，只额外统计处于窗口内的数量
+  const statuses = monitors.map((m) => statusOf(m));
   const down = statuses.filter((s) => s === 'down').length;
   const slow = statuses.filter((s) => s === 'slow').length;
   const pending = statuses.filter((s) => s === 'pending').length;
-  const maint = statuses.filter((s) => s === 'maintenance').length;
+  const maint = monitors.filter((m) => maintMap.has(m.id)).length;
   const up = statuses.filter((s) => s === 'up' || s === 'slow').length;
   const base = { total: monitors.length, up, down, slow, maintenance: maint };
 
@@ -101,9 +102,6 @@ function summarize(monitors, onlyId) {
   }
   if (pending === monitors.length) {
     return { ...base, state: 'unknown', text: '正在检测' };
-  }
-  if (maint === monitors.length && maint > 0) {
-    return { ...base, state: 'maintenance', text: onlyId ? '计划维护' : '计划维护中' };
   }
   if (slow > 0) {
     return { ...base, state: 'slow', text: onlyId ? '响应较慢' : '部分服务较慢' };

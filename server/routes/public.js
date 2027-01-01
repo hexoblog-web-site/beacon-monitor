@@ -36,21 +36,17 @@ router.get('/api/badge.svg', (req, res) => {
     value = '未配置';
     color = BADGE_COLORS.idle;
   } else {
-    const maintMap = maintenance.activeWindowsFor(monitors);
-    const statuses = monitors.map((m) => (maintMap.has(m.id) ? 'maintenance' : statusOf(m)));
+    // 徽章按真实检测状态输出，维护窗口不改变显示的状态
+    const statuses = monitors.map((m) => statusOf(m));
     const down = statuses.filter((s) => s === 'down').length;
     const slow = statuses.filter((s) => s === 'slow').length;
     const pending = statuses.filter((s) => s === 'pending').length;
-    const maint = statuses.filter((s) => s === 'maintenance').length;
     if (down > 0) {
       value = onlyId ? '异常' : `${down} 项异常`;
       color = BADGE_COLORS.down;
     } else if (pending === monitors.length) {
       value = '检测中';
       color = BADGE_COLORS.idle;
-    } else if (maint === monitors.length && maint > 0) {
-      value = onlyId ? '维护中' : '计划维护中';
-      color = BADGE_COLORS.maintenance;
     } else if (slow > 0) {
       value = onlyId ? '较慢' : '响应较慢';
       color = BADGE_COLORS.slow;
