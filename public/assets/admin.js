@@ -1858,6 +1858,7 @@
 
   let certData = null;
   let certBusyHost = '';
+  let certRecheckHost = '';
   let certRenewHost = '';
   let certRenewReturnFocus = null;
   let certModalState = 'confirm';
@@ -2108,7 +2109,7 @@
               ? ` 与 <code>${covered.filter((h) => h !== primary).map((h) => esc(h)).join('</code>、<code>')}</code>`
               : ''
           } 共用同一张证书（指纹一致）：只需在顶部主域名处一键续签一次，全部项目同步更新，不需要逐个项目维护；下方项目卡片只做统计展示。${
-            others.length ? `其他站点（<code>${others.map((h) => esc(h)).join('</code>、<code>')}</code>）证书独立，可在各自卡片单独续签。` : ''
+            others.length ? `其他站点（<code>${others.map((h) => esc(h)).join('</code>、<code>')}</code>）证书各自独立，可在各自卡片查看状态、单独续签或忽略。` : ''
           }注意证书里的每个域名都必须能正常解析到本机并完成验证，不再使用的域名请及时移除，否则整张证书会续签失败。</p>
         </div>
       </div>`);
@@ -2171,9 +2172,44 @@
     box.hidden = false;
   }
 
+  // 已忽略的站点：不再参与巡检/证书结构判断，可在此恢复
+  function renderCertIgnored(ignored) {
+    const box = $('#certIgnored');
+    if (!box) return;
+    const list = Array.isArray(ignored) ? ignored.filter((it) => it && it.host) : [];
+    if (!list.length) {
+      box.hidden = true;
+      box.innerHTML = '';
+      return;
+    }
+    box.innerHTML = `<div class="cert-ignored-head">
+        <b>已忽略的站点</b>
+        <span>共 ${list.length} 个 · 不再巡检、不参与证书结构判断与到期提醒</span>
+      </div>
+      <div class="cert-ignored-list">${list
+        .map(
+          (it) => `<div class="cert-ignored-row">
+            <div class="cert-ignored-copy">
+              <code>${esc(it.host)}</code>
+              <small>${esc(
+                it.site_file
+                  ? `来源 nginx 站点 · ${it.site_file}`
+                  : it.source === 'monitor'
+                    ? '来源项目监控'
+                    : '手动忽略'
+              )}</small>
+            </div>
+            <button class="btn btn-sm cert-mini-btn" type="button" data-cert-unignore="${esc(it.host)}">恢复检测</button>
+          </div>`
+        )
+        .join('')}</div>`;
+    box.hidden = false;
+  }
+
   function renderCert(data) {
     certData = data;
     const items = data.items || [];
+    const ignored = Array.isArray(data.ignored) ? data.ignored : [];
     const bands = Array.isArray(data.thresholds) ? data.thresholds : [];
     const hours = Number(data.hours) || 6;
     const enabled = Boolean(data.enabled);
@@ -2198,6 +2234,7 @@
       metrics: { total: items.length, ok: okCount, soon: soonCount, bad: badCount },
     });
     renderCertTopology(topo, items);
+    renderCertIgnored(ignored);
 
     const listed = items.filter((it) => it.host !== primaryHost);
     const list = $('#certRows');
@@ -2213,7 +2250,7 @@
     if (listTitle) listTitle.textContent = otherListed ? '项目与站点证书' : '项目证书';
     const countBits = [];
     if (sameRootListed) countBits.push(`同主域 ${sameRootListed} 个项目仅统计展示`);
-    if (otherListed) countBits.push(`其他站点 ${otherListed} 个可单独续签`);
+    if (otherListed) countBits.push(`其他站点 ${otherListed} 个各自管理`);
     $('#certCount').textContent = listed.length
       ? `共 ${listed.length} 个项目 · ${countBits.join(' · ')} · 按剩余天数升序`
       : '';
@@ -2245,8 +2282,9 @@
         const offset = (circumference * (1 - ratio)).toFixed(2);
         const daysText = knownDays ? (absDays > 999 ? '999+' : String(absDays)) : '—';
         const ringLabel = !knownDays ? '待确认' : it.days < 0 ? '天前过期' : '天后到期';
-        const busyAny = Boolean(certBusyHost);
+        const busyAny = Boolean(certBusyHost || certRecheckHost);
         const renewing = certBusyHost === it.host;
+        const rechecking = certRecheckHost === it.host;
         const expireDate = certFmtDate(it.expires_at);
         const expireClock = certFmtClock(it.expires_at);
         const note = knownDays
@@ -2269,18 +2307,52 @@
         }
         if (it.last_check) chips.push(`<span class="cert-chip">上次巡检 <b>${esc(fmtDT(it.last_check))}</b></span>`);
         if (knownDays && it.last_error) chips.push(`<span class="cert-chip is-error">${esc(it.last_error)}</span>`);
+        // 来源：告诉站长这个站点是在哪里被检测到的（监控 / 本机 nginx 站点配置）
+        const originText =
+          it.source === 'both'
+            ? `监控「${it.monitor_name || it.host}」 + 本机 nginx 站点`
+            : it.source === 'site'
+              ? '本机 nginx 站点'
+              : it.source === 'monitor'
+                ? it.monitor_name
+                  ? `监控「${it.monitor_name}」`
+                  : '项目监控'
+                : '';
+        const originHtml =
+          isOtherSite || (!it.monitor_name && it.site_file)
+            ? `<div class="cert-node-origin"><span>来源</span>${
+                originText ? `<b>${esc(originText)}</b>` : ''
+              }${it.site_file ? `<code title="${esc(it.site_file)}">${esc(it.site_file)}</code>` : ''}</div>`
+            : '';
+        // 其他站点：给出可执行的「怎么处理」说明，而不是只留一个不能点的按钮
+        const guide = isOtherSite
+          ? !knownDays
+            ? `<div class="cert-node-guide"><b>怎么处理</b><span>先检查该域名 DNS 是否指向本机、是否经过 CDN，以及 nginx 站点是否启用了 443 证书；修好后点「重新检测」。若这个站点不需要巡检，或已经迁走，点「忽略」即可从列表移除。</span></div>`
+            : !it.renewable
+              ? `<div class="cert-node-guide"><b>怎么处理</b><span>${esc(
+                  it.renew_reason || '当前环境不支持一键续签'
+                )}。可在服务器上用对应工具续签；不想巡检该站点可点「忽略」。</span></div>`
+              : ''
+          : '';
+        const recheckBtn = `<button class="btn btn-sm cert-mini-btn${rechecking ? ' is-busy' : ''}" type="button" data-cert-recheck="${esc(
+          it.host
+        )}" ${busyAny || rechecking ? 'disabled' : ''}>${rechecking ? '检测中…' : '重新检测'}</button>`;
         const side = isOtherSite
-          ? `${
+          ? `<div class="cert-node-actions">${
               it.renewable
-                ? `<button class="btn btn-sm cert-renew-btn${renewing ? ' is-busy' : ''}" type="button" data-cert-renew="${esc(it.host)}" ${busyAny ? 'disabled' : ''}>${
+                ? `<button class="btn btn-sm cert-renew-btn${renewing ? ' is-busy' : ''}" type="button" data-cert-renew="${esc(
+                    it.host
+                  )}" ${busyAny ? 'disabled' : ''}>${
                     renewing ? `${CERT_SVG.spin}<span>续签中…</span>` : `${CERT_SVG.renew}<span>一键续签</span>`
                   }</button>`
-                : `<button class="btn btn-sm cert-renew-btn is-off" type="button" data-cert-off="${esc(
-                    it.renew_reason || '当前环境不支持一键续签'
-                  )}">${CERT_SVG.renew}<span>一键续签</span></button>`
-            }${it.renewable ? '' : `<small>${esc(it.renew_reason || '当前环境不支持一键续签')}</small>`}`
-          : `<small class="cert-follow">${topo.unified ? '跟随主域名统一续签' : '仅统计展示 · 在顶部主域名续签'}</small>`;
-        return `<article class="cert-node${renewing && isOtherSite ? ' is-renewing' : ''}" data-tone="${tone}" data-host="${esc(it.host)}" role="listitem">
+                : ''
+            }<div class="cert-node-btns">${recheckBtn}<button class="btn btn-sm cert-mini-btn is-quiet" type="button" data-cert-ignore="${esc(
+              it.host
+            )}" ${rechecking ? 'disabled' : ''}>忽略</button></div></div>`
+          : `${
+              !knownDays ? `<div class="cert-node-btns">${recheckBtn}</div>` : ''
+            }<small class="cert-follow">${topo.unified ? '跟随主域名统一续签' : '仅统计展示 · 在顶部主域名续签'}</small>`;
+        return `<article class="cert-node${(renewing && isOtherSite) || rechecking ? ' is-renewing' : ''}" data-tone="${tone}" data-host="${esc(it.host)}" role="listitem">
           <div class="cert-node-main">
             <div class="cert-node-ring" aria-hidden="true">
               <svg viewBox="0 0 120 120">
@@ -2303,6 +2375,8 @@
               <h4 class="cert-node-host">${esc(it.host)}</h4>
               <p class="cert-node-note">${esc(note)}</p>
               <div class="cert-node-chips">${chips.join('')}</div>
+              ${originHtml}
+              ${guide}
             </div>
           </div>
           <div class="cert-node-side">
@@ -2478,7 +2552,75 @@
   });
   $('#certRenewDone').addEventListener('click', () => closeCertRenew());
 
-  const certRenewClick = (e) => {
+  async function recheckCertHost(host) {
+    if (!host || certBusyHost || certRecheckHost) return;
+    certRecheckHost = host;
+    if (certData) renderCert(certData);
+    let ok = false;
+    let message = '';
+    try {
+      await api('/api/admin/cert/check', { method: 'POST', body: { host } });
+      const data = await api('/api/admin/cert');
+      certRecheckHost = '';
+      renderCert(data);
+      const item = (data.items || []).find((it) => it.host === host);
+      if (item && item.days != null) {
+        ok = true;
+        message = `「${host}」证书可正常读取，剩余 ${item.days} 天`;
+      } else {
+        message = `「${host}」仍无法读取证书，请看卡片上的原因与处理建议`;
+      }
+    } catch (err) {
+      certRecheckHost = '';
+      message = (err && err.message) || '重新检测失败';
+      if (certData) renderCert(certData);
+    }
+    toast(message, !ok);
+  }
+
+  async function ignoreCertHost(host) {
+    if (!host) return;
+    const ok = await uiConfirm(
+      `忽略后巡检会跳过「${host}」，并从证书列表中移除，不再提醒到期；服务器上的站点本身不受影响。之后可在页面底部「已忽略的站点」里恢复检测。`,
+      { title: '忽略该站点', okText: '忽略', cancelText: '取消' }
+    );
+    if (!ok) return;
+    try {
+      await api('/api/admin/cert/ignore', { method: 'POST', body: { host } });
+      toast(`已忽略「${host}」，之后巡检会跳过该站点`);
+      await loadCert();
+    } catch (err) {
+      toast((err && err.message) || '忽略失败', true);
+    }
+  }
+
+  async function unignoreCertHost(host) {
+    if (!host) return;
+    try {
+      await api('/api/admin/cert/unignore', { method: 'POST', body: { host } });
+      await loadCert();
+      const item = certData && (certData.items || []).find((it) => it.host === host);
+      toast(
+        item
+          ? `已恢复检测「${host}」，可点卡片上的「重新检测」立即刷新`
+          : `已恢复检测「${host}」，点右上角「立即检查」后会出现`
+      );
+    } catch (err) {
+      toast((err && err.message) || '恢复失败', true);
+    }
+  }
+
+  const certRenewClick = async (e) => {
+    const recheck = e.target.closest('button[data-cert-recheck]');
+    if (recheck) {
+      if (!recheck.disabled) await recheckCertHost(recheck.dataset.certRecheck);
+      return;
+    }
+    const ignore = e.target.closest('button[data-cert-ignore]');
+    if (ignore) {
+      if (!ignore.disabled) await ignoreCertHost(ignore.dataset.certIgnore);
+      return;
+    }
     const off = e.target.closest('button[data-cert-off]');
     if (off) {
       toast(off.dataset.certOff || '当前环境不支持一键续签', true);
@@ -2491,6 +2633,15 @@
   $('#certRows').addEventListener('click', certRenewClick);
   const certPrimaryBox = $('#certPrimary');
   if (certPrimaryBox) certPrimaryBox.addEventListener('click', certRenewClick);
+  const certIgnoredBox = $('#certIgnored');
+  if (certIgnoredBox) {
+    certIgnoredBox.addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-cert-unignore]');
+      if (!btn || btn.disabled) return;
+      btn.disabled = true;
+      await unignoreCertHost(btn.dataset.certUnignore);
+    });
+  }
 
   $('#certCheckBtn').addEventListener('click', async () => {
     const btn = $('#certCheckBtn');

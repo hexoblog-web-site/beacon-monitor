@@ -229,6 +229,23 @@ function info() {
   };
 }
 
+/**
+ * certbot（Let's Encrypt 官方客户端）管理的证书目录：/etc/letsencrypt/live/<host>
+ * 本程序不代它续签，但识别出来可以告诉站长证书在哪里管理
+ */
+function certbotDir(rawHost) {
+  const host = normalizeHost(rawHost);
+  if (!host) return null;
+  const base = process.env.CERTBOT_LIVE_DIR || '/etc/letsencrypt/live';
+  try {
+    const dir = path.join(base, host);
+    if (fs.existsSync(dir)) return dir;
+  } catch {
+    // 无权限或路径不存在时按未管理处理
+  }
+  return null;
+}
+
 function resolveProvider(rawHost) {
   const host = normalizeHost(rawHost);
   if (!host) return { error: '域名格式不正确' };
@@ -242,6 +259,16 @@ function resolveProvider(rawHost) {
   const bt = listBtCerts().get(host);
   if (bt) return { host, provider: '宝塔面板', hash: bt.hash };
 
+  const botDir = certbotDir(host);
+  if (botDir) {
+    return {
+      host,
+      manager: 'certbot',
+      cert_dir: botDir,
+      error: '该域名证书由本机 certbot 管理，不在本程序一键续签范围；可在服务器执行 certbot renew 续签，或改用 acme.sh 签发后即可一键续签',
+    };
+  }
+
   if (!home && !btAvailable()) {
     return { host, error: '服务器未检测到 acme.sh 或宝塔面板，无法一键续签' };
   }
@@ -251,8 +278,12 @@ function resolveProvider(rawHost) {
 /** 某个域名是否支持一键续签 */
 function checkHost(rawHost) {
   const resolved = resolveProvider(rawHost);
-  if (resolved.error) return { renewable: false, reason: resolved.error };
-  const out = { renewable: true, reason: '', provider: resolved.provider };
+  if (resolved.error) {
+    const out = { renewable: false, reason: resolved.error };
+    if (resolved.manager) out.manager = resolved.manager;
+    return out;
+  }
+  const out = { renewable: true, reason: '', provider: resolved.provider, manager: resolved.provider };
   if (resolved.provider === 'acme.sh') {
     out.ecc = Boolean(resolved.ecc);
     if (resolved.primary && resolved.primary !== resolved.host) out.primary = resolved.primary;
@@ -401,6 +432,7 @@ function _resetForTest() {
 module.exports = {
   normalizeHost,
   acmeHome,
+  certbotDir,
   listManaged,
   btPaths,
   listBtCerts,

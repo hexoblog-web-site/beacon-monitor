@@ -102,20 +102,55 @@ router.post('/api/admin/monitors/:id/check', requireAdmin, async (req, res, next
 router.get('/api/admin/cert', requireAdmin, (req, res) => {
   res.set('cache-control', 'no-store');
   const tool = certRenew.info();
+  const allTargets = certwatch.targets({ includeIgnored: true });
+  const targetByHost = new Map(allTargets.map((t) => [t.host.toLowerCase(), t]));
   const activeHosts = new Set(certwatch.targets().map((t) => t.host.toLowerCase()));
-  const items = certwatch.listCertState().map((it) => {
-    const check = certRenew.checkHost(it.host);
-    const monitored = activeHosts.has(String(it.host).toLowerCase());
+  const ignoredSet = certwatch.ignoredHosts();
+  const allStates = certwatch.listCertState();
+  const stateByHost = new Map(allStates.map((it) => [String(it.host).toLowerCase(), it]));
+
+  const items = allStates
+    .filter((it) => !ignoredSet.has(String(it.host).toLowerCase()))
+    .map((it) => {
+      const host = String(it.host).toLowerCase();
+      const check = certRenew.checkHost(it.host);
+      const monitored = activeHosts.has(host);
+      const target = targetByHost.get(host) || null;
+      const source = target
+        ? target.monitor && target.site
+          ? 'both'
+          : target.monitor
+            ? 'monitor'
+            : 'site'
+        : it.monitor_id
+          ? 'monitor'
+          : 'unknown';
+      return {
+        ...it,
+        source,
+        site_file: (target && target.file) || '',
+        cert_manager: check.manager || '',
+        renewable: check.renewable && monitored,
+        renew_provider: check.renewable ? check.provider || '' : '',
+        renew_primary: check.renewable ? check.primary || '' : '',
+        renew_reason: check.renewable
+          ? monitored
+            ? ''
+            : '对应监控未启用或不是 HTTPS 地址'
+          : check.reason,
+      };
+    });
+
+  const ignored = [...ignoredSet].sort().map((host) => {
+    const st = stateByHost.get(host) || null;
+    const target = targetByHost.get(host) || null;
     return {
-      ...it,
-      renewable: check.renewable && monitored,
-      renew_provider: check.renewable ? check.provider || '' : '',
-      renew_primary: check.renewable ? check.primary || '' : '',
-      renew_reason: check.renewable
-        ? monitored
-          ? ''
-          : '对应监控未启用或不是 HTTPS 地址'
-        : check.reason,
+      host,
+      days: st && st.days != null ? st.days : null,
+      last_check: st ? st.last_check : null,
+      last_error: st ? st.last_error : null,
+      site_file: (target && target.file) || '',
+      source: target ? (target.monitor ? 'monitor' : 'site') : st && st.monitor_id ? 'monitor' : 'unknown',
     };
   });
 
@@ -157,15 +192,50 @@ router.get('/api/admin/cert', requireAdmin, (req, res) => {
     renew: tool,
     topology,
     items,
+    ignored,
   });
 });
 
 router.post('/api/admin/cert/check', requireAdmin, async (req, res, next) => {
   try {
+    const host = String((req.body && req.body.host) || '').trim().toLowerCase();
+    if (host) {
+      if (!certwatch.baseDomain(host)) return res.status(400).json({ error: '域名格式不正确' });
+      if (certwatch.ignoredHosts().has(host)) {
+        return res.status(400).json({ error: '该站点已忽略，请先点「恢复检测」' });
+      }
+      const target = certwatch.targets().find((t) => t.host.toLowerCase() === host);
+      if (!target) {
+        return res.status(404).json({ error: '该域名已不在巡检范围（监控已停用或 nginx 站点已移除）' });
+      }
+      return res.json(await certwatch.scanCertificates({ force: true, hosts: [host] }));
+    }
     res.json(await certwatch.scanCertificates({ force: true }));
   } catch (err) {
     next(err);
   }
+});
+
+router.post('/api/admin/cert/ignore', requireAdmin, (req, res) => {
+  const host = String((req.body && req.body.host) || '').trim().toLowerCase();
+  if (!certwatch.baseDomain(host)) return res.status(400).json({ error: '域名格式不正确' });
+  const target = certwatch.targets({ includeIgnored: true }).find((t) => t.host.toLowerCase() === host);
+  const state = certwatch.listCertState().find((it) => String(it.host).toLowerCase() === host);
+  if (!target && !state) return res.status(404).json({ error: '未找到该域名' });
+  if (target && target.monitor) {
+    return res.status(400).json({
+      error: '该域名属于启用中的监控项，请到「项目监控」里停用或删除对应监控',
+    });
+  }
+  certwatch.ignoreHost(host);
+  res.json({ ok: true, ignored: [...certwatch.ignoredHosts()].sort() });
+});
+
+router.post('/api/admin/cert/unignore', requireAdmin, (req, res) => {
+  const host = String((req.body && req.body.host) || '').trim().toLowerCase();
+  if (!certwatch.baseDomain(host)) return res.status(400).json({ error: '域名格式不正确' });
+  certwatch.unignoreHost(host);
+  res.json({ ok: true, ignored: [...certwatch.ignoredHosts()].sort() });
 });
 
 router.post('/api/admin/cert/renew', requireAdmin, async (req, res, next) => {

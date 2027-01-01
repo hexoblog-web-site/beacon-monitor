@@ -4,12 +4,14 @@
  * 证书巡检：按 host 去重，跨过阈值才提醒，续期后自动重置标记
  */
 
-const { db, getSetting } = require('./db');
+const dns = require('dns');
+const { db, getSetting, setSetting } = require('./db');
 const { getCertInfo } = require('./checker');
 const notify = require('./notify');
 const reverseProxy = require('./reverse-proxy');
 
 const HOUR = 3600 * 1000;
+const IGNORED_KEY = 'cert_ignored_hosts';
 
 // 常见的二级后缀：用来正确切出「根域」（manimblog.cn / example.com.cn）
 const MULTI_SUFFIX = new Set([
@@ -38,6 +40,48 @@ function thresholds() {
     .sort((a, b) => b - a);
 }
 
+// ---------- 已忽略的站点（仅针对 nginx 自动发现、无监控的站点） ----------
+
+/** 被站长忽略、不再巡检的站点域名集合 */
+function ignoredHosts() {
+  try {
+    const raw = JSON.parse(getSetting(IGNORED_KEY) || '[]');
+    const set = new Set();
+    if (Array.isArray(raw)) {
+      for (const h of raw) {
+        const host = String(h || '').trim().toLowerCase();
+        if (baseDomain(host)) set.add(host);
+      }
+    }
+    return set;
+  } catch {
+    return new Set();
+  }
+}
+
+function saveIgnoredHosts(set) {
+  setSetting(IGNORED_KEY, JSON.stringify([...set].sort()));
+}
+
+function ignoreHost(rawHost) {
+  const host = String(rawHost || '').trim().toLowerCase();
+  if (!baseDomain(host)) return false;
+  const set = ignoredHosts();
+  if (!set.has(host)) {
+    set.add(host);
+    saveIgnoredHosts(set);
+  }
+  return true;
+}
+
+function unignoreHost(rawHost) {
+  const host = String(rawHost || '').trim().toLowerCase();
+  const set = ignoredHosts();
+  if (!set.delete(host)) return false;
+  saveIgnoredHosts(set);
+  return true;
+}
+
 /** 服务器上 nginx 站点里启用了 HTTPS 的域名（用于发现未加入监控的站点，如统计程序自身） */
 function siteTargets() {
   const out = [];
@@ -46,7 +90,7 @@ function siteTargets() {
       if (!site || !String(site.url || '').startsWith('https://')) continue;
       const host = String(site.host || '').toLowerCase();
       if (!baseDomain(host)) continue;
-      out.push({ host, url: site.url });
+      out.push({ host, url: site.url, file: site.file || '' });
     }
   } catch {
     // 读取 nginx 配置失败时忽略，仅巡检监控域名
@@ -55,7 +99,9 @@ function siteTargets() {
 }
 
 /** 活跃监控里的 https 目标 + 服务器 nginx 的 HTTPS 站点，按 host 去重（同一域名只查一次） */
-function targets() {
+function targets(opts = {}) {
+  const includeIgnored = Boolean(opts && opts.includeIgnored);
+  const ignored = includeIgnored ? new Set() : ignoredHosts();
   const rows = db
     .prepare(
       `SELECT id, name, group_name, url FROM monitors
@@ -76,6 +122,7 @@ function targets() {
         url: m.url,
         monitor: m,
         site: false,
+        file: '',
         count: 1,
       });
     } else {
@@ -83,11 +130,13 @@ function targets() {
     }
   }
   for (const s of siteTargets()) {
+    if (ignored.has(s.host)) continue;
     if (map.has(s.host)) {
       map.get(s.host).site = true;
+      map.get(s.host).file = s.file || map.get(s.host).file || '';
       continue;
     }
-    map.set(s.host, { host: s.host, url: s.url, monitor: null, site: true, count: 1 });
+    map.set(s.host, { host: s.host, url: s.url, monitor: null, site: true, file: s.file || '', count: 1 });
   }
   return [...map.values()];
 }
@@ -349,6 +398,43 @@ function certTopology(items, opts = {}) {
 
 // ---------- 巡检 ----------
 
+/** 解析域名（带超时），用于证书读不到时给出更具体的原因 */
+function lookupHost(host, timeoutMs = 3000) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    timer.unref?.();
+    try {
+      dns.lookup(host, { all: true, family: 0 }, (err, addrs) => {
+        if (err) return finish({ error: err.code || 'ERR' });
+        finish({ addrs: (addrs || []).map((a) => a.address).filter(Boolean) });
+      });
+    } catch {
+      finish({ error: 'ERR' });
+    }
+  });
+}
+
+/** 读不到证书时给一句可执行的诊断：DNS 未解析 / 解析到的 IP / 握手失败 */
+async function describeCertFailure(host) {
+  const res = await lookupHost(host);
+  if (res && Array.isArray(res.addrs)) {
+    const ips = [...new Set(res.addrs)];
+    if (!ips.length) return '无法读取证书：域名没有解析记录（请检查 DNS 的 A 记录）';
+    return `无法读取证书：域名解析到 ${ips.slice(0, 3).join(' / ')}，但本机 TLS 握手失败或超时（可能未指向本机、走了 CDN，或站点未启用 HTTPS）`;
+  }
+  if (res && (res.error === 'ENOTFOUND' || res.error === 'ENODATA')) {
+    return '无法读取证书：域名没有解析记录（请检查 DNS 的 A 记录）';
+  }
+  return '无法读取证书（握手失败或非 HTTPS）';
+}
+
 let scanning = false;
 
 async function scanCertificates({ force = false, hosts = null } = {}) {
@@ -381,7 +467,7 @@ async function scanCertificates({ force = false, hosts = null } = {}) {
 
       if (!info) {
         result.failed += 1;
-        upsertFailure(t, '无法读取证书（握手失败或非 HTTPS）');
+        upsertFailure(t, await describeCertFailure(t.host));
         continue;
       }
 
@@ -440,6 +526,21 @@ async function scanCertificates({ force = false, hosts = null } = {}) {
       });
     }
 
+    // 全量巡检后清理不再属于巡检范围的旧记录（已删除的监控、已移除的站点、已忽略的站点）
+    if (!targeted) {
+      try {
+        const keep = new Set(targets().map((t) => t.host.toLowerCase()));
+        const stale = db
+          .prepare('SELECT host FROM cert_state')
+          .all()
+          .filter((row) => !keep.has(String(row.host).toLowerCase()));
+        const del = db.prepare('DELETE FROM cert_state WHERE host = ?');
+        for (const row of stale) del.run(row.host);
+      } catch {
+        // 清理旧记录失败不影响巡检结果
+      }
+    }
+
     console.log(
       `[cert] 巡检完成 ${result.scanned}/${list.length}，告警 ${result.alerted}，` +
         `失败 ${result.failed}，耗时 ${Date.now() - started}ms`
@@ -474,6 +575,9 @@ module.exports = {
   certLevel,
   certTopology,
   baseDomain,
+  ignoredHosts,
+  ignoreHost,
+  unignoreHost,
   start,
   targets,
 };

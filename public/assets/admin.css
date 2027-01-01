@@ -2513,3 +2513,113 @@ html[data-theme="dark"] .pill-maintenance { background: rgba(96, 165, 250, 0.16)
   .cert-hero-foot { margin-top: 14px; padding-top: 14px; }
   .cert-hero-foot .cert-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ============================================================
+   证书：其他站点的来源 / 处理建议 / 操作按钮 / 已忽略列表
+   ============================================================ */
+
+.cert-node-origin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 7px;
+  margin-top: 5px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted-2);
+}
+.cert-node-origin b { font-weight: 600; color: var(--muted); }
+.cert-node-origin code {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1.5;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-soft);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.cert-node-guide {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px dashed color-mix(in srgb, var(--tone-c) 32%, var(--border));
+  background: color-mix(in srgb, var(--tone-c) 6%, transparent);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+  max-width: 760px;
+}
+.cert-node-guide b {
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--tone-c);
+}
+.cert-node-guide span { flex: 1 1 260px; min-width: 0; }
+
+.cert-node-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.cert-node-btns { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.cert-mini-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.cert-mini-btn.is-busy { opacity: 0.6; }
+.cert-mini-btn.is-quiet {
+  color: var(--muted);
+  border-color: var(--border);
+  background: transparent;
+}
+.cert-mini-btn.is-quiet:hover:not(:disabled) {
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 35%, var(--border));
+  background: color-mix(in srgb, var(--red) 6%, transparent);
+}
+
+.cert-ignored {
+  margin-top: 14px;
+  padding: 14px 18px;
+  border-radius: var(--radius);
+  border: 1px dashed var(--border);
+  background: var(--bg-soft);
+}
+.cert-ignored-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-bottom: 8px;
+}
+.cert-ignored-head b { font-size: 13px; color: var(--text); }
+.cert-ignored-head span { font-size: 11.5px; color: var(--muted-2); }
+.cert-ignored-list { display: flex; flex-direction: column; gap: 6px; }
+.cert-ignored-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--card);
+}
+.cert-ignored-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cert-ignored-copy code { font-family: var(--mono); font-size: 12.5px; color: var(--text-2); overflow-wrap: anywhere; }
+.cert-ignored-copy small { font-size: 11px; color: var(--muted-2); overflow-wrap: anywhere; }
+
+@media (max-width: 689px) {
+  .cert-node-actions { width: 100%; align-items: flex-start; }
+  .cert-node-btns { justify-content: flex-start; }
+  .cert-node-guide { max-width: none; }
+}

@@ -83,6 +83,35 @@ test('共享证书的备用域名（Le_Alt）也可续签，实际续签主域�
   }
 });
 
+test('certbot 管理的证书不能一键续签，但会明确告知证书由 certbot 管理', () => {
+  const home = makeHome();
+  const live = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-certbot-live-'));
+  fs.mkdirSync(path.join(live, 'www.hexoblog.cn'));
+  const oldHome = process.env.ACME_HOME;
+  const oldLive = process.env.CERTBOT_LIVE_DIR;
+  process.env.ACME_HOME = home;
+  process.env.CERTBOT_LIVE_DIR = live;
+  try {
+    const check = certRenew.checkHost('www.hexoblog.cn');
+    assert.equal(check.renewable, false);
+    assert.equal(check.manager, 'certbot');
+    assert.match(check.reason, /certbot/);
+    assert.match(check.reason, /\/etc\/letsencrypt|\.\.|certbot renew/);
+    // 未被任何工具管理的域名仍走通用原因
+    const generic = certRenew.checkHost('not-managed.example.com');
+    assert.equal(generic.manager, undefined);
+    assert.match(generic.reason, /不是本机/);
+  } finally {
+    certRenew._resetForTest();
+    if (oldHome === undefined) delete process.env.ACME_HOME;
+    else process.env.ACME_HOME = oldHome;
+    if (oldLive === undefined) delete process.env.CERTBOT_LIVE_DIR;
+    else process.env.CERTBOT_LIVE_DIR = oldLive;
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(live, { recursive: true, force: true });
+  }
+});
+
 test('未检测到 acme.sh 时不可续签', () => {
   const old = process.env.ACME_HOME;
   process.env.ACME_HOME = path.join(os.tmpdir(), 'bm-no-such-acme-home');
