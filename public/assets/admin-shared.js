@@ -80,6 +80,7 @@
       err.status = res.status;
       err.code = data.code;
       err.existing = data.existing;
+      err.detail = data.detail;
       throw err;
     }
     return data;

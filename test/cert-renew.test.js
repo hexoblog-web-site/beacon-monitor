@@ -83,3 +83,34 @@ test('renew 拒绝非本机管理的域名与非法域名', async () => {
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test('续签失败信息：未解析的备用域名给出明确提示', () => {
+  const lines = [
+    '[2027年 01月 01日 星期五 09:10:11 CST] Verifying: friends.example.com',
+    '[2027年 01月 01日 星期五 09:10:14 CST] friends.example.com: Invalid status. Verification error details: no valid A records found for friends.example.com; no valid AAAA records found for friends.example.com',
+    "[2027年 01月 01日 星期五 09:10:14 CST] Please add '--debug' or '--log' to see more information.",
+  ];
+  const msg = certRenew._summarizeFailure(lines);
+  assert.match(msg, /未解析的域名：friends\.example\.com/);
+  assert.match(msg, /A 记录/);
+
+  const multi = certRenew._summarizeFailure([
+    'a.example.com: no valid A records found for a.example.com',
+    'b.example.com: no valid A records found for b.example.com',
+    'a.example.com: no valid A records found for a.example.com',
+  ]);
+  assert.match(multi, /a\.example\.com、b\.example\.com/);
+});
+
+test('续签失败信息：频率限制给出稍后再试提示', () => {
+  const msg = certRenew._summarizeFailure([
+    'Error creating new order :: too many certificates (5) already issued for this exact set of domains',
+  ]);
+  assert.match(msg, /频率限制/);
+  assert.match(msg, /稍后再试/);
+});
+
+test('续签失败信息：未命中特征时保留原始错误行', () => {
+  const msg = certRenew._summarizeFailure(['some unexpected line', 'permission denied while writing']);
+  assert.match(msg, /permission denied/);
+});

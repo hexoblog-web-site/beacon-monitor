@@ -15,7 +15,7 @@
     moments: { title: '朋友动态', desc: '只负责调用友情链接博客的网站内容，聚合成朋友动态' },
     maintenance: { title: '计划维护', desc: '维护期内照常检测，但不再告警，也不计入可用率' },
     notify: { title: '邮件通知', desc: '设置收件邮箱与 SMTP，站点异常、恢复、证书到期和每日流量日报都会发到这个邮箱' },
-    cert: { title: '证书到期', desc: 'HTTPS 证书巡检与到期提醒；同一域名只查一次，跨过阈值提醒一次，续期后自动重置' },
+    cert: { title: '证书到期', desc: 'HTTPS 证书巡检、到期提醒与一键续签；同一域名只查一次，续期后自动重置' },
     settings: { title: '站点设置', desc: '公开状态页信息、统计开关与告警策略' },
     embed: { title: '博客接入', desc: '复制粘贴到博客即可，无需改后端' },
   };
@@ -1845,39 +1845,180 @@
 
   // ---------- 证书 ----------
 
+  const CERT_WINDOW_DAYS = 90;
+  const CERT_SVG = {
+    lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2.5"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10"/></svg>',
+    renew:
+      '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4v7h-7"/></svg>',
+    spin: '<svg class="i cert-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9" /></svg>',
+  };
+
+  let certData = null;
+  let certBusyHost = '';
+  let certRenewHost = '';
+  let certRenewReturnFocus = null;
+  let certModalState = 'confirm';
+
+  const certFmtDate = (ts) => {
+    if (!ts) return '—';
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' });
+  };
+  const certFmtClock = (ts) => {
+    if (!ts) return '';
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+  };
+  const certToneOf = (it) => {
+    if (!it || it.days == null) return 'neutral';
+    if (it.days < 0 || it.level === 'expired' || it.level === 'critical') return 'danger';
+    if (it.level === 'warn') return 'warn';
+    return 'ok';
+  };
+  const certLevelText = (it) => {
+    if (!it || it.days == null) return '待确认';
+    if (it.days < 0) return `超期 ${Math.abs(it.days)} 天`;
+    if (it.level === 'critical') return '紧急';
+    if (it.level === 'warn') return '临期';
+    return '安全';
+  };
+
   function renderCert(data) {
-    const tbody = $('#certRows');
+    certData = data;
     const items = data.items || [];
-    $('#certCard').dataset.enabled = data.enabled ? '1' : '0';
+    const bands = Array.isArray(data.thresholds) ? data.thresholds : [];
+    const hours = Number(data.hours) || 6;
+    const enabled = Boolean(data.enabled);
+    const tool = (data.renew && data.renew.tool) || '';
+
+    $('#certCard').dataset.enabled = enabled ? '1' : '0';
+
+    const okCount = items.filter((it) => it.level === 'ok').length;
+    const soonCount = items.filter((it) => it.level === 'warn' || it.level === 'critical').length;
+    const badCount = items.filter((it) => it.level === 'expired' || it.level === 'unknown').length;
+
+    // 概览环：最近到期的一张证书
+    const known = items.filter((it) => it.days != null).sort((a, b) => a.days - b.days);
+    const nearest = known[0] || null;
+    const ring = $('#certRing');
+    const ringValue = $('#certRingValue');
+    const circumference = 2 * Math.PI * 50;
+    const ratio = nearest ? Math.max(0, Math.min(1, nearest.days / CERT_WINDOW_DAYS)) : 0;
+    ring.dataset.level = nearest ? nearest.level : 'unknown';
+    ringValue.setAttribute('stroke-dasharray', circumference.toFixed(2));
+    ringValue.setAttribute('stroke-dashoffset', (circumference * (1 - ratio)).toFixed(2));
+    if (nearest) {
+      const absDays = Math.abs(Number(nearest.days));
+      $('#certRingDays').textContent = absDays > 999 ? '999+' : String(absDays);
+      $('#certRingLabel').textContent = nearest.days < 0 ? '天前过期' : '天后到期';
+      $('#certNearestHost').textContent = nearest.host;
+      const exp = certFmtDate(nearest.expires_at);
+      const issuer = nearest.issuer ? ` · 签发 ${nearest.issuer}` : '';
+      $('#certNearestNote').textContent =
+        nearest.days < 0
+          ? `已于 ${exp} 过期，建议立即续签`
+          : `将于 ${exp} 到期${issuer}`;
+    } else {
+      $('#certRingDays').textContent = '—';
+      $('#certRingLabel').textContent = '最近到期';
+      $('#certNearestHost').textContent = items.length ? '暂无可解析的证书' : enabled ? '等待首轮巡检' : '证书提醒已关闭';
+      $('#certNearestNote').textContent = items.length
+        ? '证书巡检暂未返回有效期，可点「立即检查」重试'
+        : enabled
+          ? '点下方「立即检查」获取证书状态'
+          : '可在「站点设置」里开启证书到期提醒';
+    }
+
+    const chips = [];
+    chips.push(
+      enabled
+        ? `<span class="cert-chip">自动巡检 <b>每 ${esc(hours)} 小时</b></span>`
+        : '<span class="cert-chip is-off">自动巡检已关闭</span>'
+    );
+    if (bands.length) chips.push(`<span class="cert-chip">提醒阈值 <b>${esc(bands.join(' / '))} 天</b></span>`);
+    chips.push(
+      tool
+        ? `<span class="cert-chip">续签工具 <b>${esc(tool)}</b></span>`
+        : '<span class="cert-chip is-off">未检测到续签工具</span>'
+    );
+    const lastCheck = items.reduce((m, it) => Math.max(m, Number(it.last_check) || 0), 0);
+    if (lastCheck) chips.push(`<span class="cert-chip">上次巡检 <b>${esc(fmtDT(lastCheck))}</b></span>`);
+    $('#certChips').innerHTML = chips.join('');
+
+    const metrics = [
+      { tone: 'brand', label: '证书总数', value: items.length, sub: 'HTTPS 域名' },
+      { tone: 'ok', label: '正常', value: okCount, sub: '余量充足' },
+      { tone: 'warn', label: '临期', value: soonCount, sub: bands.length ? `≤ ${bands[0]} 天` : '需留意续期' },
+      { tone: 'danger', label: '需处理', value: badCount, sub: '过期或查询失败' },
+    ];
+    $('#certMetrics').innerHTML = metrics
+      .map(
+        (m) =>
+          `<div class="cert-metric" data-tone="${m.tone}"><span>${m.label}</span><b>${fmtNum(m.value)}</b><small>${esc(m.sub)}</small></div>`
+      )
+      .join('');
+
+    const tbody = $('#certRows');
+    $('#certCount').textContent = items.length ? `共 ${items.length} 个域名，按剩余天数升序` : '';
     if (!items.length) {
-      tbody.innerHTML = data.enabled
+      tbody.innerHTML = enabled
         ? '<tr><td colspan="6" class="table-empty">还没有巡检结果，点「立即检查」</td></tr>'
         : '<tr><td colspan="6" class="table-empty">证书提醒已关闭，可在「站点设置」里开启</td></tr>';
       return;
     }
+
     tbody.innerHTML = items
       .map((it) => {
-        const days =
-          it.days == null
-            ? '<span class="pill pill-pending">未知</span>'
-            : it.level === 'expired'
-              ? '<span class="pill pill-down">已过期</span>'
-              : it.level === 'critical'
-                ? `<span class="pill pill-down">${it.days} 天</span>`
-                : it.level === 'warn'
-                  ? `<span class="pill pill-slow">${it.days} 天</span>`
-                  : `<span class="pill pill-up">${it.days} 天</span>`;
+        const tone = certToneOf(it);
+        const knownDays = it.days != null;
+        const pct = knownDays ? Math.max(0, Math.min(100, (it.days / CERT_WINDOW_DAYS) * 100)) : 0;
+        const daysText = !knownDays ? '未知' : it.days < 0 ? '已过期' : `${it.days} 天`;
+        const busyAny = Boolean(certBusyHost);
+        const renewing = certBusyHost === it.host;
         const renewBtn = it.renewable
-          ? `<button class="btn btn-sm" type="button" data-cert-renew="${esc(it.host)}">一键续签</button>`
-          : `<button class="btn btn-sm" type="button" disabled title="${esc(it.renew_reason || '当前环境不支持一键续签')}">一键续签</button>`;
+          ? `<button class="btn btn-sm cert-renew-btn${renewing ? ' is-busy' : ''}" type="button" data-cert-renew="${esc(it.host)}" ${busyAny ? 'disabled' : ''}>${
+              renewing ? `${CERT_SVG.spin}<span>续签中…</span>` : `${CERT_SVG.renew}<span>一键续签</span>`
+            }</button>`
+          : `<button class="btn btn-sm cert-renew-btn" type="button" disabled title="${esc(
+              it.renew_reason || '当前环境不支持一键续签'
+            )}">${CERT_SVG.renew}<span>一键续签</span></button>`;
         return `<tr>
-          <td><div class="cell-name">${esc(it.host)}</div>${
-            it.last_error ? `<div class="cell-note is-error">${esc(it.last_error)}</div>` : ''
-          }</td>
+          <td>
+            <div class="cert-host">
+              <span class="cert-host-ico" data-tone="${tone}">${CERT_SVG.lock}</span>
+              <div class="cert-host-text">
+                <div class="cert-host-name">${esc(it.host)}</div>
+                ${
+                  it.subject && it.subject !== it.host
+                    ? `<div class="cell-note">${esc(it.subject)}</div>`
+                    : ''
+                }
+              </div>
+            </div>
+            ${it.last_error ? `<div class="cell-note is-error">${esc(it.last_error)}</div>` : ''}
+          </td>
           <td>${esc(it.monitor_name || '—')}</td>
-          <td>${days}</td>
-          <td class="cell-time">${it.expires_at ? fmtDT(it.expires_at) : '—'}</td>
-          <td>${esc(it.issuer || '—')}</td>
+          <td>
+            <div class="cert-days">
+              <div class="cert-days-top">
+                <span class="cert-days-num" data-tone="${tone}">${esc(daysText)}</span>
+                <span class="cert-days-tag">${esc(certLevelText(it))}</span>
+              </div>
+              <span class="cert-meter" aria-hidden="true"><i data-tone="${tone}" style="width:${pct.toFixed(1)}%"></i></span>
+            </div>
+          </td>
+          <td>
+            <div class="cert-expire">${esc(certFmtDate(it.expires_at))}${
+              it.expires_at ? `<small>${esc(certFmtClock(it.expires_at))}</small>` : ''
+            }</div>
+          </td>
+          <td>${
+            it.issuer
+              ? `<span class="cert-issuer" title="${esc(it.issuer)}">${esc(it.issuer)}</span>`
+              : '—'
+          }</td>
           <td class="col-actions"><div class="row-actions">${renewBtn}</div></td>
         </tr>`;
       })
@@ -1889,10 +2030,173 @@
     renderCert(data);
   }
 
+  // ---------- 一键续签弹窗 ----------
+
+  const certModal = $('#certRenewModal');
+
+  function certModalPhase(state) {
+    certModalState = state;
+    const panel = certModal.querySelector('.cert-confirm');
+    panel.dataset.state = state;
+    panel.setAttribute('aria-busy', state === 'running' ? 'true' : 'false');
+    $('#certRenewSteps').hidden = state !== 'confirm';
+    $('#certRenewRunning').hidden = state !== 'running';
+    const finished = state === 'success' || state === 'failed';
+    $('#certRenewResult').hidden = !finished;
+    if (finished) $('#certRenewResult').dataset.state = state;
+    $('#certRenewCancel').hidden = state !== 'confirm';
+    const confirmBtn = $('#certRenewConfirm');
+    confirmBtn.hidden = finished;
+    confirmBtn.disabled = state === 'running';
+    const confirmLabel = confirmBtn.querySelector('span');
+    if (confirmLabel) confirmLabel.textContent = state === 'running' ? '续签中…' : '确认续签';
+    const doneBtn = $('#certRenewDone');
+    doneBtn.hidden = !finished;
+    doneBtn.textContent = state === 'success' ? '完成' : '关闭';
+    $('#certRenewClose').hidden = state === 'running';
+  }
+
+  function fillCertDetail(lines) {
+    const list = Array.isArray(lines) ? lines.filter(Boolean) : [];
+    const box = $('#certRenewDetail');
+    if (!list.length) {
+      box.hidden = true;
+      box.open = false;
+      $('#certRenewDetailPre').textContent = '';
+      return;
+    }
+    $('#certRenewDetailPre').textContent = list.join('\n');
+    box.hidden = false;
+    box.open = certModalState !== 'success';
+  }
+
+  function openCertRenew(host) {
+    if (!host) return;
+    const item = certData && certData.items ? certData.items.find((it) => it.host === host) : null;
+    const provider = (item && item.renew_provider) || (certData && certData.renew && certData.renew.tool) || 'acme.sh';
+    certRenewHost = host;
+    $('#certRenewHost').textContent = host;
+    $('#certRenewTitle').textContent = '一键续签';
+    $('#certRenewDesc').textContent = `将调用服务器上的 ${provider} 重新签发证书，并自动重载 Web 服务。`;
+    $('#certRenewStep1').textContent = provider.includes('宝塔')
+      ? '调用宝塔面板 ACME 重新签发证书，校验证书有效期'
+      : '调用 acme.sh 强制续签，校验证书有效期';
+    $('#certRenewResultText').textContent = '';
+    fillCertDetail([]);
+    certModalPhase('confirm');
+    certRenewReturnFocus = document.activeElement;
+    certModal.hidden = false;
+    requestAnimationFrame(() => {
+      const target = $('#certRenewConfirm');
+      if (target && !target.hidden) target.focus();
+    });
+  }
+
+  function closeCertRenew(restoreFocus = true) {
+    if (certModal.hidden || certModalState === 'running') return;
+    certModal.hidden = true;
+    certRenewHost = '';
+    if (restoreFocus && certRenewReturnFocus && typeof certRenewReturnFocus.focus === 'function') {
+      try {
+        certRenewReturnFocus.focus();
+      } catch {
+        /* ignore */
+      }
+    }
+    certRenewReturnFocus = null;
+  }
+
+  async function runCertRenew(host) {
+    if (!host) return;
+    const item = certData && certData.items ? certData.items.find((it) => it.host === host) : null;
+    const provider = (item && item.renew_provider) || (certData && certData.renew && certData.renew.tool) || 'acme.sh';
+    $('#certRenewTitle').textContent = '正在续签证书';
+    $('#certRenewDesc').textContent = `正在调用 ${provider} 重新签发并安装证书，期间网站仍可访问。`;
+    $('#certRenewRunningText').textContent = `正在通过 ${provider} 重新签发并安装证书…`;
+    certModalPhase('running');
+
+    certBusyHost = host;
+    if (certData) renderCert(certData);
+
+    let result = null;
+    let failure = null;
+    try {
+      result = await api('/api/admin/cert/renew', { method: 'POST', body: { host } });
+      const days = result && result.item && result.item.days != null ? result.item.days : null;
+      toast(`「${host}」续签成功${days != null ? `，剩余 ${days} 天` : ''}`);
+    } catch (err) {
+      failure = err;
+      toast(`「${host}」续签失败`, true);
+    }
+    certBusyHost = '';
+
+    // 无论成功失败都刷新证书状态，确保面板上的到期时间与剩余天数是最新的
+    try {
+      await loadCert();
+    } catch {
+      if (certData) renderCert(certData);
+    }
+
+    if (failure) {
+      $('#certRenewTitle').textContent = '续签失败';
+      $('#certRenewDesc').textContent = '证书没有更新，下面是本次续签失败的原因。';
+      $('#certRenewResultText').textContent = failure.message || '续签失败';
+      certModalPhase('failed');
+      fillCertDetail(failure.detail);
+      return;
+    }
+
+    const renewed = result && result.item ? result.item : null;
+    const days = renewed && renewed.days != null ? renewed.days : null;
+    const expireAt = renewed && renewed.expires_at ? certFmtDate(renewed.expires_at) : '';
+
+    if (result && result.changed === false) {
+      $('#certRenewTitle').textContent = '证书未更新';
+      $('#certRenewDesc').textContent = '续签程序已执行完成，但证书到期时间没有变化。';
+      $('#certRenewResultText').textContent = `「${host}」的证书有效期仍是 ${expireAt || '原到期时间'}${
+        days != null ? `（剩余 ${days} 天）` : ''
+      }，可展开下方输出检查续签程序日志。`;
+      certModalPhase('failed');
+      fillCertDetail(result.detail);
+      return;
+    }
+
+    $('#certRenewTitle').textContent = '续签成功';
+    $('#certRenewDesc').textContent = '新证书已签发并安装到 Web 服务。';
+    $('#certRenewResultText').textContent =
+      days != null
+        ? `「${host}」已完成续签，新证书有效期至 ${expireAt}，剩余 ${days} 天。`
+        : `「${host}」已完成续签，证书到期时间已更新。`;
+    certModalPhase('success');
+    fillCertDetail(result && result.detail);
+  }
+
+  certModal.addEventListener('click', (e) => {
+    if (e.target.closest('[data-crclose]')) closeCertRenew();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !certModal.hidden) closeCertRenew();
+  });
+
+  $('#certRenewConfirm').addEventListener('click', () => {
+    if (certModalState !== 'confirm' || !certRenewHost) return;
+    runCertRenew(certRenewHost);
+  });
+  $('#certRenewDone').addEventListener('click', () => closeCertRenew());
+
+  $('#certRows').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-cert-renew]');
+    if (!btn || btn.disabled) return;
+    openCertRenew(btn.dataset.certRenew);
+  });
+
   $('#certCheckBtn').addEventListener('click', async () => {
     const btn = $('#certCheckBtn');
+    if (btn.disabled) return;
+    const label = btn.querySelector('span');
     btn.disabled = true;
-    btn.textContent = '检查中…';
+    btn.classList.add('is-busy');
+    if (label) label.textContent = '检查中…';
     try {
       const res = await api('/api/admin/cert/check', { method: 'POST' });
       if (res.busy) toast('上一轮还在跑，稍等');
@@ -1902,29 +2206,8 @@
       toast(err.message, true);
     } finally {
       btn.disabled = false;
-      btn.textContent = '立即检查';
-    }
-  });
-
-  $('#certRows').addEventListener('click', async (e) => {
-    const btn = e.target.closest('button[data-cert-renew]');
-    if (!btn) return;
-    const host = btn.dataset.certRenew;
-    if (!window.confirm(`确认对「${host}」执行一键续签？\n将调用服务器上的 acme.sh 重新签发证书并重载 Web 服务，期间网站仍可访问。`)) return;
-    btn.disabled = true;
-    btn.textContent = '续签中…';
-    try {
-      const res = await api('/api/admin/cert/renew', { method: 'POST', body: { host } });
-      const days = res.item && res.item.days != null ? `，剩余 ${res.item.days} 天` : '';
-      if (res.changed === false) toast(`「${host}」续签命令已执行，但证书到期时间未变化，请检查服务器续签日志`, true);
-      else toast(`「${host}」续签成功${days}`);
-    } catch (err) {
-      toast(err.message || '续签失败', true);
-    } finally {
-      await loadCert().catch(() => {
-        btn.disabled = false;
-        btn.textContent = '一键续签';
-      });
+      btn.classList.remove('is-busy');
+      if (label) label.textContent = '立即检查';
     }
   });
 

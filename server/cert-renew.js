@@ -227,6 +227,19 @@ function cleanLines(raw) {
 }
 
 function summarizeFailure(lines) {
+  const joined = lines.join('\n');
+  // 证书里的备用域名没有 DNS 解析记录：给出可执行的提示，而不是把整段 acme 输出抛给用户
+  const missing = [
+    ...new Set(
+      [...joined.matchAll(/no valid [Aa]+ records? found for ([a-z0-9.-]+)/gi)].map((m) => m[1].toLowerCase().replace(/\.$/, ''))
+    ),
+  ];
+  if (missing.length) {
+    return `证书包含未解析的域名：${missing.join('、')}。Let's Encrypt 无法完成验证，请先添加 A 记录或从证书中移除这些域名后再试`;
+  }
+  if (/rate.?limit|too many certificates|too many requests/i.test(joined)) {
+    return "触发了 Let's Encrypt 的频率限制（同一域名每周签发次数有限），请稍后再试";
+  }
   const picked = lines.filter((line) =>
     /error|fail|invalid|timeout|denied|unauthorized|rate.?limit|challenge|dns|not found|no such|失败|错误|无法|超时|跳过/i.test(
       line
@@ -349,4 +362,5 @@ module.exports = {
   checkHost,
   renew,
   _resetForTest,
+  _summarizeFailure: summarizeFailure,
 };

@@ -1162,21 +1162,56 @@
 
     <section class="admin-panel" data-panel="cert" id="panel-cert" hidden>
     <!-- 证书 -->
-    <section class="settings-card" id="certCard">
-      <div class="settings-head">
+    <section class="cert-overview" id="certOverview" aria-label="证书巡检概览">
+      <div class="cert-gauges">
+        <div class="cert-ring" id="certRing" data-level="unknown" aria-hidden="true">
+          <svg viewBox="0 0 120 120">
+            <circle class="cert-ring-track" cx="60" cy="60" r="50" />
+            <circle class="cert-ring-value" id="certRingValue" cx="60" cy="60" r="50" stroke-dasharray="314.16" stroke-dashoffset="314.16" />
+          </svg>
+          <div class="cert-ring-center">
+            <b id="certRingDays">—</b>
+            <small id="certRingLabel">最近到期</small>
+          </div>
+        </div>
+        <div class="cert-overview-copy">
+          <span class="cert-eyebrow"><i class="cert-eyebrow-dot" aria-hidden="true"></i>TLS 证书监测</span>
+          <h2 id="certNearestHost">等待首轮巡检</h2>
+          <p id="certNearestNote">巡检完成后，这里会显示最近到期的那张证书</p>
+          <div class="cert-chips" id="certChips"></div>
+        </div>
+      </div>
+      <div class="cert-metrics" id="certMetrics">
+        <div class="cert-metric" data-tone="brand"><span>证书总数</span><b>—</b><small>HTTPS 域名</small></div>
+        <div class="cert-metric" data-tone="ok"><span>正常</span><b>—</b><small>余量充足</small></div>
+        <div class="cert-metric" data-tone="warn"><span>临期</span><b>—</b><small>需留意续期</small></div>
+        <div class="cert-metric" data-tone="danger"><span>需处理</span><b>—</b><small>过期或查询失败</small></div>
+      </div>
+    </section>
+
+    <section class="settings-card cert-card" id="certCard">
+      <div class="cert-list-head">
+        <h3>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.2 8 8 9 4.8-1 8-4 8-9V6l-8-3Z" /><path d="m9 12 2 2 4-4" /></svg>
+          证书清单
+        </h3>
         <div class="toolbar-actions">
-          <button class="btn btn-sm" id="certCheckBtn" type="button">立即检查</button>
+          <span class="cert-list-count" id="certCount"></span>
+          <button class="btn btn-sm cert-check-btn" id="certCheckBtn" type="button">
+            <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3" /><path d="M20 4v7h-7" /></svg>
+            <span>立即检查</span>
+          </button>
         </div>
       </div>
       <div class="table-scroll">
-        <table class="admin-table">
+        <table class="admin-table cert-table">
           <thead>
             <tr>
               <th>域名</th>
               <th>关联监控</th>
-              <th>剩余</th>
+              <th>剩余有效期</th>
               <th>到期时间</th>
-              <th>签发</th>
+              <th>签发机构</th>
               <th class="col-actions">操作</th>
             </tr>
           </thead>
@@ -1784,6 +1819,68 @@
           <span class="sgt-fhint" id="friendImportHint" style="margin:0"></span>
         </div>
         <div class="sgt-warn" id="friendImportResult" hidden style="margin:12px 0 0"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 一键续签确认弹窗 -->
+  <div class="modal cert-confirm-modal" id="certRenewModal" hidden>
+    <div class="modal-mask" data-crclose></div>
+    <div class="modal-panel cert-confirm" role="alertdialog" aria-modal="true" aria-labelledby="certRenewTitle" aria-describedby="certRenewDesc" data-state="confirm">
+      <div class="cert-confirm-head">
+        <span class="cert-confirm-icon" aria-hidden="true">
+          <svg class="cert-ico cert-ico-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 5 3.2 8 8 9 4.8-1 8-4 8-9V6l-8-3Z" /><path d="m9 12 2 2 4-4" /></svg>
+          <svg class="cert-ico cert-ico-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3a9 9 0 1 0 9 9" /></svg>
+          <svg class="cert-ico cert-ico-ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
+          <svg class="cert-ico cert-ico-err" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 7v6" /><path d="M12 17h.01" /></svg>
+        </span>
+        <div class="cert-confirm-title">
+          <h3 id="certRenewTitle">一键续签</h3>
+          <p id="certRenewDesc">将调用服务器上的续签工具重新签发证书，并自动重载 Web 服务。</p>
+        </div>
+        <button class="cert-confirm-close" id="certRenewClose" type="button" data-crclose aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+      </div>
+      <div class="cert-confirm-body">
+        <div class="cert-confirm-target">
+          <span>目标域名</span>
+          <code id="certRenewHost">—</code>
+        </div>
+        <ol class="cert-confirm-steps" id="certRenewSteps">
+          <li>
+            <span class="cert-step-num">1</span>
+            <div class="cert-step-text"><b>重新签发证书</b><small id="certRenewStep1">调用 acme.sh 强制续签，校验证书有效期</small></div>
+          </li>
+          <li>
+            <span class="cert-step-num">2</span>
+            <div class="cert-step-text"><b>重载 Web 服务</b><small>平滑 reload，续签期间网站仍可正常访问</small></div>
+          </li>
+          <li>
+            <span class="cert-step-num">3</span>
+            <div class="cert-step-text"><b>刷新巡检结果</b><small>完成后自动更新剩余天数与到期时间</small></div>
+          </li>
+        </ol>
+        <div class="cert-renew-running" id="certRenewRunning" hidden>
+          <div class="cert-scan"><i></i></div>
+          <p id="certRenewRunningText">正在重新签发证书…</p>
+          <small>验证域名所有权并安装证书通常需要 10–30 秒，请保持页面打开</small>
+        </div>
+        <div class="cert-renew-result" id="certRenewResult" hidden>
+          <p id="certRenewResultText"></p>
+          <details class="cert-renew-detail" id="certRenewDetail" hidden>
+            <summary>查看续签程序输出</summary>
+            <pre id="certRenewDetailPre"></pre>
+          </details>
+        </div>
+      </div>
+      <div class="cert-confirm-actions">
+        <button class="btn" id="certRenewCancel" type="button" data-crclose>取消</button>
+        <button class="btn btn-primary" id="certRenewConfirm" type="button">
+          <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z" /></svg>
+          <span>确认续签</span>
+        </button>
+        <button class="btn btn-primary" id="certRenewDone" type="button" hidden>完成</button>
       </div>
     </div>
   </div>

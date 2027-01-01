@@ -105,6 +105,7 @@ router.get('/api/admin/cert', requireAdmin, (req, res) => {
   const activeHosts = new Set(certwatch.targets().map((t) => t.host.toLowerCase()));
   res.json({
     enabled: db.getSetting('cert_alert_enabled') !== '0',
+    hours: Math.min(168, Math.max(1, Number(db.getSetting('cert_check_hours')) || 6)),
     thresholds: certwatch.thresholds(),
     renew: tool,
     items: certwatch.listCertState().map((it) => {
@@ -113,6 +114,7 @@ router.get('/api/admin/cert', requireAdmin, (req, res) => {
       return {
         ...it,
         renewable: check.renewable && monitored,
+        renew_provider: check.renewable ? check.provider || '' : '',
         renew_reason: check.renewable
           ? monitored
             ? ''
@@ -153,7 +155,12 @@ router.post('/api/admin/cert/renew', requireAdmin, async (req, res, next) => {
       changed: scan.busy ? null : expiryChanged,
     });
   } catch (err) {
-    if (err && err.status && err.status < 500) return res.status(err.status).json({ error: err.message });
+    if (err && err.status) {
+      return res.status(err.status).json({
+        error: err.message,
+        detail: Array.isArray(err.detail) ? err.detail : undefined,
+      });
+    }
     next(err);
   }
 });
