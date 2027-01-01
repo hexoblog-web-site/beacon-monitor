@@ -19,7 +19,7 @@
     indexpush: { title: '收录提交', desc: '新文章自动提交搜索引擎收录：定时读 sitemap，发现新文章推送百度与 IndexNow' },
     friendinspect: { title: '友链巡检', desc: '定时检查已通过友链的访问、互链与 HTTPS 证书，新出现的异常汇总通知' },
     report: { title: '运营周报', desc: '每周汇总流量、热门文章、互动与异常，发到已配置的通知渠道' },
-    settings: { title: '站点设置', desc: '公开状态页信息、统计开关与告警策略' },
+    settings: { title: '站点设置', desc: '程序站点信息、友链名片、统计开关与告警策略' },
     embed: { title: '博客接入', desc: '复制粘贴到博客即可，无需改后端' },
   };
 
@@ -2691,14 +2691,16 @@
 
   async function loadSettings() {
     const { settings } = await api('/api/admin/settings');
-    $('#siteTitleInput').value = settings.site_title || '';
-    $('#siteDescInput').value = settings.site_description || '';
+    $('#programUrlInput').value = settings.site_url || '';
+    $('#programTitleInput').value = settings.site_title || '';
+    $('#ownerNameInput').value = settings.owner_name || '';
+    $('#ownerDescInput').value = settings.owner_desc || '';
+    $('#ownerUrlInput').value = settings.owner_url || '';
+    $('#ownerAvatarInput').value = settings.owner_avatar || '';
+    $('#ownerRssInput').value = settings.owner_rss || '';
+    $('#ownerCoverInput').value = settings.owner_cover || '';
     $('#footerInput').value = settings.footer_text || '';
     $('#retentionInput').value = settings.retention_days || 90;
-    $('#siteUrlInput').value = settings.site_url || '';
-    $('#siteAvatarInput').value = settings.site_avatar || '';
-    $('#siteRssInput').value = settings.site_rss || '';
-    $('#siteCoverInput').value = settings.site_cover || '';
     $('#friendGroupNameInput').value = settings.friend_group_name || '';
     $('#friendGroupDescInput').value = settings.friend_group_desc || '';
     $('#statEnabledInput').checked = settings.stat_enabled !== '0';
@@ -2711,22 +2713,27 @@
     $('#certHoursInput').value = settings.cert_check_hours || 6;
   }
 
-  $('#saveSettingsBtn').addEventListener('click', async () => {
-    const btn = $('#saveSettingsBtn');
+  async function saveSettings(btn) {
+    if (btn.disabled) return;
+    const label = btn.textContent;
     btn.disabled = true;
     btn.textContent = '保存中…';
     try {
       await api('/api/admin/settings', {
         method: 'PUT',
         body: {
-          site_title: $('#siteTitleInput').value.trim() || '服务状态',
-          site_description: $('#siteDescInput').value.trim(),
+          // 程序自身站点设置
+          site_title: $('#programTitleInput').value.trim() || '站点服务状态',
+          site_url: $('#programUrlInput').value.trim(),
+          // 友链设置（我的博客名片）
+          owner_name: $('#ownerNameInput').value.trim(),
+          owner_desc: $('#ownerDescInput').value.trim(),
+          owner_url: $('#ownerUrlInput').value.trim(),
+          owner_avatar: $('#ownerAvatarInput').value.trim(),
+          owner_rss: $('#ownerRssInput').value.trim(),
+          owner_cover: $('#ownerCoverInput').value.trim(),
           footer_text: $('#footerInput').value.trim(),
           retention_days: Number($('#retentionInput').value) || 90,
-          site_url: $('#siteUrlInput').value.trim(),
-          site_avatar: $('#siteAvatarInput').value.trim(),
-          site_rss: $('#siteRssInput').value.trim(),
-          site_cover: $('#siteCoverInput').value.trim(),
           friend_group_name: $('#friendGroupNameInput').value.trim(),
           friend_group_desc: $('#friendGroupDescInput').value.trim(),
           stat_enabled: $('#statEnabledInput').checked ? '1' : '0',
@@ -2745,9 +2752,12 @@
       toast(err.message, true);
     } finally {
       btn.disabled = false;
-      btn.textContent = '保存设置';
+      btn.textContent = label;
     }
-  });
+  }
+
+  $('#saveSettingsBtn').addEventListener('click', (e) => saveSettings(e.currentTarget));
+  $('#saveProgramBtn').addEventListener('click', (e) => saveSettings(e.currentTarget));
 
   // ---------- 博客接入代码 ----------
 

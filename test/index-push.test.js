@@ -93,13 +93,14 @@ test('sitemap 解析：urlset / sitemapindex / CDATA / 实体转义', () => {
 
 test('IndexNow Key 格式校验', () => {
   assert.throws(() => indexPush.saveConfig({ bing_key: 'short' }), /8-128/);
-  assert.throws(() => indexPush.saveConfig({ site: 'not a url' }), /站点地址格式不正确/);
+  assert.throws(() => indexPush.saveConfig({ sitemap: 'ftp://example.com/sitemap.xml' }), /sitemap 地址格式不正确/);
   assert.doesNotThrow(() => indexPush.saveConfig({ bing_key: 'abcd-1234-efgh' }));
   indexPush.saveConfig({ bing_key: '' });
 });
 
 test('首次扫描记为 baseline 不提交；新 URL 自动提交到百度与 IndexNow', async () => {
-  indexPush.saveConfig({ site: `http://127.0.0.1:${port}`, sitemap: '', baidu_token: '', bing_key: '', auto: 1 });
+  dbmod.setSetting('owner_url', `http://127.0.0.1:${port}`);
+  indexPush.saveConfig({ sitemap: '', baidu_token: '', bing_key: '', auto: 1 });
   const first = await indexPush.scan({ manual: true });
   assert.equal(first.ok, true, first.error);
   assert.equal(first.found, 2, '只收集本站 host 的 URL');
@@ -206,7 +207,9 @@ test('多站点隔离：只统计并提交当前站点的记录，切换站点�
   const beforeIndexNow = calls.indexnow.length;
   const localOrigin = `http://localhost:${port}`;
   const oldOrigin = `http://127.0.0.1:${port}`;
-  indexPush.saveConfig({ site: localOrigin, sitemap: '', baidu_token: 'token-abc', bing_key: 'abcd-1234-efgh', auto: 1 });
+  // 切换博客主域名（友链设置里的站点域名）：收录记录按新站点隔离
+  dbmod.setSetting('owner_url', localOrigin);
+  indexPush.saveConfig({ sitemap: '', baidu_token: 'token-abc', bing_key: 'abcd-1234-efgh', auto: 1 });
 
   // 新站点第一次扫描：虽然库里已有别的站点记录，本站首页仍记为基线不推送
   const first = await indexPush.scan({ manual: true });

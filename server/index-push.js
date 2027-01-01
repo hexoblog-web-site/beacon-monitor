@@ -79,7 +79,6 @@ function clampInt(value, min, max, fallback) {
 
 function config() {
   return {
-    site: String(getSetting('index_site') || '').trim(),
     sitemap: String(getSetting('index_sitemap') || '').trim(),
     baidu_token: String(getSetting('index_baidu_token') || '').trim(),
     bing_key: String(getSetting('index_bing_key') || '').trim(),
@@ -100,21 +99,6 @@ function parseJson(raw) {
 }
 
 function saveConfig(input = {}) {
-  if (input.site !== undefined) {
-    const raw = String(input.site || '').trim().slice(0, 300);
-    if (raw) {
-      let u;
-      try {
-        u = new URL(raw);
-      } catch {
-        throw new Error('站点地址格式不正确，例如 https://www.example.com');
-      }
-      if (!/^https?:$/.test(u.protocol)) throw new Error('站点地址只支持 http / https');
-      setSetting('index_site', u.origin);
-    } else {
-      setSetting('index_site', '');
-    }
-  }
   if (input.sitemap !== undefined) {
     const raw = String(input.sitemap || '').trim().slice(0, 500);
     if (raw) {
@@ -146,9 +130,9 @@ function saveConfig(input = {}) {
   return config();
 }
 
-/** 站点地址解析顺序：显式配置 → 站点设置里的 site_url → 第一个启用中的 HTTPS 监控 */
+/** 站点地址解析顺序：友链设置里的博客主域名（owner_url）→ 第一个启用中的 HTTPS 监控 */
 function resolveSite() {
-  const candidates = [getSetting('index_site'), getSetting('site_url')];
+  const candidates = [getSetting('owner_url')];
   for (const raw of candidates) {
     try {
       const u = new URL(String(raw || '').trim());
@@ -552,7 +536,6 @@ function overview() {
     site: site ? site.origin : '',
     sitemap: site ? sitemapUrl(site) : '',
     config: {
-      site: cfg.site,
       sitemap: cfg.sitemap,
       baidu_token: cfg.baidu_token,
       bing_key: cfg.bing_key,

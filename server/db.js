@@ -174,12 +174,17 @@ CREATE TABLE IF NOT EXISTS cert_state (
 
 
 const DEFAULT_SETTINGS = {
+  // 程序自身：公开状态页标题 / 副标题 + 程序访问地址
   site_title: process.env.SITE_TITLE || '站点服务状态',
   site_description: process.env.SITE_DESCRIPTION || '实时监控站点与各项服务的可用性',
-  // 友链素材 / 申请页站长信息（名称、简介复用 site_title / site_description）
-  site_avatar: process.env.SITE_AVATAR || '',
-  site_rss: process.env.SITE_RSS || '',
-  site_cover: process.env.SITE_COVER || '',
+  site_url: process.env.SITE_URL || '',
+  // 我的博客 / 友链名片：申请页站长卡片、互链检测本站、收录与流量默认站点
+  owner_name: '',
+  owner_url: '',
+  owner_desc: '',
+  owner_avatar: '',
+  owner_rss: '',
+  owner_cover: '',
   footer_text: process.env.FOOTER_TEXT || '',
   webhook_url: process.env.WEBHOOK_URL || '',
   retention_days: '90',

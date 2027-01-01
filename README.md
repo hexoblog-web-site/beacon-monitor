@@ -691,7 +691,7 @@ curl -H "X-Traffic-Token: 令牌" "https://你的统计服务域名/api/t/api?ac
 
 互链检测只是给你参考，**不会自动拒绝**——有的站友链放在独立页面，检测不到很正常，最终靠你判断。
 
-> 互链检测需要先在「站点设置」里填**站点网址**（例如 `https://www.manimblog.cn`），否则跳过这一步。
+> 互链检测需要先在「站点设置 → 友链设置」里填**站点域名**（博客主域名，例如 `https://www.manimblog.cn`），否则跳过这一步。
 
 ### 友链页：可以不写 link.yml 了
 
@@ -711,7 +711,7 @@ flink_url: https://status.你的域名/api/e/link.json
 ---
 ```
 
-`/api/e/link.json` 输出的就是 Butterfly `link.yml` 的结构（`[{ class_name, class_desc, link_list: [{ link, name, avatar, descr }] }]`），主题自己渲染，模板一行都不用改。填写了扩展字段时会附带 `siteshot` / `type` / `tag` / `color`（老主题会忽略未知字段）。默认分组的标题与描述在后台「站点设置」里填「默认友链分组标题 / 描述」，对应 `class_name` 与 `class_desc`；接口加 `?random=1` 可随机排序（对应 Butterfly 的 `random: true`）。
+`/api/e/link.json` 输出的就是 Butterfly `link.yml` 的结构（`[{ class_name, class_desc, link_list: [{ link, name, avatar, descr }] }]`），主题自己渲染，模板一行都不用改。填写了扩展字段时会附带 `siteshot` / `type` / `tag` / `color`（老主题会忽略未知字段）。默认分组的标题与描述在后台「友链设置」里填「默认友链分组标题 / 描述」，对应 `class_name` 与 `class_desc`；接口加 `?random=1` 可随机排序（对应 Butterfly 的 `random: true`）。
 
 > 注意：部分二次开发的主题（例如 mint）把 `flink_url` 改成了**构建期读取站内 JSON**，只认相对路径，远程地址会被忽略并打印一条 warn。遇到这种情况用接法二。
 
@@ -788,7 +788,7 @@ flink_url: https://status.你的域名/api/e/link.json
 https://status.你的域名/apply
 ```
 
-自带左侧站长卡片与「友链素材」面板（支持一键复制本站信息、逐项复制），右侧申请表支持粘贴友链信息自动识别填充（名称、网址、头像、RSS、简介、邮箱），也可以只填站点域名：失焦后自动补全 `https://`，并读取对方首页的标题、简介、图标与 RSS 填入空字段（已手填的内容不覆盖），下面还会列出已经收录的站点卡片。站长卡片与素材内容来自后台「站点设置」中的站点名称、站点地址、站点头像、站点简介、站点 RSS、网站封面六个字段（站点名称、站点简介同时用作状态页标题与副标题）。
+自带左侧站长卡片与「友链素材」面板（支持一键复制本站信息、逐项复制），右侧申请表支持粘贴友链信息自动识别填充（名称、网址、头像、RSS、简介、邮箱），也可以只填站点域名：失焦后自动补全 `https://`，并读取对方首页的标题、简介、图标与 RSS 填入空字段（已手填的内容不覆盖），下面还会列出已经收录的站点卡片。站长卡片与素材内容来自后台「友链设置」中的站点名称、站点简介、站点域名、站点头像、站点 RSS、网站封面六个字段；与程序自身的「站点设置」（当前程序站点域名、当前程序站点标题，仅用于状态页标题与程序访问地址）分开填写。
 
 不想碰主题模板的话，在友链页放一个链接跳过去就行。
 
@@ -861,7 +861,7 @@ https://status.你的域名/apply
 | `GITHUB_REPO` | `hexoblog-web-site/beacon-monitor` | 版本检测用的仓库，fork 了必须改 |
 | `GITHUB_TOKEN` | 空 | 可选，GitHub 接口限流时填（只读权限即可） |
 | `TZ` | `Asia/Shanghai` | 时区（流量 / 点赞切天默认跟随它） |
-| `SITE_URL` | 空 | 你的博客地址，用于友链互链检测（后台「站点设置」也能填） |
+| `SITE_URL` | 空 | 你的博客地址，用于友链互链检测（后台「友链设置 → 站点域名」也能填，优先级更高） |
 | `TRAFFIC_TZ` | 跟随 `TZ` | 流量统计切天时区（IANA 时区名） |
 | `TRAFFIC_TZ_OFFSET_HOURS` | 空 | 兼容旧配置：显式设置后按固定 UTC 偏移小时数切天 |
 | `TRAFFIC_ROLLUP_TTL_MS` | `15000` | 今天日汇总的缓存时间（毫秒）；有新访问时置脏，最短按此间隔重算 |
@@ -979,7 +979,7 @@ https://status.你的域名/apply
   - **百度普通收录**：在百度搜索资源平台 → 普通收录 → API 提交拿到 token 填到后台；按 50 条一批调用 `http://data.zz.baidu.com/urls?site=<站点>&token=<token>`
   - **IndexNow**（Bing / Yandex 等）：填 8–128 位字母数字 Key，并把 `<Key>.txt`（内容就是 Key）放到站点根目录（例如 Hexo 的 `source/<Key>.txt`）；请求带 `keyLocation` 指向 `https://<站点>/<Key>.txt`
 - 每条 URL 的百度 / IndexNow 提交状态、失败原因都落库，可看列表并「重试待提交 / 失败项」；只配置一个引擎也能用
-- 站点地址优先取本页填写值，其次「站点设置 → 站点网址」，再其次第一个启用中的 HTTPS 监控；sitemap 地址留空默认 `站点地址/sitemap.xml`
+- 站点地址直接取「友链设置 → 站点域名」（不再在收录页单独填写），未填写时回退到第一个启用中的 HTTPS 监控；sitemap 可选填，留空默认 `站点域名/sitemap.xml`
 - 记录按站点归属（`index_url.site`）：切换站点后，列表、统计、待提交推送与运营周报只针对当前站点，旧站点记录保留不删也不串台；新站点第一次扫描同样记为基线不提交
 - 接口：`GET /api/admin/index`、`PUT /api/admin/index/config`、`POST /api/admin/index/scan`、`POST /api/admin/index/submit`
 - 说明：收录提交只能加快搜索引擎发现，不保证收录结果；扫描与推送失败都会给出可读原因（例如 sitemap 404、百度 token 失效 `401`、IndexNow Key 校验失败 `403`）

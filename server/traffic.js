@@ -1561,7 +1561,8 @@ function searchCheck(q) {
 function resolveHost(input, req) {
   let h = normalizeHost(input && input.h);
   if (!h) {
-    const siteUrl = getSetting('site_url', '');
+    // 流量默认站点 = 「友链设置」里的博客主域名
+    const siteUrl = getSetting('owner_url', '');
     h = normalizeHost(siteUrl || '');
   }
   if (!h) {
@@ -2452,12 +2453,12 @@ function resetAll() {
 function siteLabel() {
   const l = cfg('site_label');
   if (l) return l;
-  return getSetting('site_title', '') || normalizeHost(getSetting('site_url', '')) || '站点';
+  return getSetting('owner_name', '') || normalizeHost(getSetting('owner_url', '')) || '站点';
 }
 
 function siteKey() {
   const fromLabel = hostOfUrl(cfg('site_label'));
-  const h = fromLabel || normalizeHost(getSetting('site_url', '')) || 'site';
+  const h = fromLabel || normalizeHost(getSetting('owner_url', '')) || 'site';
   return h.replace(/[^a-z0-9.\-_]/g, '').slice(0, 64) || 'site';
 }
 

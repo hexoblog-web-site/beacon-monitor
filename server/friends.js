@@ -154,7 +154,8 @@ function normalizeSiteUrl(raw) {
 }
 
 function myHost() {
-  const raw = String(getSetting('site_url') || process.env.SITE_URL || '').trim();
+  // 互链检测里的「本站」= 「友链设置」里填写的博客主域名
+  const raw = String(getSetting('owner_url') || process.env.SITE_URL || '').trim();
   if (!raw) return '';
   try {
     return new URL(raw).hostname;

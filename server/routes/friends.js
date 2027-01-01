@@ -82,13 +82,14 @@ router.get('/api/e/friends.json', (req, res) => {
   // 申请页每次加载都要拿到后台最新设置，禁止浏览器与反代缓存
   res.set('cache-control', 'no-store');
   // site / name 是公开信息（博客首页本来就有），申请页用来展示站长信息与友链素材
+  // 站长名片来自「友链设置」：主站域名、名称、头像、简介、RSS、封面（与程序自身站点设置分开）
   res.json({
-    site: db.getSetting('site_url') || '',
-    name: db.getSetting('site_title') || '',
-    avatar: db.getSetting('site_avatar') || '',
-    desc: db.getSetting('site_description') || '',
-    rss: db.getSetting('site_rss') || '',
-    cover: db.getSetting('site_cover') || '',
+    site: db.getSetting('owner_url') || '',
+    name: db.getSetting('owner_name') || '',
+    avatar: db.getSetting('owner_avatar') || '',
+    desc: db.getSetting('owner_desc') || '',
+    rss: db.getSetting('owner_rss') || '',
+    cover: db.getSetting('owner_cover') || '',
     links: friends.publicLinks(),
     updatedAt: Date.now(),
   });
@@ -146,7 +147,7 @@ router.get('/api/admin/friends', requireAdmin, (req, res) => {
     links: friends.listLinks(String(req.query.status || '')),
     updates: friends.listUpdates('pending'),
     stats: friends.stats(),
-    siteUrl: db.getSetting('site_url') || '',
+    siteUrl: db.getSetting('owner_url') || '',
   });
 });
 

@@ -83,8 +83,6 @@
       ),
     ].join('');
 
-    $('#idxSite').value = d.config.site || '';
-    $('#idxSite').placeholder = d.site ? `默认取自站点设置：${d.site}` : 'https://www.example.com';
     $('#idxSitemap').value = d.config.sitemap || '';
     $('#idxBaidu').value = d.config.baidu_token || '';
     $('#idxBing').value = d.config.bing_key || '';
@@ -93,11 +91,9 @@
 
     const parts = [];
     if (d.site) {
-      parts.push(
-        `当前站点：${d.site}${d.config.site ? '' : '（取自站点设置）'}${d.sitemap ? ` · sitemap：${d.sitemap}` : ''}`
-      );
+      parts.push(`当前站点：${d.site}（取自「友链设置 → 站点域名」）${d.sitemap ? ` · sitemap：${d.sitemap}` : ''}`);
     } else {
-      parts.push('尚未确定站点地址：请填写上方「站点地址」，或到「站点设置」填写站点网址');
+      parts.push('尚未确定站点地址：请到「友链设置」填写站点域名，或先添加一个 HTTPS 监控');
     }
     if (d.last) {
       if (d.last.ok) {
@@ -162,7 +158,6 @@
       state.idx = await api('/api/admin/index/config', {
         method: 'PUT',
         body: {
-          site: $('#idxSite').value.trim(),
           sitemap: $('#idxSitemap').value.trim(),
           baidu_token: $('#idxBaidu').value.trim(),
           bing_key: $('#idxBing').value.trim(),

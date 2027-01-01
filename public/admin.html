@@ -889,38 +889,58 @@
     </section>
 
     <section class="admin-panel" data-panel="settings" id="panel-settings" hidden>
-    <section class="settings-card" id="settingsCard">
+    <section class="settings-card" id="programCard" style="margin-top:0">
       <div class="settings-head">
         <div>
           <h2>站点设置</h2>
-          <p>站点名称、简介会展示在公开状态页，下面六项同时作为「友链素材」展示在 /apply 申请页左侧站长卡片与复制面板</p>
+          <p>程序自身：当前程序站点域名与标题，标题显示在公开状态页顶部、浏览器标签与徽章上</p>
+        </div>
+        <button class="btn btn-primary" id="saveProgramBtn" type="button">保存设置</button>
+      </div>
+      <div class="form-grid">
+        <label class="field">
+          <span>当前程序站点域名</span>
+          <input type="url" id="programUrlInput" maxlength="300" placeholder="https://beacon.example.com" />
+        </label>
+        <label class="field">
+          <span>当前程序站点标题</span>
+          <input type="text" id="programTitleInput" maxlength="60" placeholder="站点服务状态" />
+        </label>
+      </div>
+    </section>
+
+    <section class="settings-card" id="settingsCard">
+      <div class="settings-head">
+        <div>
+          <h2>友链设置</h2>
+          <p>以下六项作为「友链素材」展示在 /apply 申请页左侧站长卡片与复制面板；站点域名（博客主域名）同时用于互链检测、收录提交与流量默认站点</p>
         </div>
         <button class="btn btn-primary" id="saveSettingsBtn" type="button">保存设置</button>
       </div>
       <div class="form-grid">
         <label class="field">
-          <span>站点名称（状态页标题 / 友链素材）</span>
-          <input type="text" id="siteTitleInput" maxlength="60" placeholder="我的站点服务状态" />
+          <span>站点名称（友链素材）</span>
+          <input type="text" id="ownerNameInput" maxlength="60" placeholder="我的博客" />
         </label>
         <label class="field">
-          <span>站点副标题（状态页副标题 / 友链素材）</span>
-          <input type="text" id="siteDescInput" maxlength="80" placeholder="实时监控博客与各项服务的可用性" />
+          <span>站点简介（友链素材）</span>
+          <input type="text" id="ownerDescInput" maxlength="80" placeholder="一句话介绍你的博客" />
         </label>
         <label class="field">
-          <span>站点域名（互链检测 / 申请页主站链接）</span>
-          <input type="url" id="siteUrlInput" placeholder="https://www.example.com" />
+          <span>站点域名（博客主域名：互链检测 / 申请页主站链接 / 收录与流量默认站点）</span>
+          <input type="url" id="ownerUrlInput" placeholder="https://www.example.com" />
         </label>
         <label class="field">
           <span>站点头像（友链素材 / 申请页展示）</span>
-          <input type="url" id="siteAvatarInput" maxlength="500" placeholder="https://example.com/avatar.png" />
+          <input type="url" id="ownerAvatarInput" maxlength="500" placeholder="https://example.com/avatar.png" />
         </label>
         <label class="field">
           <span>站点 RSS 地址（选填，友链素材）</span>
-          <input type="url" id="siteRssInput" maxlength="500" placeholder="https://example.com/rss.xml" />
+          <input type="url" id="ownerRssInput" maxlength="500" placeholder="https://example.com/rss.xml" />
         </label>
         <label class="field">
           <span>网站封面（选填，友链素材展示）</span>
-          <input type="url" id="siteCoverInput" maxlength="500" placeholder="https://example.com/cover.jpg" />
+          <input type="url" id="ownerCoverInput" maxlength="500" placeholder="https://example.com/cover.jpg" />
         </label>
         <label class="field">
           <span>默认友链分组标题（未分组 / link.json 的 class_name）</span>
@@ -1673,19 +1693,14 @@
             </div>
             <div class="content-grid2">
               <label class="content-field">
-                <span>站点地址</span>
-                <input type="url" id="idxSite" placeholder="https://www.example.com" autocomplete="off" />
-                <small>留空则取「站点设置 → 站点网址」，再没有就取第一个 HTTPS 监控</small>
-              </label>
-              <label class="content-field">
                 <span>Sitemap 地址（可选）</span>
-                <input type="url" id="idxSitemap" placeholder="默认：站点地址/sitemap.xml" autocomplete="off" />
-                <small>Hexo 可用 hexo-generator-sitemap 生成；支持 sitemapindex 自动展开</small>
+                <input type="url" id="idxSitemap" placeholder="默认：站点域名/sitemap.xml" autocomplete="off" />
+                <small>默认按「友链设置 → 站点域名」拼 sitemap.xml；Hexo 可用 hexo-generator-sitemap 生成，支持 sitemapindex 自动展开</small>
               </label>
               <label class="content-field">
                 <span>百度普通收录 Token</span>
                 <input type="text" id="idxBaidu" placeholder="百度搜索资源平台 → 普通收录 → API 提交" autocomplete="off" />
-                <small>必填项为站点地址与 Token；只配置一个引擎也能用</small>
+                <small>必填 Token；只配置一个引擎也能用，站点地址自动取自「友链设置 → 站点域名」</small>
               </label>
               <label class="content-field">
                 <span>IndexNow Key</span>

@@ -111,7 +111,7 @@ function signedPct(v) {
 }
 
 function siteName() {
-  return String(getSetting('site_title') || '').trim() || '站点';
+  return String(getSetting('owner_name') || '').trim() || '站点';
 }
 
 function pathVariants(rawUrl) {

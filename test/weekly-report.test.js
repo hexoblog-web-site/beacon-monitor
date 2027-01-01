@@ -77,7 +77,7 @@ function seedTraffic() {
   action.run('/2027/01/post-a/', 'like', 'v2', ms);
   action.run('/2027/01/post-a/', 'collect', 'v1', ms);
 
-  setSetting('index_site', 'https://www.example.com');
+  setSetting('owner_url', 'https://www.example.com');
   const addIndex = db.prepare(
     `INSERT INTO index_url (url, site, first_seen, last_seen, baseline, baidu_state, baidu_at, bing_state, bing_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
