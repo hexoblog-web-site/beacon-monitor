@@ -1733,8 +1733,8 @@ html[data-theme="dark"] .pill-maintenance { background: rgba(96, 165, 250, 0.16)
   gap: 5px;
   padding: 3px 9px;
   border-radius: 999px;
-  border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--card) 78%, transparent);
+  border: 1px solid transparent;
+  background: var(--bg-soft);
   font-size: 11px;
   color: var(--muted);
   white-space: nowrap;
@@ -1757,7 +1757,7 @@ html[data-theme="dark"] .pill-maintenance { background: rgba(96, 165, 250, 0.16)
   padding: 10px 12px 10px 14px;
   border-radius: 12px;
   border: 1px solid var(--border);
-  background: var(--card-soft);
+  background: var(--bg-soft);
   overflow: hidden;
 }
 .cert-metric::before {
@@ -1782,7 +1782,7 @@ html[data-theme="dark"] .pill-maintenance { background: rgba(96, 165, 250, 0.16)
   font-size: 22px;
   line-height: 1.15;
   font-weight: 700;
-  color: var(--tone);
+  color: var(--text);
   font-variant-numeric: tabular-nums;
 }
 .cert-metric small { display: block; font-size: 10.5px; color: var(--muted-2); white-space: nowrap; }
@@ -1832,36 +1832,21 @@ html[data-theme="dark"] .pill-maintenance { background: rgba(96, 165, 250, 0.16)
   gap: 14px 22px;
   flex-wrap: wrap;
   padding: 16px 18px;
-  border-radius: 16px;
+  border-radius: var(--radius);
   border: 1px solid var(--border);
-  background:
-    radial-gradient(88% 160% at 0% 0%, color-mix(in srgb, var(--tone-c) 11%, transparent), transparent 58%),
-    var(--card-soft);
-  overflow: hidden;
+  background: var(--card);
   transition: border-color 0.18s ease, box-shadow 0.18s ease;
 }
 .cert-node[data-tone="ok"] { --tone-c: var(--green); }
 .cert-node[data-tone="warn"] { --tone-c: var(--amber); }
 .cert-node[data-tone="danger"] { --tone-c: var(--red); }
-.cert-node::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image:
-    linear-gradient(to right, color-mix(in srgb, var(--tone-c) 16%, transparent) 1px, transparent 1px),
-    linear-gradient(to bottom, color-mix(in srgb, var(--tone-c) 16%, transparent) 1px, transparent 1px);
-  background-size: 24px 24px;
-  -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.55), transparent 52%);
-  mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.55), transparent 52%);
-  pointer-events: none;
-}
 .cert-node:hover {
-  border-color: color-mix(in srgb, var(--tone-c) 34%, var(--border));
+  border-color: var(--border-strong);
   box-shadow: var(--shadow-sm);
 }
 .cert-node.is-renewing {
   border-color: color-mix(in srgb, var(--brand) 42%, var(--border));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 9%, transparent);
+  box-shadow: var(--shadow-sm);
 }
 
 .cert-node-main {
@@ -1887,7 +1872,6 @@ html[data-theme="dark"] .pill-maintenance { background: rgba(96, 165, 250, 0.16)
   stroke: var(--tone-c);
   stroke-width: 9;
   stroke-linecap: round;
-  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--tone-c) 45%, transparent));
   transition: stroke-dashoffset 0.65s cubic-bezier(0.16, 1, 0.3, 1), stroke 0.2s ease;
 }
 .cert-node-ring-center {
@@ -2217,11 +2201,10 @@ html[data-theme="dark"] .pill-maintenance { background: rgba(96, 165, 250, 0.16)
   display: flex;
   gap: 12px;
   padding: 14px 16px;
-  border-radius: 14px;
-  border: 1px solid color-mix(in srgb, var(--tone-c) 26%, var(--border));
-  background:
-    radial-gradient(90% 160% at 0% 0%, color-mix(in srgb, var(--tone-c) 9%, transparent), transparent 60%),
-    var(--card);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
   overflow: hidden;
 }
 .cert-advice[data-kind="separate"] { --tone-c: var(--green); }
@@ -2233,7 +2216,7 @@ html[data-theme="dark"] .pill-maintenance { background: rgba(96, 165, 250, 0.16)
   display: grid;
   place-items: center;
   border-radius: 10px;
-  background: color-mix(in srgb, var(--tone-c) 13%, var(--card));
+  background: var(--bg-soft);
   color: var(--tone-c);
 }
 .cert-advice-ico svg { width: 18px; height: 18px; }
@@ -2358,40 +2341,14 @@ html[data-theme="dark"] .pill-maintenance { background: rgba(96, 165, 250, 0.16)
   flex-wrap: wrap;
   padding: 22px 24px;
   border-radius: var(--radius);
-  border: 1px solid color-mix(in srgb, var(--tone-c) 34%, var(--border));
-  background:
-    radial-gradient(110% 180% at 0% 0%, color-mix(in srgb, var(--tone-c) 15%, transparent), transparent 58%),
-    radial-gradient(90% 150% at 100% 100%, color-mix(in srgb, var(--brand) 10%, transparent), transparent 62%),
-    var(--card);
+  border: 1px solid var(--border);
+  background: var(--card);
   box-shadow: var(--shadow-sm);
   overflow: hidden;
 }
 .cert-hero[data-tone="ok"] { --tone-c: var(--green); }
 .cert-hero[data-tone="warn"] { --tone-c: var(--amber); }
 .cert-hero[data-tone="danger"] { --tone-c: var(--red); }
-.cert-hero::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image:
-    linear-gradient(to right, color-mix(in srgb, var(--tone-c) 17%, transparent) 1px, transparent 1px),
-    linear-gradient(to bottom, color-mix(in srgb, var(--tone-c) 17%, transparent) 1px, transparent 1px);
-  background-size: 26px 26px;
-  -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.62), transparent 62%);
-  mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.62), transparent 62%);
-  pointer-events: none;
-}
-.cert-hero::after {
-  content: '';
-  position: absolute;
-  top: -110px;
-  right: 12%;
-  width: 240px;
-  height: 240px;
-  border-radius: 50%;
-  background: radial-gradient(circle, color-mix(in srgb, var(--tone-c) 16%, transparent), transparent 66%);
-  pointer-events: none;
-}
 .cert-hero-copy {
   position: relative;
   z-index: 1;
@@ -2408,12 +2365,11 @@ html[data-theme="dark"] .pill-maintenance { background: rgba(96, 165, 250, 0.16)
   height: 22px;
   padding: 0 10px;
   border-radius: 999px;
-  background: linear-gradient(135deg, var(--brand), color-mix(in srgb, var(--brand) 70%, #7c3aed));
-  color: #fff;
+  background: var(--brand-soft);
+  color: var(--brand);
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  box-shadow: 0 8px 18px -10px color-mix(in srgb, var(--brand) 85%, transparent);
+  font-weight: 650;
+  letter-spacing: 0.04em;
 }
 .cert-hero-source {
   font-size: 11px;
@@ -2490,7 +2446,7 @@ html[data-theme="dark"] .pill-maintenance { background: rgba(96, 165, 250, 0.16)
 
 .cert-advice[data-kind="unify"] { --tone-c: var(--brand); }
 .cert-advice[data-kind="shared"] { --tone-c: var(--green); }
-.cert-advice[data-kind="multi"] { --tone-c: #7c3aed; }
+.cert-advice[data-kind="multi"] { --tone-c: var(--brand); }
 .cert-advice p code,
 .cert-cmd {
   font-family: var(--mono);
@@ -2545,8 +2501,8 @@ html[data-theme="dark"] .pill-maintenance { background: rgba(96, 165, 250, 0.16)
   line-height: 1.5;
   padding: 2px 7px;
   border-radius: 6px;
-  border: 1px solid color-mix(in srgb, var(--tone-c) 28%, var(--border));
-  background: color-mix(in srgb, var(--tone-c) 8%, transparent);
+  border: 1px solid var(--border);
+  background: var(--bg-soft);
   color: var(--text-2);
 }
 
@@ -2578,7 +2534,7 @@ html[data-theme="dark"] .pill-maintenance { background: rgba(96, 165, 250, 0.16)
   z-index: 1;
   margin-top: 18px;
   padding-top: 16px;
-  border-top: 1px dashed var(--border);
+  border-top: 1px solid var(--border);
 }
 .cert-hero-foot .cert-metrics {
   width: 100%;
@@ -2586,7 +2542,6 @@ html[data-theme="dark"] .pill-maintenance { background: rgba(96, 165, 250, 0.16)
 }
 .cert-hero-foot .cert-metric {
   padding: 10px 12px 10px 14px;
-  background: color-mix(in srgb, var(--card) 78%, transparent);
 }
 
 @media (max-width: 689px) {
@@ -2631,8 +2586,8 @@ html[data-theme="dark"] .pill-maintenance { background: rgba(96, 165, 250, 0.16)
   margin-top: 6px;
   padding: 9px 11px;
   border-radius: 9px;
-  border: 1px dashed color-mix(in srgb, var(--tone-c) 32%, var(--border));
-  background: color-mix(in srgb, var(--tone-c) 6%, transparent);
+  border: 1px solid var(--border);
+  background: var(--bg-soft);
   font-size: 12px;
   line-height: 1.55;
   color: var(--muted);
@@ -2643,7 +2598,7 @@ html[data-theme="dark"] .pill-maintenance { background: rgba(96, 165, 250, 0.16)
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.08em;
-  color: var(--tone-c);
+  color: var(--text-2);
 }
 .cert-node-guide span { flex: 1 1 260px; min-width: 0; }
 
@@ -2672,8 +2627,9 @@ html[data-theme="dark"] .pill-maintenance { background: rgba(96, 165, 250, 0.16)
   margin-top: 14px;
   padding: 14px 18px;
   border-radius: var(--radius);
-  border: 1px dashed var(--border);
-  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
 }
 .cert-ignored-head {
   display: flex;
