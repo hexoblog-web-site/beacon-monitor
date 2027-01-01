@@ -88,7 +88,7 @@ test('证书统一：主根域下只有一张证书时 unified=true', () => {
   assert.equal(topo.cert_count, 1);
 });
 
-test('多域名：检测到其他根域站点时以统计程序绑定域名为主域名，每个项目单独续签', () => {
+test('多域名：检测到其他根域站点时主域名仍取 www 主域，每个项目单独续签', () => {
   const topo = certTopology(
     [
       { host: 'www.manimblog.cn', fingerprint: 'FP1', days: 89 },
@@ -100,13 +100,14 @@ test('多域名：检测到其他根域站点时以统计程序绑定域名为�
   );
   assert.equal(topo.mode, 'multi');
   assert.equal(topo.root, 'manimblog.cn');
-  assert.equal(topo.primary, 'beacon.manimblog.cn');
-  assert.equal(topo.primary_source, 'stats');
+  assert.equal(topo.primary, 'www.manimblog.cn');
+  assert.equal(topo.primary_source, 'www');
+  assert.equal(topo.stats_host, 'beacon.manimblog.cn');
   assert.deepEqual(topo.others, ['www.hexoblog.cn']);
   assert.equal(topo.other_count, 1);
   assert.deepEqual(
     topo.projects.map((p) => p.host),
-    ['twikoo.manimblog.cn', 'www.manimblog.cn', 'www.hexoblog.cn']
+    ['beacon.manimblog.cn', 'twikoo.manimblog.cn', 'www.hexoblog.cn']
   );
   assert.ok(topo.projects.every((p) => p.renew === true));
   const other = topo.projects.find((p) => p.host === 'www.hexoblog.cn');

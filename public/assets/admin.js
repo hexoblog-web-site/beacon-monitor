@@ -1927,7 +1927,9 @@
         ? mode === 'multi'
           ? '统计程序绑定域名 · 各项目独立续签'
           : '统计程序绑定域名 · 统一续签入口'
-        : '站点主域 · 统一续签入口';
+        : mode === 'multi'
+          ? '站点主域 · 各项目独立续签'
+          : '站点主域 · 统一续签入口';
     const note = knownDays
       ? `${item.days < 0 ? '已于' : '将于'} ${expireDate}${expireClock ? ` ${expireClock}` : ''} 到期${
           item.issuer ? ` · 签发 ${item.issuer}` : ''
@@ -2069,7 +2071,7 @@
                   .map((h) => esc(h))
                   .join('</code>、<code>')}</code>` : ''}。`
               : '服务器上检测到多个不同根域的站点。'
-          }统计程序当前绑定域名 <code>${esc(primary)}</code> 作为主域名显示在顶部；各项目的证书相互独立，每个项目卡片后都可以单独一键续签，互不影响。</p>
+          }主域名 <code>${esc(primary)}</code> 显示在顶部；各项目的证书相互独立，每个项目卡片后都可以单独一键续签，互不影响。</p>
         </div>
       </div>`);
     }
@@ -2103,14 +2105,18 @@
     const tool = (data.renew && data.renew.tool) || '';
 
     $('#certCard').dataset.enabled = enabled ? '1' : '0';
+    const topo = data.topology || {};
+    const primaryHost = topo.primary || '';
+    const multi = topo.mode === 'multi';
 
     const okCount = items.filter((it) => it.level === 'ok').length;
     const soonCount = items.filter((it) => it.level === 'warn' || it.level === 'critical').length;
     const badCount = items.filter((it) => it.level === 'expired' || it.level === 'unknown').length;
 
-    // 概览环：最近到期的一张证书
+    // 概览环：固定展示主域名（www 主域）的证书，不再被其他更早到期的域名顶掉
     const known = items.filter((it) => it.days != null).sort((a, b) => a.days - b.days);
-    const nearest = known[0] || null;
+    const primaryItem = primaryHost ? items.find((it) => it.host === primaryHost) || null : null;
+    const nearest = primaryItem || known[0] || null;
     const ring = $('#certRing');
     const ringValue = $('#certRingValue');
     const circumference = 2 * Math.PI * 50;
@@ -2131,7 +2137,7 @@
           : `将于 ${exp} 到期${issuer}`;
     } else {
       $('#certRingDays').textContent = '—';
-      $('#certRingLabel').textContent = '最近到期';
+      $('#certRingLabel').textContent = primaryItem ? '待确认' : '主域名到期';
       $('#certNearestHost').textContent = items.length ? '暂无可解析的证书' : enabled ? '等待首轮巡检' : '证书提醒已关闭';
       $('#certNearestNote').textContent = items.length
         ? '证书巡检暂未返回有效期，可点「立即检查」重试'
@@ -2169,9 +2175,6 @@
       )
       .join('');
 
-    const topo = data.topology || {};
-    const primaryHost = topo.primary || '';
-    const multi = topo.mode === 'multi';
     renderCertPrimary(topo, items);
     renderCertTopology(topo, items);
 

@@ -184,11 +184,12 @@ function listCertState() {
  * 证书结构：按证书指纹归并 + 按根域划分「主域名 / 项目 / 其他站点」
  *
  * 规则：
- *  - 主根域优先取统计程序绑定域名（statsHost，如 beacon.manimblog.cn）的根域（manimblog.cn）
- *  - 所有域名都在主根域下 → mode=single：主域名优先取 www.<root>（如 www.manimblog.cn），
- *    其余为「项目」，只统计展示，不单独提供一键续签；证书未统一时建议合并成一张多域名证书
- *  - 检测到其他根域的站点（服务器上的其他网站/项目）→ mode=multi：主域名取统计程序绑定域名，
- *    在顶部显示；每个项目各自维护证书，单独一键续签
+ *  - 主根域优先取统计程序绑定域名（statsHost）的根域（manimblog.cn）
+ *  - 主域名优先取 www.<root>（如 www.manimblog.cn），其次根域本身、统计程序绑定域名
+ *  - 所有域名都在主根域下 → mode=single：其余为「项目」，只统计展示，不单独提供一键续签；
+ *    证书未统一时建议合并成一张多域名证书，统一后只需在主域名续签
+ *  - 检测到其他根域的站点（服务器上的其他网站/项目）→ mode=multi：主域名不变，顶部显示；
+ *    每个项目各自维护证书，单独一键续签
  *
  * @param {Array} items listCertState() 的结果
  * @param {{ statsHost?: string }} [opts] statsHost：统计程序当前绑定的访问域名
@@ -270,7 +271,7 @@ function certTopology(items, opts = {}) {
   });
   const mode = others.length ? 'multi' : 'single';
 
-  // 3) 主域名
+  // 3) 主域名：始终以站点主域 www.<root>（或根域）为准，统计程序绑定域名仅作兜底
   const sitePrimary = () => {
     if (root) {
       if (sameRoot.includes(`www.${root}`)) return { host: `www.${root}`, source: 'www' };
@@ -281,8 +282,7 @@ function certTopology(items, opts = {}) {
     if (statsHost) return { host: statsHost, source: 'stats' };
     return { host: '', source: 'none' };
   };
-  const primaryInfo =
-    mode === 'multi' && statsHost ? { host: statsHost, source: 'stats' } : sitePrimary();
+  const primaryInfo = sitePrimary();
   const primary = primaryInfo.host;
 
   // 4) 主根域下证书是否已统一为一张
