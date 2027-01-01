@@ -6,13 +6,12 @@
  * 规则：
  *  - 默认（TRUST_PROXY 未设置或 = auto）：当 TCP 连接来自本机回环地址
  *    （127.0.0.1 / ::1）或内网私有地址（10/8、172.16/12、192.168/16、fc00::/7）时
- *    采信 X-Forwarded-For。宿主机 nginx 反代到 Docker 发布端口时，容器内看到的
- *    来源是网桥网关（如 172.20.0.1），同样属于本机可信链路；公网客户端无法伪装
- *    私有源地址，天然防伪造。
+ *    采信 X-Forwarded-For。本机 nginx 反代到 127.0.0.1 端口时来源是回环地址，
+ *    属于可信链路；公网客户端无法伪装私有源地址，天然防伪造。
  *  - TRUST_PROXY=1：始终信任（显式声明部署在完全可信的代理后）。
  *  - TRUST_PROXY=0：永不信任。
  *
- * 即：nginx 反代 / Docker 反代 → 自动记录真实访客 IP；公网直连 → 自动防 XFF 伪造，
+ * 即：本机 nginx 反代 → 自动记录真实访客 IP；公网直连 → 自动防 XFF 伪造，
  * 两种场景都不需要改任何配置。
  *
  * 关于 XFF 取值：nginx 的 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for`

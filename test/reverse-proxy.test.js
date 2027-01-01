@@ -151,3 +151,79 @@ test('scan: 递归读取配置目录，跳过 ssl 子目录与备份文件，并
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('parse: 静态站点（root/alias）收录，80 跳转块不收录', () => {
+  const conf = `
+    server {
+      listen 80 default_server;
+      server_name www.example.com;
+      root /www/wwwroot/www;
+      location /.well-known/acme-challenge/ { root /www/wwwroot/www; }
+      location / { return 301 https://$host$request_uri; }
+    }
+    server {
+      listen 443 ssl;
+      http2 on;
+      server_name www.example.com;
+      ssl_certificate /www/server/panel/vhost/cert/www/fullchain.pem;
+      ssl_certificate_key /www/server/panel/vhost/cert/www/privkey.pem;
+      root /www/wwwroot/www;
+      index index.html index.htm;
+      location / { try_files $uri $uri/ =404; }
+    }
+    server {
+      listen 443 ssl;
+      server_name files.example.com;
+      root /var/www/files;
+      location / { }
+    }
+  `;
+  const items = parse(conf, 'www.conf');
+  assert.deepEqual(
+    items.map((i) => ({ url: i.url, host: i.host, port: i.port, static: i.static })),
+    [
+      { url: 'https://www.example.com/', host: 'www.example.com', port: null, static: true },
+      { url: 'https://files.example.com/', host: 'files.example.com', port: null, static: true },
+    ]
+  );
+});
+
+test('parse: 有 proxy_pass 但上游非本机的块不算静态站', () => {
+  const conf = `
+    server {
+      listen 443 ssl;
+      server_name remote.example.com;
+      root /var/www/remote;
+      location / { proxy_pass http://10.0.0.8:8080; }
+    }
+  `;
+  assert.deepEqual(parse(conf), []);
+});
+
+test('scan: 静态站与反代站混合时去重并保留 https', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'beacon-nginx-static-'));
+  try {
+    fs.writeFileSync(
+      path.join(dir, 'www.conf'),
+      `server { listen 80; server_name www.example.com; root /www/wwwroot/www; location / { return 301 https://$host$request_uri; } }
+       server { listen 443 ssl; server_name www.example.com; root /www/wwwroot/www; index index.html; location / { try_files $uri =404; } }`
+    );
+    fs.writeFileSync(
+      path.join(dir, 'twikoo.conf'),
+      `server { listen 443 ssl; server_name twikoo.example.com; location / { proxy_pass http://127.0.0.1:8080; } }`
+    );
+    const oldEnv = process.env.NGINX_HOST_DIR;
+    process.env.NGINX_HOST_DIR = dir;
+    delete require.cache[rpPath];
+    const fresh = require(rpPath);
+    const results = fresh.scan().map((r) => `${r.host}|${r.url}|${r.port}|${r.static ? 'static' : 'proxy'}`).sort();
+    if (oldEnv === undefined) delete process.env.NGINX_HOST_DIR;
+    else process.env.NGINX_HOST_DIR = oldEnv;
+    assert.deepEqual(results, [
+      'twikoo.example.com|https://twikoo.example.com/|8080|proxy',
+      'www.example.com|https://www.example.com/|null|static',
+    ]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

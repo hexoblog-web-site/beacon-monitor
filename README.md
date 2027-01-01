@@ -3,14 +3,13 @@
 **一条命令装好的站点可用性监控 + 状态页。自动发现服务器上已经在跑的服务，不用手工加监控项。**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-4f46e5.svg)](LICENSE)
-[![Docker](https://img.shields.io/badge/Docker-20.10%2B-2496ed.svg)](docker-compose.yml)
 [![Node](https://img.shields.io/badge/Node.js-20%2B-339933.svg)](package.json)
 
 ```bash
 curl -fsSL https://cdn.jsdelivr.net/gh/hexoblog-web-site/beacon-monitor@main/install.sh | bash
 ```
 
-装完打开 `http://服务器IP:8080/` 就是状态页，`/admin` 是后台（密码在安装输出和 `.env` 里），绑定域名反代到该端口即可。
+装完会打印访问地址、管理后台（`/admin`）和随机密码；安装时填了域名，就连 nginx 反代和 HTTPS 证书一起配好。**不依赖 Docker**：直接裸装 + systemd，和宝塔 / 1Panel / acme.sh 同机共存。
 
 > GitHub 直连较快的机器也可以用：`curl -fsSL https://raw.githubusercontent.com/hexoblog-web-site/beacon-monitor/main/install.sh | bash`
 
@@ -27,9 +26,8 @@ curl -fsSL https://cdn.jsdelivr.net/gh/hexoblog-web-site/beacon-monitor@main/ins
 ## 目录
 
 - [为什么用它](#为什么用它)
-- [三种安装方式](#三种安装方式)
+- [安装：宝塔风格向导](#安装宝塔风格向导)
 - [自动发现：为什么不用手配](#自动发现为什么不用手配)
-- [部署到云服务器](#部署到云服务器)
 - [绑定域名与 HTTPS](#绑定域名与-https)
 - [接入到你的博客](#接入到你的博客)
 - [四个博客功能](#四个博客功能)
@@ -39,8 +37,7 @@ curl -fsSL https://cdn.jsdelivr.net/gh/hexoblog-web-site/beacon-monitor@main/ins
 - [配置项](#配置项)
 - [通知](#通知)
 - [从 Glue 迁移](#从-glue-迁移)
-- [自动更新](#自动更新)
-- [运维](#运维)
+- [升级与运维](#升级与运维)
 - [常见问题](#常见问题)
 - [本地开发](#本地开发)
 - [安全说明](#安全说明)
@@ -50,19 +47,17 @@ curl -fsSL https://cdn.jsdelivr.net/gh/hexoblog-web-site/beacon-monitor@main/ins
 
 |  | Beacon Monitor | Uptime Kuma | 哪吒监控 |
 | --- | --- | --- | --- |
-| 安装 | 一行命令，自动装 Docker、挑端口、生成密码 | 手动 compose + 逐个加监控 | 服务端 + 被控端 agent |
-| 新增监控项 | **自动扫本机服务并收录** | 手工填写 | 手工填写 |
-| 资源占用 | 单容器，约 60–80 MB | 稍重 | 需 agent |
+| 安装 | 一行命令，交互只问域名和密码；自动装 Node、systemd、nginx、HTTPS 证书 | 手动 compose + 逐个加监控 | 服务端 + 被控端 agent |
+| 运行方式 | 裸机 + systemd，单进程，约 60–80 MB | 容器 | 服务端 + agent |
+| 新增监控项 | **自动扫本机 nginx 站点与监听端口并收录** | 手工填写 | 手工填写 |
 | 界面形态 | 分组状态页（灯塔 / HeoStatus 风格） | 列表 + 状态页 | 面板 + 状态页 |
 | 适合 | 个人博客、小站，一台机器几个服务 | 通用监控 | 服务器运维 |
 
 适合：**一台服务器 + 几个自建服务（博客、图床、API、面板）**，想要一个像 `lighthouse.zhheo.com` 那样的状态页，又不想挨个配监控项。
 
-## 三种安装方式
+## 安装：宝塔风格向导
 
-### 方式一：一行命令（推荐）
-
-复制到服务器 SSH 窗口回车即可，全程自动：
+复制到服务器 SSH 窗口回车（root 用户），一路回车即可：
 
 ```bash
 curl -fsSL https://cdn.jsdelivr.net/gh/hexoblog-web-site/beacon-monitor@main/install.sh | bash
@@ -70,72 +65,102 @@ curl -fsSL https://cdn.jsdelivr.net/gh/hexoblog-web-site/beacon-monitor@main/ins
 
 > GitHub 直连较快的机器也可用：`curl -fsSL https://raw.githubusercontent.com/hexoblog-web-site/beacon-monitor/main/install.sh | bash`
 
-脚本自动完成：
+向导只问两件事：
 
-1. 检测 / 安装 Docker（已装则跳过，国内默认走阿里云镜像源）
-2. 下载代码到 `/opt/beacon-monitor`（无权限时退到 `~/beacon-monitor`；GitHub 直连失败自动切换镜像源）
-3. 生成 `.env`（权限 600），**随机 12 位管理密码**
-4. 挑一个没被占用的端口（8080 → 8081 → 8090 → 18080 → 28080 → 38080）
-5. 优先拉取 CI 预构建镜像启动（失败自动回退本地构建）
-6. 单独启动自动更新容器（Docker Hub 不可达时自动关闭开关，不影响主服务）
-7. 自动尝试放行本机 ufw / firewalld 端口，等健康检查通过
-8. 打印访问地址、管理密码、以及绑定域名的 nginx 反代示例
+```
+  ┌────────────────────────────────────────────┐
+  │           Beacon Monitor 安装向导          │
+  └────────────────────────────────────────────┘
+  系统：Ubuntu 24.04 x86_64
+  公网 IP：1.2.3.4
+  nginx：/www/server/nginx/sbin/nginx（站点目录：/www/server/panel/vhost/nginx）
+  安装目录：/opt/beacon-monitor
 
-自定义密码和端口（密码仅支持字母数字和 `._@%+=:,/-`）：
-
-```bash
-ADMIN_PASSWORD=my-secret HOST_PORT=8080 \
-  bash <(curl -fsSL https://cdn.jsdelivr.net/gh/hexoblog-web-site/beacon-monitor@main/install.sh)
+是否确定安装 Beacon Monitor？(y/n) n
+请输入要绑定的域名（留空暂不绑定，回车跳过）：
+后台密码：[1] 自动生成随机密码（推荐）  [2] 自定义密码  [1]:
 ```
 
-> 不想让脚本自动装 Docker：加 `SKIP_DOCKER_INSTALL=1`；不想用预构建镜像、强制本地构建：加 `INSTALL_BUILD=1`。
+- **域名**可以留空：先用 `http://服务器IP:端口` 访问，以后想绑域名重跑一次脚本即可（会记住上次填的域名补证书）
+- **密码**默认自动生成 12 位随机密码，装完显示在终端里，也会写进 `.env`
 
-### 方式二：docker run（镜像由 CI 构建）
+之后是 6 步进度，每步带耗时：
 
-```bash
-docker run -d --name beacon-monitor --restart unless-stopped \
-  -p 8080:8080 \
-  -v /opt/beacon-monitor/data:/data \
-  -v /var/run/docker.sock:/var/run/docker.sock:ro \
-  --add-host host.docker.internal:host-gateway \
-  --label com.centurylinklabs.watchtower.enable=true \
-  -e ADMIN_PASSWORD=你的密码 \
-  -e AUTO_UPDATE=1 \
-  -e TZ=Asia/Shanghai \
-  ghcr.io/hexoblog-web-site/beacon-monitor:latest
+| 步骤 | 做什么 |
+| --- | --- |
+| `[1/6]` Node | 检测 Node 20+，没有则下载官方二进制包到 `/opt/beacon-node`（国内自动走 npmmirror 镜像） |
+| `[2/6]` 源码与依赖 | 拉取代码到安装目录（git / 源码包 / 镜像），`npm ci --omit=dev` |
+| `[3/6]` 配置与服务 | 写入 `.env`（权限 600）、生成 systemd 服务 `beacon-monitor.service` 并启动，等待 `/healthz` |
+| `[4/6]` 域名解析 | 轮询 A 记录是否指向本机公网 IP（最长 180 秒，可用 `WAIT_DNS_SECONDS` 调整） |
+| `[5/6]` nginx | 自动探测宝塔 / 1Panel / 系统 nginx 的站点目录，先写 80 端口 HTTP-01 验证配置，`nginx -t` 通过才 reload，失败自动回滚 |
+| `[6/6]` 证书 | 用 acme.sh（没有会自动安装）签发 ECC 证书，装到 `<安装目录>/certs/<域名>/`，写入 HTTPS 配置，失败回滚 80 验证配置 |
+
+全部成功后：后台自动收紧为只监听 `127.0.0.1`（对外只走 nginx），自动尝试放行 ufw / firewalld 的 80、443，最后打印：
+
+```
+  ╔════════════════════════════════════════════╗
+  ║            Beacon Monitor 安装成功         ║
+  ╚════════════════════════════════════════════╝
+    访问地址：https://monitor.example.com/
+    管理后台：https://monitor.example.com/admin
+    内网地址：http://127.0.0.1:8081/（仅本机 + nginx 反代访问）
+    后台密码：xxxxxxxxxxxx
+    数据目录：/opt/beacon-monitor/data
+    安装日志：/opt/beacon-monitor/install.log
+    总耗时：0 分 42 秒
 ```
 
-> 镜像由 GitHub Actions 构建并推到 GHCR。首次构建完成后，到仓库 **Packages → beacon-monitor → Package settings** 把可见性改成 **Public**，否则 `docker pull` 需要先 `docker login ghcr.io`。
->
-> 想让这个容器也能自动升级，再起一个 watchtower（只认上面那个 label）：
->
-> ```bash
-> docker run -d --name beacon-watchtower --restart unless-stopped \
->   -v /var/run/docker.sock:/var/run/docker.sock \
->   -e WATCHTOWER_LABEL_ENABLE=true -e WATCHTOWER_CLEANUP=true \
->   -e WATCHTOWER_POLL_INTERVAL=3600 \
->   containrrr/watchtower:latest
-> ```
+**域名还没解析好？** 没关系：第 4 步等不到解析会跳过 nginx 和证书，先用 IP 访问；等 A 记录生效后再执行一次 `bash /opt/beacon-monitor/install.sh`，会沿用已有密码、数据和域名，只补 nginx 与证书。
 
-### 方式三：docker compose（想改代码）
+### 非交互安装 / 自定义参数
 
 ```bash
-git clone https://github.com/hexoblog-web-site/beacon-monitor.git
-cd beacon-monitor
-cp .env.example .env        # 改 ADMIN_PASSWORD
-docker compose up -d --build
-docker compose logs -f      # Ctrl+C 退出日志
+# 指定域名、密码、端口
+curl -fsSL https://cdn.jsdelivr.net/gh/hexoblog-web-site/beacon-monitor@main/install.sh | bash -s -- \
+  --domain monitor.example.com --password 'My-Passw0rd' --port 8081
+
+# 全自动，全部用默认值（随机密码，不绑域名）
+curl -fsSL https://cdn.jsdelivr.net/gh/hexoblog-web-site/beacon-monitor@main/install.sh | bash -s -- --yes
+
+# 只配 HTTP 反代，不申请证书（比如域名在 Cloudflare 开了小黄云代理）
+bash install.sh --domain monitor.example.com --no-cert
 ```
+
+| 参数 | 说明 |
+| --- | --- |
+| `--domain <域名>` | 要绑定的域名；留空则先用 `http://IP:端口` |
+| `--email <邮箱>` | ACME 注册邮箱，默认 `admin@<域名>` |
+| `--password <密码>` | 指定后台密码（至少 8 位，只能含字母数字与 `._@%+=:,/-`） |
+| `--random-password` | 强制自动生成随机密码（默认） |
+| `--port <端口>` | 内部监听端口，默认依次挑空闲的 8081 / 8080 / 8090 / 18080… |
+| `--site-title <名称>` | 状态页标题（后台也能改） |
+| `--dir <目录>` | 安装目录，默认 `/opt/beacon-monitor` |
+| `--service-name <名>` | systemd 服务名，默认 `beacon-monitor` |
+| `--no-cert` | 只写 HTTP 反代，不申请证书 |
+| `--force-cert` | 强制重新签发（默认已有证书文件则复用） |
+| `--yes`, `-y` | 不询问，全用默认值或上面参数 |
+| `-h`, `--help` | 显示帮助 |
+
+环境变量：`ADMIN_PASSWORD`（同 `--password`）、`NODE_VERSION`（默认 `v22.23.4`）、`WAIT_DNS_SECONDS`（默认 180）、`ACME_HOME`（默认探测 `~/.acme.sh`）、`ACME_WEBROOT`（HTTP-01 验证目录，默认 `/var/www/beacon-acme`）、`GH_PROXY`（代码下载加速前缀）；调试用 `SKIP_NGINX=1`、`NGINX_RELOAD=0`、`SKIP_CERT=1`、`SKIP_SOURCE_UPDATE=1`、`NGINX_BIN`、`NGINX_CONF`、`NGINX_SITE_DIR`。
+
+### 手动部署（想改代码）
+
+```bash
+git clone https://github.com/hexoblog-web-site/beacon-monitor.git /opt/beacon-monitor
+cd /opt/beacon-monitor && bash install.sh
+```
+
+`install.sh` 会识别脚本所在目录里已有的源码并直接使用（可 `git pull` 更新），不会重复下载。
 
 ## 自动发现：为什么不用手配
 
 启动 6 秒后开始第一轮扫描，之后每 10 分钟一次。发现新的 Web 服务就**自动建监控项**，分组「自动发现」。
 
 ```
-        ┌────────────────────────────────────┐
-        │ ① 读 Docker（只读 socket）           │ 容器 → 映射到宿主机的端口
-每 10   │ ② 扫宿主网关常见 Web 端口            │ 非 Docker：Nginx / Hexo / Node / Grafana…
-分钟 ──▶└─────────────────┬──────────────────┘
+        ┌──────────────────────────────────────┐
+        │ ① 读本机 nginx 站点配置               │ 反代域名 / 静态站 → 公网 URL
+每 10   │ ② ss -ltnp 扫本机所有监听端口         │ 只留本机能访问的非系统端口
+分钟 ──▶└─────────────────┬────────────────────┘
                           ▼
               ┌────────────────────────┐
               │ ③ HTTP 验证 2xx / 3xx   │ 用页面 <title> 当名字
@@ -144,13 +169,12 @@ docker compose logs -f      # Ctrl+C 退出日志
             自动建监控项（分组：自动发现，间隔 120s）
 ```
 
-| 探测路径 | 能发现什么 | 依赖 |
+| 探测路径 | 能发现什么 | 说明 |
 | --- | --- | --- |
-| Nginx 反代识别 | 宿主机 nginx 里配了「公网域名 → 127.0.0.1:端口」的服务（如只绑 `127.0.0.1:8080` 的 twikoo），直接收录公网 `https://域名/` | 只读挂载 nginx 站点配置目录（`NGINX_CONF_DIR`） |
-| Docker API | 所有运行中容器里**映射到宿主机**的端口 | `/var/run/docker.sock` 只读挂载 |
-| 端口探测 | 直接装在系统里的 Nginx、Hexo、Node、Grafana、Uptime Kuma… | 能访问宿主网关 `host.docker.internal` |
+| nginx 站点识别 | 宝塔 / 1Panel / 系统 nginx 里配的反向代理站（`proxy_pass` 到本机端口，如 twikoo）和静态站（`root` / `alias`，纯 301 跳转块不算） | 自动探测 `/www/server/panel/vhost/nginx`、`/etc/nginx/sites-enabled`、`/etc/nginx/conf.d`、1Panel 等目录，`NGINX_HOST_DIR` 可手动指定 |
+| 本机端口探测 | 直接监听端口上的 Nginx、Hexo、Node、Grafana 等；`ss -ltnp` 过滤数据库、SSH、面板等非 HTTP 服务 | `ss` 不可用时退回内置常见端口表；`HOST_GATEWAY` 默认 `127.0.0.1` |
 
-内置探测端口：`80 443 3000 4000 4321 5000 5173 7860 8000 8008 8080 8081 8088 8090 8443 8888 9000 9090 2368 5001 8501 10086`
+内置兜底探测端口：`80 443 3000 4000 4321 5000 5173 7860 8000 8008 8080 8081 8088 8090 8443 8888 9000 9090 2368 5001 8501 10086`
 自定义：`.env` 里 `DISCOVER_PORTS=8080,9000,12345`。
 
 几条规则，避免它「自作聪明」：
@@ -159,64 +183,16 @@ docker compose logs -f      # Ctrl+C 退出日志
 - 同一 URL 只收录一次；已存在的地址直接跳过
 - 后台删掉一个自动项 → 该地址进忽略名单，**不会再被扫出来**
 - 只收录 HTTP 能正常响应（2xx/3xx）的地址，不会把数据库、SSH 端口塞进列表
-- 同一端口既有反代域名又有 Docker 映射时，**优先用公网域名**，不再用 `host.docker.internal` 重复试
-- 反代指向 `HOST_PORT`（后台自己）的域名会跳过，不会把后台加进监控
-- **容器启动即时扫描**：除定时轮询外还会只读订阅 Docker `/events`，检测到容器 `start` / `restart` / `unpause` 后约 4 秒扫一次、24 秒再补一次（兼顾启动慢的服务）；事件流断开会自动重连，定时扫描仍做兜底。只用定时扫描可设 `DISCOVER_EVENTS=0`
-- 完全关闭：`AUTO_DISCOVER=0`；或删掉 compose 里的 `docker.sock` / nginx 挂载（退化为纯端口探测）
-
-### 用容器 label 手动指定 / 忽略（可选）
-
-自动识别的名称来自页面 `<title>` / 容器名，偶尔不准；需要精确控制时在容器上加 label：
-
-| Label | 作用 | 示例 |
-| --- | --- | --- |
-| `beacon.name` | 覆盖监控名称（优先于页面标题） | `评论系统` |
-| `beacon.group` | 覆盖收录分组（默认 `自动发现`） | `社区` |
-| `beacon.url` | 只监控这个地址（可带路径），不再按端口生成候选 | `https://twikoo.manimblog.cn/` |
-| `beacon.ignore` | `1` / `true` 跳过该容器，连同其端口对应的反代候选 | `1` |
-
-```yaml
-services:
-  twikoo:
-    image: imaegoo/twikoo:latest
-    ports: ["127.0.0.1:8080:8080"]
-    labels:
-      beacon.name: "评论系统"
-      beacon.group: "社区"
-```
-
-```bash
-docker run -d --name twikoo -p 127.0.0.1:8080:8080 \
-  --label beacon.name="评论系统" \
-  --label beacon.url="https://twikoo.manimblog.cn/" \
-  imaegoo/twikoo:latest
-```
-
-不写任何 label 就完全走自动识别，不影响原有行为。
-
-## 部署到云服务器
-
-以腾讯云轻量应用服务器（Ubuntu 22.04 / Debian 12）为例，root 执行：
-
-```bash
-# 1. 一行安装（缺 Docker 会自动装）
-curl -fsSL https://cdn.jsdelivr.net/gh/hexoblog-web-site/beacon-monitor@main/install.sh | bash
-
-# 2. 看日志确认在跑
-cd /opt/beacon-monitor && docker compose logs -f --tail=50
-```
-
-**3. 放行端口**：控制台 → 轻量应用服务器 → 实例 → 防火墙 → 添加规则
-
-| 应用类型 | 协议 | 端口 | 来源 |
-| --- | --- | --- | --- |
-| 自定义 | TCP | 8080 | 0.0.0.0/0 |
-
-访问 `http://服务器公网IP:8080/` 即可。国内机器拉基础镜像慢时，可在 `/etc/docker/daemon.json` 配镜像加速；构建时 npm 默认走 npmmirror，通常 1–3 分钟。
-
-其他平台（VPS / NAS / 群晖 / 树莓派）同理：能跑 Docker 就行，`linux/amd64` 与 `linux/arm64` 都有镜像。
+- 同一端口既有 nginx 反代域名又是监听端口时，**优先用公网域名**，不再用 `127.0.0.1` 重复试
+- 反代指向后台自己端口的域名会跳过，不会把后台加进监控
+- 已有的 nginx 站点包含 80 / 443，端口扫描自动跳过这两个端口
+- 完全关闭：`AUTO_DISCOVER=0`；只想关掉 nginx 站点识别：`.env` 里把 `NGINX_HOST_DIR` 指到一个不存在的目录
 
 ## 绑定域名与 HTTPS
+
+`install.sh` 已经把这些做完了：nginx 站点配置写在 nginx 的站点目录（宝塔为 `/www/server/panel/vhost/nginx/<域名>.conf`），证书用 acme.sh 以 HTTP-01 文件验证签发（webroot `/var/www/beacon-acme`），装到 `<安装目录>/certs/<域名>/` 并自动续期，续期后自动 reload nginx。
+
+需要手动配置时，等价写法如下（端口按 `.env` 的 `PORT` 改）：
 
 ```nginx
 server {
@@ -224,7 +200,7 @@ server {
     server_name status.example.com;
 
     location / {
-        proxy_pass http://127.0.0.1:8080;
+        proxy_pass http://127.0.0.1:8081;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -238,12 +214,15 @@ nginx -t && systemctl reload nginx
 apt install -y certbot python3-certbot-nginx && certbot --nginx -d status.example.com
 ```
 
-签好证书后建议只监听本机，避免绕过 HTTPS：
+接上 nginx 后建议让后台只监听本机（`install.sh` 已自动做）：
 
-```yaml
-ports:
-  - "127.0.0.1:8080:8080"
+```dotenv
+HOST=127.0.0.1
 ```
+
+改完执行 `systemctl restart beacon-monitor`。
+
+> 用宝塔面板手动加站点时，反向代理目标填 `http://127.0.0.1:<PORT>`，SSL 在「网站 → SSL」里申请即可；之后后台「证书 → 一键续签」也会走宝塔或 acme.sh 中实际管理该证书的那一个。
 
 ## 接入到你的博客
 
@@ -401,7 +380,7 @@ Markdown、邮件、任何不能跑脚本的地方都能用：
 
 > 模块版本 0.1.0 · 私域部署
 
-一个容器只服务你自己这一个站。数据全部落在本机 `data/beacon-monitor.db`，不对外共享、不需要账号、不连第三方。
+一套程序只服务你自己这一个站。数据全部落在本机 `data/beacon-monitor.db`，不对外共享、不需要账号、不连第三方。
 
 核心原则只有一条：**公开接口只吐数字，明细必须登录后台**。
 
@@ -644,7 +623,7 @@ curl -H "X-Traffic-Token: 令牌" "https://你的统计服务域名/api/t/api?ac
 | `none` | 不存 IP（空字符串） |
 | `full` | 保留完整 IP（只建议在自己完全可信的环境使用） |
 
-- 地域解析使用 **ip2region v4 离线库**（`server/geo/ip2region_v4.xdb`，约 11 MB，已随仓库 / Docker 镜像分发，**不联网**）；返回 `国家|省|市`，入库格式化为「中国 → 省·市」（直辖市去重）、「外国 → 国家·城市」；私网与保留地址不解析。
+- 地域解析使用 **ip2region v4 离线库**（`server/geo/ip2region_v4.xdb`，约 11 MB，已随仓库分发，**不联网**）；返回 `国家|省|市`，入库格式化为「中国 → 省·市」（直辖市去重）、「外国 → 国家·城市」；私网与保留地址不解析。
 - 真实 IP 取值：`X-Forwarded-For` 首项（`trust proxy` 1）或 socket 地址。
 - 可用环境变量 `TRAFFIC_GEO_XDB` 指定自定义 xdb 路径；`TRAFFIC_TZ_OFFSET_HOURS=8` 调整切天时区。
 
@@ -678,7 +657,7 @@ curl -H "X-Traffic-Token: 令牌" "https://你的统计服务域名/api/t/api?ac
 
 > 模块版本 1.1.0
 
-两个面板各管一摊：**友链**只负责添加和删减友情链接的博客（申请审核、友链墙、互链检测、申请页），**朋友圈**只负责调用友链博客的网站内容（抓取已通过友链的 RSS 并聚合成朋友圈）。把「写好友链 → 提交 JSON 给朋友圈程序 → 它去抓 RSS」这套流程，收进同一个容器。
+两个面板各管一摊：**友链**只负责添加和删减友情链接的博客（申请审核、友链墙、互链检测、申请页），**朋友圈**只负责调用友链博客的网站内容（抓取已通过友链的 RSS 并聚合成朋友圈）。把「写好友链 → 提交 JSON 给朋友圈程序 → 它去抓 RSS」这套流程，收进同一个程序里。
 
 ### 四种来源，可以混用
 
@@ -844,34 +823,37 @@ https://status.你的域名/apply
 
 ## 配置项
 
-`.env` 变量（改完 `docker compose up -d` 生效）：
+`.env` 变量（改完 `systemctl restart beacon-monitor` 生效）：
 
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
 | `ADMIN_PASSWORD` | 随机生成 | 后台密码，**必改**；改后旧会话立即失效 |
-| `HOST_PORT` | `8080` | 宿主机映射端口 |
+| `PORT` | `8081` | 内部监听端口（install.sh 自动挑空闲的） |
+| `HOST` | `127.0.0.1`（绑域名后） | 监听地址；`0.0.0.0` = 所有网卡，`127.0.0.1` = 只让本机 nginx 反代访问 |
+| `DATA_DIR` | `<安装目录>/data` | SQLite 数据库与备份目录 |
+| `INSTALL_DIR` | `/opt/beacon-monitor` | 安装目录（后台展示更新命令、`update.sh` 定位用） |
+| `SERVICE_NAME` | `beacon-monitor` | systemd 服务名（`update.sh` 读取；装多套时区分） |
 | `AUTO_DISCOVER` | `1` | 自动发现开关 |
 | `DISCOVER_INTERVAL_MIN` | `10` | 自动扫描间隔（分钟） |
 | `DISCOVER_GROUP` | `自动发现` | 自动收录的分组名 |
-| `DISCOVER_PORTS` | 内置常见端口 | 自定义探测端口，逗号分隔 |
-| `DISCOVER_EVENTS` | `1` | Docker 事件触发：容器启动即时扫描；`0` 只用定时扫描 |
-| `NGINX_CONF_DIR` | install.sh 自动探测 | 宿主机 nginx 站点配置目录，只读挂载进容器用于识别反代域名 |
+| `DISCOVER_PORTS` | 内置常见端口 | 自定义探测端口，逗号分隔；留空用 `ss` 扫全部监听端口 |
+| `NGINX_HOST_DIR` | 自动探测 | nginx 站点配置目录（install.sh 会写入探测结果） |
+| `HOST_GATEWAY` | `127.0.0.1` | 探测本机端口时访问的地址，一般不用改 |
+| `TRUST_PROXY` | `auto` | 是否信任 `X-Forwarded-For`：`auto` 只信来自本机反代/内网的请求 |
+| `ALLOW_PRIVATE_FETCH` | 空 | 允许访问内网 / 保留地址（内网互推场景才开） |
 | `SITE_TITLE` | `站点服务状态` | 状态页标题（后台也能改，改后以数据库为准） |
 | `SITE_DESCRIPTION` | `实时监控站点与各项服务的可用性` | 副标题 |
 | `FOOTER_TEXT` | 空 | 页脚一句话 |
 | `WEBHOOK_URL` | 空 | 异常通知地址（旧配置，启动时自动迁移为一条通知渠道） |
-| `SEED_MONITORS` | 见 compose | 首次启动写入的监控项 JSON 数组（示例是作者博客，请换成自己的） |
-| `AUTO_UPDATE` | `1` | 自动更新开关；`0` 时只保留手动 `bash update.sh` |
-| `UPDATE_INTERVAL` | `3600` | watchtower 检查间隔（秒） |
-| `IMAGE` | `ghcr.io/hexoblog-web-site/beacon-monitor:latest` | 使用的镜像，可换成自己的仓库 |
 | `GITHUB_REPO` | `hexoblog-web-site/beacon-monitor` | 版本检测用的仓库，fork 了必须改 |
-| `INSTALL_DIR` | `/opt/beacon-monitor` | 仅用于后台展示可复制的更新命令 |
 | `GITHUB_TOKEN` | 空 | 可选，GitHub 接口限流时填（只读权限即可） |
-| `TZ` | `Asia/Shanghai` | 时区 |
+| `TZ` | `Asia/Shanghai` | 时区（流量 / 点赞切天默认跟随它） |
 | `SITE_URL` | 空 | 你的博客地址，用于友链互链检测（后台「站点设置」也能填） |
-| `STAT_TZ_OFFSET_HOURS` | `8` | 点赞 / 站点浏览按哪个时区切天，不依赖容器里的 tzdata |
-| `TRAFFIC_TZ_OFFSET_HOURS` | `8` | 流量统计按哪个时区切天、切小时（默认东八区） |
+| `TRAFFIC_TZ` | 跟随 `TZ` | 流量统计切天时区（IANA 时区名） |
+| `TRAFFIC_TZ_OFFSET_HOURS` | 空 | 兼容旧配置：显式设置后按固定 UTC 偏移小时数切天 |
 | `TRAFFIC_ROLLUP_TTL_MS` | `15000` | 今天日汇总的缓存时间（毫秒）；有新访问时置脏，最短按此间隔重算 |
+| `ACME_HOME` | 自动探测 | 证书一键续签用的 acme.sh 目录 |
+| `BT_PANEL_DIR` | `/www/server/panel` | 证书一键续签用的宝塔面板目录 |
 
 监控项字段（后台可编辑）：
 
@@ -929,7 +911,7 @@ https://status.你的域名/apply
 - 检测结果打 `in_maint` 标记，**不计入 24h/7d/30d 可用率**
 - 状态页显示蓝色「计划维护」，徽章同步变蓝
 
-支持三种范围（全站 / 分组 / 单监控）与四种节奏（一次性 / 每天 / 每周 / 每月）。周期窗口按后台配置的时区展开（默认 `Asia/Shanghai`），不依赖容器 TZ。
+支持三种范围（全站 / 分组 / 单监控）与四种节奏（一次性 / 每天 / 每周 / 每月）。周期窗口按后台配置的时区展开（默认 `Asia/Shanghai`），不依赖服务器 TZ。
 
 ```json
 // GET /api/e/maintenance.json —— 博客可以据此挂维护横幅
@@ -949,123 +931,79 @@ https://status.你的域名/apply
 - 续期后到期时间变晚 → 标记自动清空，重新按新证书提醒
 - 剩余 ≤3 天或已过期升级为「故障」级别；后台「证书」卡片可看全部域名并可「立即检查」
 - 后台证书列表支持「一键续签」：不自己实现 ACME，而是调用服务器上已有的续签程序——优先 `acme.sh --renew -d <域名> --force`（自动探测 `~/.acme.sh`、`/root/.acme.sh`，可用 `ACME_HOME` 指定），其次宝塔面板 `class/acme_v2.py --renew_v2=1`（自动探测 `/www/server/panel`，可用 `BT_PANEL_DIR` 指定）；证书安装与 nginx reload 由这些程序自身完成，续签后立即刷新页面上的到期时间
-- 一键续签只对「启用中的 HTTPS 监控域名」且「本机 acme.sh / 宝塔面板实际管理」的证书生效；第三方域名、未安装对应工具或 Docker 容器内默认检测不到工具时按钮置灰并提示原因
+- 一键续签只对「启用中的 HTTPS 监控域名」且「本机 acme.sh / 宝塔面板实际管理」的证书生效；第三方域名或本机未安装 acme.sh / 宝塔面板时按钮置灰并提示原因
 
 ## 从 Glue 迁移
 
-Glue 是之前那套 PHP 点赞服务（Nginx + PHP-FPM + MySQL）。Beacon 把它整个接过来：点赞、浏览量、收藏、有用没用，加上友链和朋友圈。历史点赞可以完整搬过去，不是只搬个总数。
+Glue 是之前那套 PHP 点赞服务（Nginx + PHP-FPM + MySQL）。Beacon 可以把它的点赞明细搬过来：不是只搬总数，而是「一人一篇一条」，所以去重语义、时间分布都保留。
 
-### 一条命令
+已经装好 Beacon、只想补数据时，先从 Glue 的 MySQL 导出两个 TSV（三列都用 base64，避开标题里的制表符 / 换行）：
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/hexoblog-web-site/beacon-monitor/main/tools/migrate-from-glue.sh | bash
+```
+likes.tsv   B64(page_key)  B64(visitor_hash)  unix_ts
+pages.tsv   B64(page_key)  B64(title)         updated_at_ms
 ```
 
-脚本会自己找容器、读库密码、导出数据、停 Glue、起 Beacon、导入、体检，任何一步失败自动把 Glue 拉回来。
-
-| 步骤 | 做什么 | 会不会伤到原数据 |
-| --- | --- | --- |
-| 1 | 从 `zan-db` 导出 `zan_log` / `zan_page` | 只读查询 |
-| 2 | `docker stop zan`（容器保留） | 不删、不重建、不碰数据卷 |
-| 3 | 同端口起 Beacon | 反代指向没变，域名不用改 |
-| 4 | 明细写进 SQLite | 一人一篇一条，幂等，可重复跑 |
-
-端口默认沿用 Glue 当前对外那个，所以 Nginx 反代里写的 `proxy_pass http://127.0.0.1:8080` 不用动。
-
-### ⚠️ 不要这么做
-
-把 Beacon 的文件推到 Glue 仓库，然后在 Glue 后台点「更新」——**站会直接 500，而且后台也没了，想回滚都点不到**。
-
-原因在 Glue 的更新器（`include/updater.php`）：它下载仓库 zip、解压覆盖 `/var/www/html` 的程序区，**只换文件，不换运行时**。覆盖完目录里全是 `.js`，而容器里跑的还是 `php:8.3-fpm` + nginx，找不到 `index.php` 就白屏。升级镜像才是换运行时的唯一办法，那一步只能在宿主机做。
-
-### 迁移完
-
-1. 后台 → 点赞，确认每篇的赞数对得上
-2. 博客里把旧的 Glue 地址换成 Beacon 的 `/e.js`
-3. 之后升级都在 Beacon 后台点，不用再登服务器
-
-### 想退回去
-
-Glue 的容器和数据卷都还在：
+放进比如 `/opt/beacon-monitor/data/glue-migrate/`，然后：
 
 ```bash
-docker compose -f /opt/beacon-monitor/docker-compose.yml down
-docker start zan
+cd /opt/beacon-monitor
+node tools/import-glue.js data/glue-migrate --dry-run   # 只数不写，先看有多少条
+node tools/import-glue.js data/glue-migrate             # 正式导入（幂等，可重复跑）
 ```
 
-### 只迁数据，不换程序
+导入幂等：重复跑不会翻倍，已存在的 `(path, action, visitor)` 会跳过。
 
-已经装好 Beacon、只想补数据：
+> ⚠️ 不要把 Beacon 的文件直接覆盖到 Glue 的 PHP 目录上——运行时不同（PHP-FPM vs Node），覆盖后站点会直接白屏，想回滚都点不到后台。请让两者在不同的站点 / 端口上并存，迁移完再切换博客里的脚本地址。
 
-```bash
-bash tools/migrate-from-glue.sh        # 导出到 /opt/beacon-monitor/data/glue-migrate
-docker exec beacon-monitor node tools/import-glue.js /data/glue-migrate --dry-run
-docker exec beacon-monitor node tools/import-glue.js /data/glue-migrate
-```
-
-`--dry-run` 只数不写，先看一眼有多少条再决定。
-
-## 运维
+## 升级与运维
 
 ```bash
 cd /opt/beacon-monitor
 
-docker compose ps                  # 状态（含 healthcheck）
-docker compose logs -f --tail=100  # 日志，能看到 [discover] 扫描记录
-docker compose restart             # 重启
+# 状态与日志
+systemctl status beacon-monitor
+journalctl -u beacon-monitor -f            # 能看到 [discover] 扫描记录
+journalctl -u beacon-monitor -n 100 --no-pager
 
-# 升级（拉新镜像并重启，不重建数据）
+# 重启（改完 .env 后）
+systemctl restart beacon-monitor
+
+# 升级：拉最新代码 → npm ci → 在线备份数据库 → 重启 → /healthz 检查，失败自动回滚
 bash update.sh
 
-# 强制用本地源码重新构建
-bash update.sh --build
-
-# 备份（数据库 + WAL）
-docker compose stop
-tar czf ~/beacon-backup-$(date +%F).tar.gz -C /opt/beacon-monitor data
-docker compose start
+# 手动在线备份数据库（保留最近 10 份在 backups/）
+sqlite3 data/beacon-monitor.db ".backup 'backups/beacon-monitor-$(date +%Y%m%d-%H%M%S).db'"
 
 # 卸载（保留数据）
-docker compose down
-
-# 卸载（连数据一起删）
-docker compose down && rm -rf data
+systemctl disable --now beacon-monitor
+rm -f /etc/systemd/system/beacon-monitor.service && systemctl daemon-reload
 ```
 
-- 数据只在 `./data/beacon-monitor.db`，删容器不丢；历史默认保留 90 天，每 6 小时清理
-- 健康检查 `GET /healthz`，容器不健康会自动重启
-- 迁移服务器：把 `data/` 拷过去，`docker compose up -d` 即可
+- 数据只在 `<安装目录>/data/beacon-monitor.db`；历史默认保留 90 天，每 6 小时清理
+- 健康检查 `GET /healthz`；systemd 配了 `Restart=always`，进程挂了 3 秒后自动拉起
+- `install.sh` 与 `update.sh` 备份数据库都用 SQLite 在线备份（`sqlite3 .backup`，没有 sqlite3 时用 better-sqlite3 的 `backup()`），备份在 `<安装目录>/backups/`，保留 10 份
+- 迁移服务器：把整个安装目录（含 `data/`、`.env`）拷过去，重新执行 `bash install.sh` 刷新 systemd 路径即可
 
-## 自动更新
+## 自动更新与升级
 
-仓库发新版本后，服务器上的实例能自己升级，**不用重新安装、不用重新配置，`data/` 数据库原样保留**。
-
-### 方式一：全自动（默认已开启）
-
-`install.sh` 默认会带一个 watchtower 容器。它每小时检查一次镜像仓库，发现新镜像就拉下来、替换容器，跑的还是同一份配置和数据卷。
-
-```bash
-docker compose ps                 # 应该能看到 beacon-monitor 和 beacon-watchtower
-docker compose logs watchtower    # 看它什么时候检查、什么时候升级
-```
-
-- 想改成 15 分钟检查一次：`.env` 里 `UPDATE_INTERVAL=900`，然后 `docker compose --profile auto-update up -d`
-- 完全关掉：`.env` 里 `AUTO_UPDATE=0`，再 `docker compose --profile auto-update down watchtower`（或直接 `docker compose down` 后 `docker compose up -d`）
-
-> watchtower 是从镜像仓库拉取的，所以 **GHCR 上的包必须是 Public**（GitHub → Packages → Package settings → Change visibility）。仓库还是私有的话，它拉不动，日志里会报 `unauthorized`，这时用下面的方式二。
-
-### 方式二：一条命令手动更新（不开自动更新也能用）
+仓库发新版本后，服务器上的实例不会自己拉镜像（没有 Docker），而是用 `update.sh` 一条命令升级，**不用重新安装、不用重新配置，`data/` 数据库与 `.env` 原样保留**。
 
 ```bash
 cd /opt/beacon-monitor && bash update.sh
 ```
 
-脚本会：拉最新源码（git 仓库）→ 优先拉新镜像，拉不到就本地重新构建 → 等你按 `--build` 强制重建 → 等健康检查通过 → 打印版本变化：
+脚本会：在线备份数据库 → 拉最新源码（git 仓库 `fetch` + `reset --hard origin/main`，失败回退源码包 + 镜像）→ `npm ci --omit=dev` → `systemctl restart` → 等 `/healthz` 通过 → 打印版本变化：
 
 ```
-更新完成：1.1.0 → 1.2.0
-  状态页  http://127.0.0.1:8080/
+升级完成：1.1.0 → 1.2.0（耗时 18s）
+  状态页  http://127.0.0.1:8081/
+  日志    journalctl -u beacon-monitor -f
 ```
+
+健康检查不通过时会打印最近日志，并自动 `git reset --hard` 回滚到升级前的提交、重装依赖、重启。
+
+> 装多套 / 自定义目录或服务名：`bash update.sh --dir /opt/beacon-test --service-name beacon-test`；跳过备份：`--no-backup`。
 
 ### 后台会告诉你有没有新版本
 
@@ -1074,11 +1012,8 @@ cd /opt/beacon-monitor && bash update.sh
 - 灰绿点 = 已是最新
 - 橙点 + 横幅 = 有新版本，横幅里直接给了可复制的更新命令和 Release 说明链接
 - 检查走 GitHub Releases API，失败自动换 GitHub Contents API → jsDelivr → raw，结果缓存 30 分钟，不会每次都打接口
-- 国内服务器访问 raw 常年不稳，所以中间加了一层  读 ，无 CDN 缓存，是实际最常命中的来源
 
 ![更新提示](docs/preview-update-manual.png)
-
-配合 watchtower 时，横幅会写明「最多 1 小时自动完成」，你不用动手。
 
 ### 维护者：怎么发一个版本
 
@@ -1090,18 +1025,19 @@ git commit -am "chore: release v1.1.1"
 git tag v1.1.1 && git push && git push --tags
 ```
 
-CI 会构建 amd64 + arm64 推到 `ghcr.io/<repo>:latest` 和 `:v1.1.1`；再去 GitHub 用这个 tag 建一个 Release（写变更说明），后台横幅就能显示出「查看更新内容」。
+再去 GitHub 用这个 tag 建一个 Release（写变更说明），后台横幅就能显示出「查看更新内容」；用户端执行 `bash update.sh` 即升级到新版本。
 
 ## 常见问题
 
 **自动发现没找到东西？**
-先点后台「扫描本机服务」。容器需要 `extra_hosts: host.docker.internal:host-gateway`（compose 已带）；服务端口要在 `DISCOVER_PORTS` 里；Docker 里跑的服务必须**映射到宿主机**才能被发现。
-只发布在 `127.0.0.1` 上的服务（宝塔/1Panel 的默认做法，例如 `127.0.0.1:8080 -> 8080` 的 twikoo）容器里访问不到宿主 loopback，会自动改走宿主机 nginx 配置识别出的公网域名；没挂载到 nginx 配置时，在 `.env` 设 `NGINX_CONF_DIR=/www/server/panel/vhost/nginx`（或你的 nginx 配置目录）再 `docker compose up -d`。
-Docker 信息读不到时看日志：若提示 `EACCES /var/run/docker.sock`，说明容器运行用户没有 socket 读权限（镜像默认 root，如自行改成了非 root 需改回）。
-改了自动发现的逻辑可以本地跑 `npm test`（`node:test`，不需要 Docker；覆盖 nginx 反代解析、label 覆盖、候选优先级与端口去重）。
+先点后台「扫描本机服务」。看后台「自动发现」卡片里的网关地址与 nginx 目录：`ss -ltnp` 需要 root（systemd 服务默认就是 root）；服务端口要在 `DISCOVER_PORTS` 里或能被 `ss` 扫到；nginx 站点目录不在默认位置时在 `.env` 设 `NGINX_HOST_DIR=/path/to/vhost` 再 `systemctl restart beacon-monitor`。
+只监听 `127.0.0.1` 的服务（宝塔 / 1Panel 的默认做法）通过 nginx 反代域名收录：解析 `proxy_pass http://127.0.0.1:端口` 并验证公网 `https://域名/` 可访问。改了自动发现的逻辑可以本地跑 `npm test`（`node:test`，不需要 Docker、不需要 root）。
+
+**域名填了但没签发证书？**
+脚本第 4 步会等 A 记录指向本机公网 IP（最长 180 秒）；没等到就跳过 nginx / 证书。确认解析生效、且云控制台安全组放行 TCP 80 和 443 后，重跑 `bash /opt/beacon-monitor/install.sh` 即可补齐（会沿用已有密码和域名）。如果域名在 Cloudflare 开了小黄云代理，用 `--no-cert` 只配 HTTP 反代，再在 Cloudflare 控制台用 Flexible / Full 处理 TLS；或者先在源站签好证书（改成 DNS-01 验证）再切回 Full (strict)。
 
 **状态页时间差 8 小时？**
-`TZ=Asia/Shanghai` 后 `docker compose up -d` 重建。数据库存时间戳，改时区不丢数据。
+改 `.env` 的 `TZ=Asia/Shanghai`，然后 `systemctl restart beacon-monitor`。数据库存时间戳，改时区不丢数据；流量 / 点赞切天默认跟随 `TZ`。
 
 **一直「连接失败」？**
 看后台「立即检测」的具体错误：DNS 失败 → 服务器出网或解析问题；403/429 → 目标站 CC 防护拦了服务器 IP；证书错误 → 源站证书链不完整（本项目不校验证书，能连上仍记为正常，但浏览器会报警）。
@@ -1115,14 +1051,11 @@ Docker 信息读不到时看日志：若提示 `EACCES /var/run/docker.sock`，�
 **公开状态页会泄露什么？**
 监控项名称、URL、延迟、可用率、证书天数。不想公开的关掉「启用」（同时也不再检测）。后台在 `/admin`，未登录看不到任何配置。
 
-**自动更新会不会把配置冲掉？**
-不会。自动更新只替换程序镜像，`./data`（数据库）和 `.env`（密码、端口、站点信息）都在容器外，原样保留。更新前想更稳一点就先 `docker compose stop && tar czf ~/beacon-$(date +%F).tar.gz data`。
-
-**不想自动更新怎么办？**
-`.env` 里 `AUTO_UPDATE=0`，`docker compose down && docker compose up -d`。之后想升级就执行 `bash update.sh`。
+**升级会不会把配置冲掉？**
+不会。`update.sh` 只替换代码与 `node_modules`，`data/`（数据库）和 `.env`（密码、端口、站点信息）原样保留；升级前还会在线备份一份数据库到 `backups/`。
 
 **支持邮件 / Telegram？**
-目前只有 Webhook：企微、飞书、钉钉、Bark 都覆盖，Telegram 可用自定义 Webhook 转发。
+通知渠道支持 Telegram（Bot Token + Chat ID）、通用 Webhook、Bark、企业微信机器人、飞书机器人、钉钉机器人，详见「通知」一节。
 
 ## 本地开发
 
@@ -1134,6 +1067,7 @@ ADMIN_PASSWORD=dev PORT=8080 HOST_GATEWAY=127.0.0.1 npm start
 - 零构建：前端是 `public/` 下的原生 HTML/CSS/JS，改完刷新即可
 - 数据库默认落在 `./data/`（`DATA_DIR` 可改）
 - `npm run dev` 用 `node --watch` 自动重启
+- 测试：`npm test`（`node:test`，覆盖自动发现、反代解析、流量统计、通知等）
 
 ```
 beacon-monitor/
@@ -1142,26 +1076,25 @@ beacon-monitor/
 │   ├── db.js         # SQLite 表结构、查询、轻量迁移
 │   ├── checker.js    # HTTP 检测 / 证书剩余天数 / 状态判定
 │   ├── scheduler.js  # 调度、并发控制、状态翻转通知
-│   ├── discovery.js  # 自动发现（反代域名 + Docker API + 端口探测 + Docker 事件）
-│   ├── discovery-plan.js # 自动发现纯逻辑：label 覆盖 / 候选合并去重（有单测）
-│   ├── reverse-proxy.js # 读取宿主机 nginx 配置，识别公网域名反代（有单测）
+│   ├── discovery.js  # 自动发现（nginx 站点 + ss 监听端口探测，HTTP 验证）
+│   ├── discovery-plan.js # 自动发现纯逻辑：ss 端口解析 / 候选合并去重（有单测）
+│   ├── reverse-proxy.js # 读取本机 nginx 配置，识别反代域名与静态站（有单测）
 │   ├── updater.js    # 新版本检测（Releases → Contents API → jsDelivr → raw）
 │   ├── engage.js     # 点赞与互动计数（计数、点赞、去重）
 │   ├── traffic.js    # 流量统计引擎（采集、搜索词、词库、汇总、日报、开放接口）
 │   ├── date-range.js # 日期区间解析与严格日期校验（流量 / 互动统计共用）
 │   ├── geo.js        # ip2region 离线地域库查询
 │   ├── geo/ip2region_v4.xdb # 离线地域库（约 11 MB）
-│   └── version.js    # 版本号 / 仓库 / 镜像名
+│   └── version.js    # 版本号 / 仓库 / 名称
 ├── public/
 │   ├── index.html    # 公开状态页
 │   ├── admin.html    # 管理后台
 │   └── assets/       # app.css / app.js / admin.css / admin.js / admin-shared.js（后台公共工具）
 │                     # traffic.js（Hexo 埋点）/ traffic-admin.js + .css（流量概览面板）
 ├── docs/             # 截图
-├── install.sh        # 一键安装
-├── update.sh         # 一条命令更新
-├── Dockerfile
-└── docker-compose.yml
+├── install.sh        # 一键安装（宝塔风格向导：Node + systemd + nginx + HTTPS）
+├── update.sh         # 一条命令升级（拉代码 + 装依赖 + 备份数据库 + 重启）
+└── tools/import-glue.js # Glue 点赞明细导入
 ```
 
 ### 接口
@@ -1222,12 +1155,13 @@ Node.js 20+ · Express 4 · better-sqlite3（WAL）· 原生前端。无构建�
 
 - 密码走环境变量，Cookie 为 `HttpOnly` + `SameSite=Lax`，签名密钥由密码派生
 - SQL 全部参数绑定；前端输出统一 HTML 转义
-- **`docker.sock` 挂载是高权限操作**（等价宿主机 root）。本项目只调用只读的 `GET /containers/json`，但挂载本身有风险；介意就删掉那行 volume，自动发现退化为端口探测，核心功能不受影响
-- 建议只监听 `127.0.0.1`，用 Nginx + HTTPS 对外
+- 不挂载 `docker.sock`、不监听 Docker 端口；systemd 服务以 root 运行是为了 `ss -ltnp` 能读到其他进程的端口归属与读取 nginx 配置，对外只暴露 nginx 反代
+- 绑域名后安装脚本会自动把后台收紧为只监听 `127.0.0.1`，用 Nginx + HTTPS 对外；未绑域名暴露公网时，`/admin` 有登录限流（10 次失败），建议尽快改强密码或绑域名
 
 ## 已知限制
 
 - 单机部署，无多节点 / 多用户 / 团队权限
+- 自动发现只扫描本机（nginx 站点与监听端口），不跨服务器
 - 只有 HTTP(S) 检测，没有 TCP、ICMP、DNS 检查
 - 通知只有 Webhook，无邮件和短信
 

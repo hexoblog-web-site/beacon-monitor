@@ -1,165 +1,74 @@
 'use strict';
 
 /**
- * 自动发现的纯逻辑：容器 label 覆盖、Docker 候选、候选优先级/去重。
- * 不依赖数据库与网络，方便 node:test 直接单测；discovery.js 负责 IO 与轮询/事件。
+ * 自动发现的纯逻辑：ss 监听端口解析、候选合并（nginx 站点优先，同端口去重）。
+ * 不依赖数据库与网络，方便 node:test 直接单测；discovery.js 负责 IO 与定时扫描。
  */
 
-// ---------- 容器 label 覆盖 ----------
+// 常见非 HTTP 服务端口：本机监听端口扫描时直接跳过
+const NON_HTTP_PORTS = new Set([
+  22, 25, 53, 110, 143, 465, 587, 993, 995, 2181, 3306, 5432, 6379, 9092, 11211, 27017,
+]);
 
-function truthy(value) {
-  return /^(1|true|yes|on|y)$/i.test(String(value == null ? '' : value).trim());
+// ss -p 输出里明显不是网站的进程（面板入口、数据库、系统服务），有进程信息时直接跳过
+const NON_HTTP_PROCS =
+  /"(BT-Panel|mysqld|mariadbd|redis-server|postgres|mongod|sshd|containerd|sendmail-mta|mta-sts-daemon)"/i;
+
+/**
+ * 解析 `ss -ltnp` 输出，返回本机监听端口（升序去重）
+ * 示例行：LISTEN 0 511 0.0.0.0:80 0.0.0.0:* users:(("nginx",pid=1,fd=6))
+ */
+function parseSsPorts(text) {
+  const ports = new Set();
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const t = line.trim();
+    if (!/^LISTEN\b/.test(t)) continue;
+    if (NON_HTTP_PROCS.test(t)) continue;
+    const cols = t.split(/\s+/);
+    const local = cols[3] || '';
+    const idx = local.lastIndexOf(':');
+    if (idx < 0) continue;
+    const port = Number(local.slice(idx + 1));
+    if (!Number.isInteger(port) || port < 1 || port > 65535) continue;
+    if (NON_HTTP_PORTS.has(port)) continue;
+    ports.add(port);
+  }
+  return [...ports].sort((a, b) => a - b);
 }
 
 /**
- * 解析容器 label：beacon.name / beacon.group / beacon.url / beacon.ignore
- * 键名不区分大小写；建议只写在需要覆盖的容器上，其余走自动识别。
+ * 候选合并（纯函数）
+ * - nginx 反代域名 / 静态站优先；
+ * - 反代指向的 loopback 上游端口，不再重复生成端口探测候选；
+ * - 反代指向自己（后台端口）的跳过；
+ * - 端口探测结果只保留未被反代覆盖的端口。
  */
-function parseOverride(labels) {
-  const out = { ignore: false, name: '', group: '', url: '' };
-  if (!labels || typeof labels !== 'object') return out;
-  const map = {};
-  for (const [k, v] of Object.entries(labels)) map[String(k).toLowerCase()] = v;
-
-  out.ignore = truthy(map['beacon.ignore']);
-  out.name = String(map['beacon.name'] || '').trim().slice(0, 60);
-  out.group = String(map['beacon.group'] || '').trim().slice(0, 40);
-
-  const rawUrl = String(map['beacon.url'] || '').trim().slice(0, 500);
-  if (rawUrl) {
-    try {
-      const u = new URL(rawUrl);
-      if (/^https?:$/.test(u.protocol)) {
-        u.hash = '';
-        out.url = u.toString();
-      }
-    } catch {
-      /* 非法 beacon.url 忽略，按自动地址处理 */
-    }
+function buildCandidates({ proxies = [], portCandidates = [], selfPorts = null, hostPort = 0 } = {}) {
+  const skip = new Set();
+  if (selfPorts && typeof selfPorts.has === 'function') {
+    for (const p of selfPorts) skip.add(p);
+  } else if (Array.isArray(selfPorts)) {
+    for (const p of selfPorts) skip.add(p);
   }
-  return out;
-}
-
-function cleanName(raw) {
-  const name = String(raw || '').replace(/^\//, '').trim();
-  // 去掉 compose 生成的无意义后缀，例如 blog-web-1
-  return name.replace(/[-_](web|app|server)[-_]?\d+$/i, '').replace(/[-_]\d+$/, '') || name;
-}
-
-/** 运行中容器 → 候选清单（纯函数，方便单测） */
-function dockerPlan(containers, { hostPort = 0, gateway = 'host.docker.internal' } = {}) {
-  const candidates = [];
-  const infoByPort = new Map();
-  const ignoredPorts = new Set();
-  const overridePorts = new Set();
-  let labeled = 0;
-
-  for (const c of Array.isArray(containers) ? containers : []) {
-    const names = Array.isArray(c.Names) ? c.Names : [];
-    const isSelf = names.some((n) => /beacon[-_]monitor|lighthouse/i.test(String(n || '')));
-    if (isSelf) continue;
-
-    const baseName = cleanName(names[0]);
-    const ov = parseOverride(c.Labels);
-    if (ov.name || ov.group || ov.url || ov.ignore) labeled += 1;
-
-    // 该容器发布的宿主机端口（去重、只留 tcp）
-    const ports = [];
-    const seenPort = new Set();
-    for (const p of c.Ports || []) {
-      if (p.Type !== 'tcp' || !p.PublicPort || seenPort.has(p.PublicPort)) continue;
-      seenPort.add(p.PublicPort);
-      ports.push(p.PublicPort);
-    }
-
-    if (ov.ignore) {
-      for (const port of ports) ignoredPorts.add(port);
-      continue;
-    }
-
-    // 只按宿主机端口判断自己（容器内端口固定 8080，别的容器也可能发布在 8080）
-    const usablePorts = ports.filter((port) => !(hostPort && port === hostPort));
-    for (const port of usablePorts) {
-      const info = { name: ov.name || baseName, labelName: ov.name || '', group: ov.group || '' };
-      if (!infoByPort.has(port)) infoByPort.set(port, info);
-    }
-
-    // 显式 beacon.url：只收录这个地址，且该容器端口不再自动生成反代/Docker 候选
-    if (ov.url) {
-      for (const port of ports) overridePorts.add(port);
-      candidates.push({
-        url: ov.url,
-        port: usablePorts[0] || null,
-        name: ov.name || baseName,
-        labelName: ov.name || '',
-        group: ov.group || '',
-        origin: 'label',
-        detail: c.Image || '',
-      });
-      continue;
-    }
-
-    for (const port of usablePorts) {
-      const scheme = port === 443 || port === 8443 ? 'https' : 'http';
-      candidates.push({
-        url: `${scheme}://${gateway}:${port}/`,
-        port,
-        ip: (c.Ports || []).find((p) => p.PublicPort === port)?.IP || '',
-        name: ov.name || baseName,
-        labelName: ov.name || '',
-        group: ov.group || '',
-        origin: 'docker',
-        detail: c.Image || '',
-      });
-    }
-  }
-
-  return { candidates, infoByPort, ignoredPorts, overridePorts, labeled };
-}
-
-// ---------- 候选合并（纯函数） ----------
-
-/**
- * 优先级：反代域名 > Docker 映射/显式 beacon.url > 端口探测。
- * - 同端口只保留一条候选，反代域名覆盖 Docker 映射；
- * - 容器 beacon.ignore 的端口连反代候选一起跳过；
- * - 容器 beacon.url 的端口不再自动生成反代候选；
- * - HOST_PORT（后台自己）永远跳过。
- */
-function buildCandidates({ docker, proxies = [], portCandidates = [], hostPort = 0 }) {
-  const infoByPort = (docker && docker.infoByPort) || new Map();
-  const ignoredPorts = (docker && docker.ignoredPorts) || new Set();
-  const overridePorts = (docker && docker.overridePorts) || new Set();
+  if (hostPort) skip.add(hostPort);
 
   const proxyCandidates = [];
-  const proxyPorts = new Set();
+  const coveredPorts = new Set();
   for (const p of proxies) {
-    if (hostPort && p.port === hostPort) continue;
-    if (ignoredPorts.has(p.port) || overridePorts.has(p.port)) continue;
-    proxyPorts.add(p.port);
-    const info = infoByPort.get(p.port) || {};
+    if (!p || !p.url) continue;
+    if (p.port && skip.has(p.port)) continue; // 反代指向后台自己，不收录
+    if (p.port) coveredPorts.add(p.port);
     proxyCandidates.push({
       url: p.url,
-      port: p.port,
-      name: info.name || p.host,
-      labelName: info.labelName || '',
-      group: info.group || '',
-      origin: 'nginx',
-      detail: p.file,
+      port: p.port || null,
+      name: p.name || p.host || '',
+      origin: p.static ? 'nginx-static' : 'nginx',
+      detail: p.file || '',
     });
   }
 
-  // Docker 候选：端口已被反代域名覆盖的去掉（只绑 127.0.0.1 的本来就访问不到）；显式 beacon.url 保留
-  const dockerCandidates = ((docker && docker.candidates) || []).filter(
-    (c) => c.origin === 'label' || !proxyPorts.has(c.port)
-  );
-
-  // 端口探测：跳过前两步已覆盖的端口，以及 label 明确忽略/指定了地址的端口
-  const coveredPorts = new Set([...proxyPorts, ...ignoredPorts, ...overridePorts]);
-  for (const c of dockerCandidates) if (c.port) coveredPorts.add(c.port);
   const portOnlyCandidates = (portCandidates || []).filter((c) => !coveredPorts.has(c.port));
-
-  return [...proxyCandidates, ...dockerCandidates, ...portOnlyCandidates];
+  return [...proxyCandidates, ...portOnlyCandidates];
 }
 
 function normalizeUrl(raw) {
@@ -172,4 +81,4 @@ function normalizeUrl(raw) {
   }
 }
 
-module.exports = { parseOverride, dockerPlan, buildCandidates, normalizeUrl, cleanName, truthy };
+module.exports = { parseSsPorts, buildCandidates, normalizeUrl, NON_HTTP_PORTS };

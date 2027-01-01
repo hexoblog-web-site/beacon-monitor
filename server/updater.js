@@ -2,9 +2,8 @@
 
 /**
  * 新版本检测。
- * 不自己改写容器：只负责「知道自己是不是旧了」，真正的升级交给
- *   - watchtower（推荐，全自动）
- *   - update.sh（手动一条命令）
+ * 只负责「知道自己是不是旧了」，真正的升级交给安装目录下的 update.sh
+ * （拉取新代码 + 备份数据库 + 重启 systemd 服务）。
  *
  * 依次尝试四个来源，按可靠性排序，任一成功即止：
  *   1. GitHub Releases API（发了 Release 时信息最全，含更新说明）
@@ -13,7 +12,7 @@
  *   4. raw.githubusercontent.com（最后兜底，国内经常不通）
  */
 
-const { VERSION, REPO, IMAGE } = require('./version');
+const { VERSION, REPO } = require('./version');
 
 const CACHE_TTL = 30 * 60 * 1000;
 const ERROR_TTL = 5 * 60 * 1000;
@@ -182,7 +181,6 @@ async function check(options = {}) {
   const base = {
     current: VERSION,
     repo: REPO,
-    image: IMAGE,
     checkedAt: Date.now(),
   };
 

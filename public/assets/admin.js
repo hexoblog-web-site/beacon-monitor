@@ -155,13 +155,8 @@
       $('#updateCurrent').textContent = info.current;
       $('#updateBanner').hidden = false;
 
-      if (info.autoUpdate) {
-        $('#updateHint').textContent =
-          '已开启自动更新：watchtower 会自己拉取新镜像并重启容器，最多 1 小时完成，数据与设置都保留。不想等就手动执行：';
-      } else {
-        $('#updateHint').textContent =
-          '在服务器上执行下面这一条即可，不用重新安装，数据与设置都会保留。';
-      }
+      $('#updateHint').textContent =
+        '在服务器上执行下面这一条即可，不用重新安装，数据与设置都会保留。';
 
       $('#updateCmd').textContent = info.installDir
         ? `cd ${info.installDir} && bash update.sh`
@@ -239,9 +234,7 @@
     const autoCount = monitors.filter((m) => m.source === 'auto').length;
     const scanInfo =
       discoveryInfo && discoveryInfo.enabled
-        ? ` · 自动发现 ${autoCount} 个，每 ${discoveryInfo.intervalMin} 分钟扫描${
-            discoveryInfo.eventsConnected ? '（容器启动即时触发）' : ''
-          }`
+        ? ` · 自动发现 ${autoCount} 个，每 ${discoveryInfo.intervalMin} 分钟扫描`
         : ' · 自动发现已关闭';
     $('#monitorSummary').textContent = `共 ${monitors.length} 个项目 · ${activeCount} 个启用${
       down ? ` · ${down} 个异常` : ''
@@ -370,7 +363,7 @@
       const res = await api('/api/admin/discover', { method: 'POST' });
       if (res.busy) toast('已有扫描任务在跑，请稍后');
       else if (res.created && res.created.length) toast(`发现 ${res.created.length} 个新服务，已开始监控`);
-      else toast(`未发现新服务（候选 ${res.found || 0} 个${res.docker === false ? '，Docker 信息不可用' : ''}）`);
+      else toast(`未发现新服务（候选 ${res.found || 0} 个）`);
       await Promise.all([loadMonitors(), loadDiscovery().catch(() => {})]);
     } catch (err) {
       toast(err.message, true);

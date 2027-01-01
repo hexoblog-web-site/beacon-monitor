@@ -1,26 +1,55 @@
 'use strict';
 
 /**
- * 反代域名识别
+ * nginx 站点识别（裸机版）
  *
- * 只发布在宿主机 127.0.0.1 上的服务（宝塔/1Panel 默认、twikoo 等），
- * 容器里通过 host.docker.internal 访问不到（loopback 不对容器开放），
- * 但这类服务通常在宿主机 nginx 配了「公网域名 → 127.0.0.1:端口」的反代。
- * 扫描这份配置，就能拿到真正可访问、也更值得监控的公网地址。
+ * 读取本机 nginx 配置目录（宝塔 / 1Panel / 系统 nginx 自动探测，也可用 NGINX_HOST_DIR 指定），解析：
+ *  - 反代站：有 server_name 且 proxy_pass 到 127.0.0.1 / localhost / [::1] :端口 的 server 块；
+ *  - 静态站：有 server_name 且有 root / alias 的 server 块（纯 301 跳转块不收录）。
  *
- * 配置目录由 compose 只读挂载到容器内（NGINX_HOST_DIR，默认 /host/nginx），
- * 目录不存在时直接返回空数组，不影响其他探测方式。
+ * 配置目录不存在时返回空数组，不影响其他探测方式。
  */
 
 const fs = require('fs');
 const path = require('path');
 
-const ROOT = process.env.NGINX_HOST_DIR || '/host/nginx';
+const DEFAULT_DIRS = [
+  '/www/server/panel/vhost/nginx', // 宝塔
+  '/www/server/nginx/conf/vhost', // 宝塔旧版布局
+  '/www/nginx/conf/vhost',
+  '/etc/nginx/sites-enabled', // Debian / Ubuntu
+  '/etc/nginx/conf.d', // CentOS / Ubuntu / 通用
+  '/usr/local/nginx/conf/vhost',
+  '/opt/1panel/apps/openresty/openresty/conf/conf.d', // 1Panel OpenResty
+  '/usr/local/openresty/nginx/conf/conf.d',
+];
+
 const MAX_FILES = 400;
 const MAX_FILE_SIZE = 512 * 1024;
 const MAX_DEPTH = 3;
 const SKIP_DIRS = /^(ssl|cert|certs|keys?|acme|\.)/i;
 const SKIP_FILE = /\.(bak|old|orig|swp|tmp)(\.|$)|\.(pem|crt|key|log|tar|gz|zip)$/i;
+
+function envRoot() {
+  return String(process.env.NGINX_HOST_DIR || '').trim();
+}
+
+function isDir(p) {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** 本次扫描要读取的 nginx 配置目录：NGINX_HOST_DIR 显式指定优先，否则自动探测本机存在的目录 */
+function roots() {
+  const configured = envRoot();
+  if (configured) return [configured];
+  return DEFAULT_DIRS.filter(isDir);
+}
+
+const ROOT = envRoot() || DEFAULT_DIRS[0];
 
 function stripComments(text) {
   return text.replace(/#[^\n]*/g, '');
@@ -124,46 +153,68 @@ function loopbackUpstreamPort(block) {
   return null;
 }
 
-/** 解析一份配置文本，返回 [{ url, host, port, file }] */
+/** 80 → 443 之类的纯跳转块：不当作站点候选 */
+function isRedirectBlock(block) {
+  if (/\bproxy_pass\b/.test(block)) return false;
+  if (/\btry_files\b/.test(block) || /\bindex\s+[^;]+;/.test(block)) return false;
+  return /\breturn\s+30[128]\b/.test(block) || /\brewrite\s+[^;]*\b(permanent|redirect)\b/.test(block);
+}
+
+function hasStaticContent(block) {
+  if (/\bproxy_pass\b/.test(block)) return false;
+  if (isRedirectBlock(block)) return false;
+  return /\b(?:root|alias)\s+[^;]+;/.test(block);
+}
+
+/** 解析一份配置文本，返回 [{ url, host, port, file, static }] */
 function parse(text, file = '') {
   const clean = stripComments(String(text || ''));
-  if (!/proxy_pass/.test(clean)) return [];
   const out = [];
   for (const block of serverBlocks(clean)) {
     const host = firstServerName(block);
     if (!host) continue;
-    const port = loopbackUpstreamPort(block);
-    if (!port) continue;
     const { scheme, port: listenPort } = listenInfo(block);
     const suffix = listenPort && listenPort !== 80 && listenPort !== 443 ? `:${listenPort}` : '';
-    out.push({ url: `${scheme}://${host}${suffix}/`, host, port, file });
+    const url = `${scheme}://${host}${suffix}/`;
+    if (/\bproxy_pass\b/.test(block)) {
+      const port = loopbackUpstreamPort(block);
+      if (!port) continue; // 反代到非本机上游的站点不做候选
+      out.push({ url, host, port, file, static: false });
+      continue;
+    }
+    if (!hasStaticContent(block)) continue;
+    out.push({ url, host, port: null, file, static: true });
   }
   return out;
 }
 
-/** 扫描挂载进来的 nginx 配置目录，返回去重后的反代映射 */
+/** 扫描本机 nginx 配置目录，返回去重后的站点候选 */
 function scan() {
-  try {
-    if (!fs.statSync(ROOT).isDirectory()) return [];
-  } catch {
-    return [];
-  }
   const files = [];
-  collectFiles(ROOT, 0, files);
+  for (const root of roots()) collectFiles(root, 0, files);
+  if (!files.length) return [];
 
   const raw = [];
-  const seen = new Set();
+  const seenUrl = new Set();
   for (const f of files) {
     for (const item of parse(f.text, f.file)) {
-      if (seen.has(item.url)) continue;
-      seen.add(item.url);
+      if (seenUrl.has(item.url)) continue;
+      seenUrl.add(item.url);
       raw.push(item);
     }
   }
-  // 同一域名同时有 http / https 时只留 https
-  return raw.filter(
-    (e) => e.url.startsWith('https://') || !raw.some((x) => x.host === e.host && x.url.startsWith('https://'))
-  );
+
+  // 同域名同时有 http / https 时只留 https；同域名只保留一个候选（先出现的优先）
+  const httpsHosts = new Set(raw.filter((e) => e.url.startsWith('https://')).map((e) => e.host));
+  const takenHost = new Set();
+  const out = [];
+  for (const e of raw) {
+    if (e.url.startsWith('http://') && httpsHosts.has(e.host)) continue;
+    if (takenHost.has(e.host)) continue;
+    takenHost.add(e.host);
+    out.push(e);
+  }
+  return out;
 }
 
-module.exports = { scan, parse, ROOT };
+module.exports = { scan, parse, roots, ROOT };

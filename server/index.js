@@ -27,6 +27,9 @@ const friends = require('./friends');
 const engage = require('./engage');
 
 const PORT = Number(process.env.PORT) || 8080;
+// 监听地址：install.sh 绑定域名后写 HOST=127.0.0.1（只让本机 nginx 反代访问）；
+// 留空表示监听所有网卡（IP:端口 直接访问的场景）
+const HOST = String(process.env.HOST || '').trim();
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 
 const app = express();
@@ -179,19 +182,21 @@ setTimeout(runFriendFetch, 60 * 1000).unref?.();
 const friendTimer = setInterval(runFriendFetch, 3 * 3600 * 1000);
 friendTimer.unref?.();
 
-const server = app.listen(PORT, () => {
+const server = HOST ? app.listen(PORT, HOST, onListening) : app.listen(PORT, onListening);
+
+function onListening() {
   console.log(`\n🧭 Beacon Monitor 已启动: http://localhost:${PORT}`);
   console.log(`   管理后台: http://localhost:${PORT}/admin`);
-  // 弱密码兜底提示：无论哪种安装方式（install.sh / compose up / 裸 node），装完即用也不留下已知密码
+  // 弱密码兜底提示：无论哪种安装方式（install.sh / 手动 node），装完即用也不留下已知密码
   const password = process.env.ADMIN_PASSWORD || 'admin123';
   if (!process.env.ADMIN_PASSWORD) {
     console.warn('   ⚠️  未设置 ADMIN_PASSWORD，正在使用默认密码 admin123，请尽快修改！');
   } else if (password === 'change-this-password') {
     console.warn('   ⚠️  ADMIN_PASSWORD 还是安装模板的默认值，任何人都可能登录后台！');
-    console.warn('   ⚠️  请编辑 .env 修改 ADMIN_PASSWORD 后执行 docker compose up -d 生效。');
+    console.warn('   ⚠️  请编辑 .env 修改 ADMIN_PASSWORD 后执行 systemctl restart beacon-monitor 生效。');
   }
   console.log('');
-});
+}
 
 function shutdown(signal) {
   console.log(`\n[${signal}] 正在优雅退出...`);

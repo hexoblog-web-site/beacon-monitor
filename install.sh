@@ -1,91 +1,194 @@
 #!/usr/bin/env bash
 #
-# Beacon Monitor 一键安装脚本
+# Beacon Monitor 一键安装脚本（裸机 + systemd，不依赖 Docker）
 #
-# 用法一（推荐，一行）：
-#   curl -fsSL https://raw.githubusercontent.com/hexoblog-web-site/beacon-monitor/main/install.sh | bash
-#   # GitHub 直连较慢时用 jsDelivr 镜像：
+# 一行安装（交互式，只问域名和密码两件事）：
 #   curl -fsSL https://cdn.jsdelivr.net/gh/hexoblog-web-site/beacon-monitor@main/install.sh | bash
+#   # GitHub 直连较快时：
+#   curl -fsSL https://raw.githubusercontent.com/hexoblog-web-site/beacon-monitor/main/install.sh | bash
 #
-# 用法二（已克隆仓库）：
-#   cd beacon-monitor && bash install.sh
+# 已克隆仓库时直接执行：
+#   bash install.sh
+#
+# 可选参数（也支持 --key=value 写法）：
+#   --domain <域名>       要绑定的域名（先在域名商加 A 记录指向本机公网 IP；留空则先用 http://IP:端口）
+#   --email <邮箱>        ACME 证书注册邮箱（默认 admin@<域名>）
+#   --password <密码>     指定后台密码（至少 8 位，只能含字母数字与 ._@%+=:,/-）
+#   --random-password     自动生成随机密码（默认）
+#   --port <端口>         后台内部监听端口（默认自动挑空闲端口）
+#   --site-title <名称>   状态页标题（默认「站点服务状态」）
+#   --dir <目录>          安装目录（默认 /opt/beacon-monitor）
+#   --service-name <名>   systemd 服务名（默认 beacon-monitor）
+#   --no-cert             只配 HTTP 反代，不申请 HTTPS 证书
+#   --force-cert          强制重新签发证书（默认已有证书则复用）
+#   --yes, -y             不询问，全部使用默认值/参数（适合自动化）
+#   -h, --help            显示帮助
 #
 # 可选环境变量：
-#   ADMIN_PASSWORD=xxx                指定后台密码（默认随机生成，仅允许字母数字 ._@%+=:,/-）
-#   HOST_PORT=8080                    指定宿主机端口（默认自动挑空闲端口）
-#   INSTALL_DIR=/opt/beacon-monitor   一行模式下的安装目录
-#   SKIP_DOCKER_INSTALL=1             缺少 Docker 时不自作主张安装
-#   INSTALL_BUILD=1                   不使用预构建镜像，强制本地构建
-#   GH_PROXY=https://ghfast.top/      代码下载加速前缀（GitHub 直连不通时使用）
+#   ADMIN_PASSWORD=xxx          同 --password
+#   NODE_VERSION=v22.23.4       没有 Node 20+ 时安装的版本
+#   WAIT_DNS_SECONDS=180        等待域名解析生效的最长秒数
+#   NPM_REGISTRY=...            npm 镜像源（默认失败时自动换 npmmirror）
+#   ACME_HOME=/root/.acme.sh    acme.sh 目录（默认探测 ~/.acme.sh，没有则自动安装）
+#   ACME_WEBROOT=/var/www/beacon-acme   HTTP-01 文件验证目录
+#   SKIP_NGINX=1 / NGINX_RELOAD=0 / SKIP_CERT=1 / SKIP_SOURCE_UPDATE=1   调试用
+#   NGINX_BIN=... / NGINX_CONF=... / NGINX_SITE_DIR=...                  覆盖 nginx 自动探测
+#   GH_PROXY=https://ghfast.top/         代码下载加速前缀
 #
 set -euo pipefail
 
 REPO_SLUG="hexoblog-web-site/beacon-monitor"
 REPO_URL="https://github.com/${REPO_SLUG}.git"
 BRANCH="main"
-INSTALL_DIR="${INSTALL_DIR:-/opt/beacon-monitor}"
+NODE_VERSION="${NODE_VERSION:-v22.23.4}"
+ACME_WEBROOT="${ACME_WEBROOT:-/var/www/beacon-acme}"
+WAIT_DNS_SECONDS="${WAIT_DNS_SECONDS:-180}"
 
-C_OK=$'\033[32m'; C_INFO=$'\033[36m'; C_WARN=$'\033[33m'; C_ERR=$'\033[31m'; C_DIM=$'\033[2m'; C_END=$'\033[0m'
-info() { printf '%s\n' "${C_INFO}$*${C_END}"; }
-ok()   { printf '%s\n' "${C_OK}$*${C_END}"; }
-warn() { printf '%s\n' "${C_WARN}$*${C_END}"; }
-die()  { printf '%s\n' "${C_ERR}$*${C_END}" >&2; exit 1; }
-step() { printf '\n%s\n' "${C_INFO}▶ $*${C_END}"; }
+C_BOLD=$'\033[1m'; C_GREEN=$'\033[32m'; C_INFO=$'\033[36m'; C_WARN=$'\033[33m'; C_ERR=$'\033[31m'
+C_DIM=$'\033[2m'; C_END=$'\033[0m'
+LOG_FILE=""
 
-# 带超时执行命令（优先用 coreutils timeout，没有就用后台+kill 兜底），防止网络卡死一直挂着
-run_with_timeout() {
-  local secs="$1"; shift
-  if command -v timeout >/dev/null 2>&1; then
-    timeout "${secs}" "$@"
-  else
-    "$@" &
-    local pid=$!
-    ( sleep "${secs}" && kill -TERM "${pid}" 2>/dev/null ) &
-    local watcher=$!
-    wait "${pid}"
-    local rc=$?
-    kill "${watcher}" 2>/dev/null || true
-    return "${rc}"
-  fi
+usage() {
+  sed -n '2,40p' "${BASH_SOURCE[0]:-/dev/stdin}" 2>/dev/null | sed 's/^# \{0,1\}//' || true
 }
 
-# 生成随机密码：用 || true 兜住 head 提前关闭管道导致的 SIGPIPE（pipefail 下会误杀脚本）
+_say() {
+  printf '%s\n' "$*"
+  if [ -n "${LOG_FILE:-}" ]; then
+    printf '%s\n' "$*" | sed -E 's/\x1b\[[0-9;]*m//g' >>"${LOG_FILE}" 2>/dev/null || true
+  fi
+}
+info() { _say "${C_INFO}$*${C_END}"; }
+ok()   { _say "${C_GREEN}✓ $*${C_END}"; }
+warn() { _say "${C_WARN}⚠ $*${C_END}"; }
+die()  { _say "${C_ERR}✗ $*${C_END}"; exit 1; }
+
+# ---------- 参数 ----------
+DOMAIN=""; EMAIL=""; PASSWORD_INIT="${ADMIN_PASSWORD:-}"; PORT_ARG=""; YES=0
+NO_CERT=0; FORCE_CERT=0; RANDOM_ONLY=0; SITE_TITLE_ARG=""; DIR_ARG=""; SERVICE_ARG=""
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --domain) DOMAIN="${2:-}"; [ "$#" -ge 2 ] || die "--domain 需要参数"; shift 2 ;;
+    --domain=*) DOMAIN="${1#*=}"; shift ;;
+    --email) EMAIL="${2:-}"; [ "$#" -ge 2 ] || die "--email 需要参数"; shift 2 ;;
+    --email=*) EMAIL="${1#*=}"; shift ;;
+    --password) PASSWORD_INIT="${2:-}"; [ "$#" -ge 2 ] || die "--password 需要参数"; shift 2 ;;
+    --password=*) PASSWORD_INIT="${1#*=}"; shift ;;
+    --random-password) PASSWORD_INIT=""; RANDOM_ONLY=1; shift ;;
+    --port) PORT_ARG="${2:-}"; [ "$#" -ge 2 ] || die "--port 需要参数"; shift 2 ;;
+    --port=*) PORT_ARG="${1#*=}"; shift ;;
+    --site-title) SITE_TITLE_ARG="${2:-}"; [ "$#" -ge 2 ] || die "--site-title 需要参数"; shift 2 ;;
+    --site-title=*) SITE_TITLE_ARG="${1#*=}"; shift ;;
+    --dir) DIR_ARG="${2:-}"; [ "$#" -ge 2 ] || die "--dir 需要参数"; shift 2 ;;
+    --dir=*) DIR_ARG="${1#*=}"; shift ;;
+    --service-name) SERVICE_ARG="${2:-}"; [ "$#" -ge 2 ] || die "--service-name 需要参数"; shift 2 ;;
+    --service-name=*) SERVICE_ARG="${1#*=}"; shift ;;
+    --no-cert) NO_CERT=1; shift ;;
+    --force-cert) FORCE_CERT=1; shift ;;
+    --yes|-y) YES=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) die "未知参数：$1（用 --help 查看用法）" ;;
+  esac
+done
+
+# ---------- 基础环境 ----------
+[ "$(id -u)" = "0" ] || die "请用 root 运行本脚本（sudo -i 后再执行，或用 root 登录）"
+command -v curl >/dev/null 2>&1 || die "缺少 curl，请先安装：apt install -y curl 或 yum install -y curl"
+command -v systemctl >/dev/null 2>&1 || die "需要 systemd（当前系统没有 systemctl）"
+
+OS_NAME="$(uname -s)"
+if [ -f /etc/os-release ]; then
+  # shellcheck disable=SC1091
+  . /etc/os-release
+  OS_NAME="${PRETTY_NAME:-$OS_NAME}"
+fi
+ARCH="$(uname -m)"
+PKG=""
+if command -v apt-get >/dev/null 2>&1; then PKG="apt"
+elif command -v dnf >/dev/null 2>&1; then PKG="dnf"
+elif command -v yum >/dev/null 2>&1; then PKG="yum"
+elif command -v apk >/dev/null 2>&1; then PKG="apk"
+fi
+
+# 安装目录：--dir > INSTALL_DIR > 脚本所在仓库 > /opt/beacon-monitor
+SELF="${BASH_SOURCE[0]:-}"
+SELF_DIR=""
+if [ -n "$SELF" ] && [ -f "$SELF" ]; then
+  SELF_DIR="$(cd "$(dirname "$SELF")" 2>/dev/null && pwd || true)"
+fi
+if [ -n "$DIR_ARG" ]; then APP_DIR="$DIR_ARG"
+elif [ -n "${INSTALL_DIR:-}" ]; then APP_DIR="${INSTALL_DIR}"
+elif [ -n "$SELF_DIR" ] && [ -f "${SELF_DIR}/server/index.js" ]; then APP_DIR="$SELF_DIR"
+else APP_DIR="/opt/beacon-monitor"; fi
+
+SERVICE_NAME="${SERVICE_ARG:-${SERVICE_NAME:-beacon-monitor}}"
+
+# 日志文件
+mkdir -p "$APP_DIR" 2>/dev/null || true
+if [ -d "$APP_DIR" ] && [ -w "$APP_DIR" ]; then LOG_FILE="${APP_DIR}/install.log"; else LOG_FILE="/tmp/beacon-install.log"; fi
+: >"${LOG_FILE}" 2>/dev/null || true
+
+START_SECONDS=$SECONDS
+
+# 终端交互：curl | bash 时 stdin 是管道，必须从 /dev/tty 读
+TTY=0
+if [ "$YES" != "1" ] && [ -c /dev/tty ]; then
+  if exec 3<>/dev/tty 2>/dev/null; then TTY=1; fi
+fi
+
+ask() { # $1=提示 $2=默认值 → stdout
+  local prompt="$1" def="${2:-}" ans=""
+  if [ "$YES" = "1" ] || [ "$TTY" != "1" ]; then printf '%s' "$def"; return 0; fi
+  printf '%s' "$prompt" >&3
+  ans=""
+  IFS= read -r ans <&3 || ans=""
+  [ -n "$ans" ] || ans="$def"
+  printf '%s' "$ans"
+}
+
+ask_secret() { # $1=提示 → stdout（不回显）
+  local prompt="$1" ans=""
+  if [ "$TTY" != "1" ]; then printf ''; return 0; fi
+  printf '%s' "$prompt" >&3
+  IFS= read -rs ans <&3 || ans=""
+  printf '\n' >&3
+  printf '%s' "$ans"
+}
+
+valid_domain() {
+  printf '%s' "$1" | grep -Eq '^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$'
+}
+valid_email() {
+  printf '%s' "$1" | grep -Eq '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$'
+}
+valid_password() {
+  [ "${#1}" -ge 8 ] || return 1
+  [ -z "$(printf '%s' "$1" | tr -d 'A-Za-z0-9._@%+=:,/-')" ]
+}
 gen_password() {
   local p=""
-  p="$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/null | head -c 12 || true)"
-  if [ -z "${p}" ]; then
-    p="$( (date +%s%N 2>/dev/null || date +%s) | cksum | tr -dc '0-9' | head -c 12 || true)"
+  p="$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/null | head -c 16 || true)"
+  if [ "${#p}" -lt 12 ]; then
+    p="$( (date +%s%N 2>/dev/null || date +%s) | cksum | tr -dc '0-9' | head -c 16 || true)"
+    p="${p}$( (date +%s%N 2>/dev/null || date +%s) | cksum | tr -dc '0-9' | head -c 8 || true)"
   fi
-  printf '%s' "${p}"
+  printf '%s' "${p:0:16}"
+}
+valid_port() {
+  printf '%s' "$1" | grep -Eq '^[0-9]+$' && [ "$1" -ge 1 ] && [ "$1" -le 65535 ]
 }
 
-# 多源下载项目压缩包（GitHub 直连不通时自动换镜像）
-download_source() {
-  local target="$1"
-  local urls=(
-    "https://codeload.github.com/${REPO_SLUG}/tar.gz/refs/heads/${BRANCH}"
-  )
-  if [ -n "${GH_PROXY:-}" ]; then
-    urls+=("${GH_PROXY%/}/https://github.com/${REPO_SLUG}/archive/refs/heads/${BRANCH}.tar.gz")
-  fi
-  urls+=(
-    "https://ghfast.top/https://github.com/${REPO_SLUG}/archive/refs/heads/${BRANCH}.tar.gz"
-    "https://gh-proxy.com/https://github.com/${REPO_SLUG}/archive/refs/heads/${BRANCH}.tar.gz"
-  )
-  local tmp u
-  tmp="${TMPDIR:-/tmp}/beacon-monitor-src.$$.tar.gz"
-  for u in "${urls[@]}"; do
-    if curl -fsSL --connect-timeout 10 --max-time 120 -o "${tmp}" "${u}" 2>/dev/null \
-      && tar tzf "${tmp}" >/dev/null 2>&1; then
-      if tar xzf "${tmp}" -C "${target}" --strip-components=1 2>/dev/null; then
-        rm -f "${tmp}"
-        return 0
-      fi
-    fi
-    info "下载源不可用，尝试下一个…"
-  done
-  rm -f "${tmp}"
-  return 1
+pkg_install() {
+  [ "$#" -gt 0 ] || return 0
+  case "$PKG" in
+    apt) DEBIAN_FRONTEND=noninteractive apt-get update -qq >>"${LOG_FILE}" 2>&1 || true
+         DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$@" >>"${LOG_FILE}" 2>&1 ;;
+    dnf) dnf install -y -q "$@" >>"${LOG_FILE}" 2>&1 ;;
+    yum) yum install -y -q "$@" >>"${LOG_FILE}" 2>&1 ;;
+    apk) apk add --no-cache "$@" >>"${LOG_FILE}" 2>&1 ;;
+    *) return 1 ;;
+  esac
 }
 
 open_firewall() {
@@ -100,200 +203,874 @@ open_firewall() {
   fi
 }
 
-command -v curl >/dev/null 2>&1 || die "缺少 curl，请先安装（apt install -y curl 或 yum install -y curl）后重试"
-
-printf '\n%s\n' "🛢  Beacon Monitor 一键安装"
-printf '%s\n' "────────────────────────────────────"
-
-# ---------- 0. 判断运行环境 ----------
-SELF="${BASH_SOURCE[0]:-}"
-APP_DIR=""
-if [ -n "${SELF}" ] && [ -f "${SELF}" ] && [ -f "$(dirname "${SELF}")/docker-compose.yml" ]; then
-  APP_DIR="$(cd "$(dirname "${SELF}")" && pwd)"
-  ok "检测到本地项目目录：${APP_DIR}"
-else
-  # curl | bash 模式：需要先拿到代码
-  step "下载项目代码"
-  TARGET="${INSTALL_DIR}"
-  if ! mkdir -p "${TARGET}" 2>/dev/null; then
-    TARGET="${HOME}/beacon-monitor"
-    warn "无法写入 ${INSTALL_DIR}，改用 ${TARGET}"
-    mkdir -p "${TARGET}"
-  fi
-  if [ -d "${TARGET}/.git" ]; then
-    info "已有仓库，尝试更新…"
-    run_with_timeout 45 git -C "${TARGET}" pull --ff-only >/dev/null 2>&1 || warn "更新失败，继续使用现有代码"
-  elif [ -f "${TARGET}/docker-compose.yml" ]; then
-    ok "检测到已有安装，沿用现有代码"
-  elif [ -n "$(ls -A "${TARGET}" 2>/dev/null || true)" ]; then
-    die "目录 ${TARGET} 非空且不是 Beacon Monitor 安装目录，请用 INSTALL_DIR 指定其它目录"
-  elif command -v git >/dev/null 2>&1 && run_with_timeout 45 git clone --depth 1 "${REPO_URL}" "${TARGET}" >/dev/null 2>&1; then
-    ok "代码已下载"
-  else
-    info "git 不可用或 GitHub 直连失败，尝试镜像源下载…"
-    mkdir -p "${TARGET}"
-    download_source "${TARGET}" \
-      || die "代码下载失败，请检查网络，或手动下载：${REPO_URL}（也可用 GH_PROXY 指定加速前缀）"
-  fi
-  APP_DIR="${TARGET}"
-  ok "代码已就绪：${APP_DIR}"
-fi
-
-cd "${APP_DIR}"
-
-# ---------- 1. Docker 环境 ----------
-step "检查 Docker 环境"
-if ! command -v docker >/dev/null 2>&1; then
-  if [ "${SKIP_DOCKER_INSTALL:-0}" = "1" ]; then
-    die "未安装 Docker。请先执行：curl -fsSL https://get.docker.com | sh"
-  fi
-  if [ "$(id -u)" != "0" ]; then
-    die "未安装 Docker 且当前不是 root。请用 root 执行，或先安装：curl -fsSL https://get.docker.com | sh"
-  fi
-  warn "未检测到 Docker，正在安装（约 1 分钟）…"
-  if ! curl -fsSL https://get.docker.com | sh -s -- --mirror Aliyun >/dev/null 2>&1; then
-    warn "镜像源安装失败，改用官方默认源重试…"
-    curl -fsSL https://get.docker.com | sh >/dev/null 2>&1 || die "Docker 安装失败，请手动安装后重试"
-  fi
-  systemctl enable --now docker >/dev/null 2>&1 || true
-fi
-docker info >/dev/null 2>&1 || die "Docker 已安装但未运行，请执行：systemctl enable --now docker"
-ok "Docker $(docker -v | sed 's/Docker version //;s/,.*//')"
-
-if docker compose version >/dev/null 2>&1; then
-  COMPOSE="docker compose"
-elif command -v docker-compose >/dev/null 2>&1; then
-  COMPOSE="docker-compose"
-else
-  die "缺少 Docker Compose，请升级 Docker 到 20.10+ 或安装 docker-compose-plugin"
-fi
-
-# ---------- 2. 生成配置 ----------
-step "生成配置"
-ENV_FILE="${APP_DIR}/.env"
-if [ ! -f "${ENV_FILE}" ]; then
-  PASSWORD="${ADMIN_PASSWORD:-}"
-  if [ -n "${PASSWORD}" ]; then
-    case "${PASSWORD}" in
-      *[!A-Za-z0-9._@%+=:,/-]*)
-        die "ADMIN_PASSWORD 只能包含字母、数字和 . _ @ % + = : , / - 等安全字符（不要含空格、引号、\$、#）"
-        ;;
-    esac
-  else
-    PASSWORD="$(gen_password)"
-  fi
-  cat >"${ENV_FILE}" <<EOF
-# 由 install.sh 生成，修改后执行 docker compose up -d 生效
-ADMIN_PASSWORD=${PASSWORD}
-HOST_PORT=__PORT__
-AUTO_DISCOVER=1
-# 自动更新：1 开启（watchtower 每小时检查一次），0 关闭
-AUTO_UPDATE=${AUTO_UPDATE:-1}
-INSTALL_DIR=${APP_DIR}
-DISCOVER_INTERVAL_MIN=10
-TZ=Asia/Shanghai
-SITE_TITLE=站点服务状态
-SITE_DESCRIPTION=实时监控站点与各项服务的可用性
-EOF
-  chmod 600 "${ENV_FILE}" 2>/dev/null || true
-  ok "已生成 .env（随机管理密码，权限 600）"
-else
-  PASSWORD="$(grep -E '^ADMIN_PASSWORD=' "${ENV_FILE}" | cut -d= -f2- || true)"
-  ok "检测到已有 .env，沿用原配置"
-fi
-
-# 自动发现需要读取宿主机 nginx 反代配置：自动探测并补全 .env
-if ! grep -q '^NGINX_CONF_DIR=' "${ENV_FILE}"; then
-  for nginx_dir in /www/server/panel/vhost/nginx /etc/nginx/conf.d /etc/nginx/sites-enabled /usr/local/openresty/nginx/conf/conf.d /www/server/nginx/conf/vhost; do
-    if [ -d "${nginx_dir}" ]; then
-      printf '\n# 宿主机 nginx 站点配置目录（只读挂载进容器，用于识别公网域名反代的服务）\nNGINX_CONF_DIR=%s\n' "${nginx_dir}" >> "${ENV_FILE}"
-      ok "已识别 nginx 配置目录：${nginx_dir}"
-      break
-    fi
+detect_public_ip() {
+  PUBLIC_IP=""
+  local u ip
+  for u in https://api.ipify.org https://ifconfig.me/ip https://ip.sb https://4.ipw.cn; do
+    ip="$(curl -fsS --max-time 5 "$u" 2>/dev/null | tr -d '[:space:]' || true)"
+    if printf '%s' "$ip" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$'; then PUBLIC_IP="$ip"; return 0; fi
   done
-fi
-
-# 端口：环境变量 > .env 已有值 > 自动挑选
-PORT="${HOST_PORT:-$(grep -E '^HOST_PORT=' "${ENV_FILE}" | cut -d= -f2- || true)}"
-port_busy() {
-  (exec 3<>"/dev/tcp/127.0.0.1/$1") >/dev/null 2>&1 && { exec 3>&-; return 0; }
+  ip="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
+  if printf '%s' "$ip" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$'; then PUBLIC_IP="$ip"; return 0; fi
+  PUBLIC_IP="<服务器公网IP>"
   return 1
 }
-if [ -z "${PORT}" ] || [ "${PORT}" = "__PORT__" ]; then
-  for candidate in 8080 8081 8090 18080 28080 38080; do
-    if ! port_busy "${candidate}"; then PORT="${candidate}"; break; fi
+
+# ---------- nginx 探测与操作 ----------
+NGINX_BIN="${NGINX_BIN:-}"
+NGINX_CONF="${NGINX_CONF:-}"
+NGINX_SITE_DIR="${NGINX_SITE_DIR:-}"
+
+detect_nginx() {
+  local cmd="" b="" c="" d=""
+  if [ -z "$NGINX_BIN" ]; then
+    cmd="$(ps -eo args 2>/dev/null | grep 'nginx: master process' | grep -v grep | head -1 || true)"
+    if [ -n "$cmd" ]; then
+      b="$(printf '%s' "$cmd" | awk '{for(i=1;i<=NF;i++) if($i ~ /^\/.*nginx$/) {print $i; exit}}')"
+      c="$(printf '%s' "$cmd" | awk '{for(i=1;i<=NF;i++) if($i=="-c") {print $(i+1); exit}}')"
+      [ -n "$b" ] && NGINX_BIN="$b"
+      [ -n "$NGINX_CONF" ] || NGINX_CONF="$c"
+    fi
+    if [ -z "$NGINX_BIN" ] && command -v nginx >/dev/null 2>&1; then
+      NGINX_BIN="$(command -v nginx)"
+    fi
+  fi
+  if [ -z "$NGINX_SITE_DIR" ] && [ -n "$NGINX_BIN" ]; then
+    case "$NGINX_BIN" in
+      /www/server/nginx/*)
+        for d in /www/server/panel/vhost/nginx /www/server/nginx/conf/vhost; do
+          if [ -d "$d" ]; then NGINX_SITE_DIR="$d"; break; fi
+        done ;;
+      /opt/1panel/*|*/1panel/*)
+        for d in /opt/1panel/apps/openresty/openresty/conf/conf.d /opt/1panel/www/conf.d; do
+          if [ -d "$d" ]; then NGINX_SITE_DIR="$d"; break; fi
+        done ;;
+    esac
+    if [ -z "$NGINX_SITE_DIR" ]; then
+      for d in /etc/nginx/sites-enabled /etc/nginx/conf.d /www/server/panel/vhost/nginx /usr/local/nginx/conf/vhost; do
+        if [ -d "$d" ]; then NGINX_SITE_DIR="$d"; break; fi
+      done
+    fi
+  fi
+}
+
+nginx_test() {
+  if [ -n "$NGINX_CONF" ]; then "$NGINX_BIN" -c "$NGINX_CONF" -t; else "$NGINX_BIN" -t; fi
+}
+nginx_reload() {
+  if [ -n "$NGINX_CONF" ]; then "$NGINX_BIN" -c "$NGINX_CONF" -s reload; else "$NGINX_BIN" -s reload; fi
+}
+nginx_apply() {
+  if ! nginx_test >>"${LOG_FILE}" 2>&1; then
+    warn "nginx 配置校验失败："
+    nginx_test 2>&1 | tail -n 6 || true
+    return 1
+  fi
+  if [ "${NGINX_RELOAD:-1}" = "0" ]; then info "（NGINX_RELOAD=0，跳过 reload）"; return 0; fi
+  if ! nginx_reload >>"${LOG_FILE}" 2>&1; then warn "nginx reload 失败"; return 1; fi
+  return 0
+}
+nginx_ver_ge_1251() {
+  local v=""
+  v="$("$NGINX_BIN" -v 2>&1 | sed -n 's#.*nginx/\([0-9][0-9.]*\).*#\1#p' | head -1 || true)"
+  [ -n "$v" ] || return 1
+  awk -v v="$v" 'BEGIN { n=split(v, a, "."); if (n<3) exit 1; if (a[1]>1 || (a[1]==1 && (a[2]>25 || (a[2]==25 && a[3]>=1)))) exit 0; exit 1 }'
+}
+
+# ---------- Node ----------
+NODE_BIN=""
+install_node() {
+  local narch tmp dir ver_pkg u okd=0
+  case "$ARCH" in
+    x86_64|amd64) narch="x64" ;;
+    aarch64|arm64) narch="arm64" ;;
+    *) die "不支持的 CPU 架构：$ARCH" ;;
+  esac
+  ver_pkg="node-${NODE_VERSION}-linux-${narch}.tar.gz"
+  tmp="/tmp/${ver_pkg}"
+  dir="/opt/beacon-node"
+  mkdir -p "$dir"
+  info "下载 Node ${NODE_VERSION}（${narch}）…"
+  for u in "https://cdn.npmmirror.com/binaries/node/${NODE_VERSION}/${ver_pkg}" "https://nodejs.org/dist/${NODE_VERSION}/${ver_pkg}"; do
+    if curl -fL --connect-timeout 10 --max-time 300 -o "$tmp" "$u" >>"${LOG_FILE}" 2>&1; then okd=1; break; fi
+  done
+  [ "$okd" = "1" ] || die "Node 下载失败（可设置 NODE_VERSION 或检查网络）"
+  tar -xzf "$tmp" -C "$dir" --strip-components=1 >>"${LOG_FILE}" 2>&1 || die "Node 解压失败"
+  rm -f "$tmp"
+  ln -sf "${dir}/bin/node" /usr/local/bin/node
+  ln -sf "${dir}/bin/npm" /usr/local/bin/npm
+  ln -sf "${dir}/bin/npx" /usr/local/bin/npx
+  hash -r 2>/dev/null || true
+  ok "Node $(/usr/local/bin/node -v) 已安装到 ${dir}"
+}
+
+ensure_node() {
+  local cur="" major=""
+  if command -v node >/dev/null 2>&1; then
+    cur="$(node -v 2>/dev/null || true)"
+    major="$(printf '%s' "$cur" | sed 's/^v//; s/\..*//')"
+    if [ -n "$major" ] && [ "$major" -ge 20 ] 2>/dev/null; then
+      NODE_BIN="$(command -v node)"
+      ok "已安装 Node ${cur}（${NODE_BIN}）"
+      return 0
+    fi
+    warn "现有 Node ${cur:-未知} 低于 20，将另装 Node ${NODE_VERSION}"
+  fi
+  install_node
+  NODE_BIN="/usr/local/bin/node"
+}
+
+# ---------- 源码 ----------
+download_source() {
+  local target="$1" tmp u
+  local urls=("https://codeload.github.com/${REPO_SLUG}/tar.gz/refs/heads/${BRANCH}")
+  if [ -n "${GH_PROXY:-}" ]; then
+    urls+=("${GH_PROXY%/}/https://github.com/${REPO_SLUG}/archive/refs/heads/${BRANCH}.tar.gz")
+  fi
+  urls+=(
+    "https://ghfast.top/https://github.com/${REPO_SLUG}/archive/refs/heads/${BRANCH}.tar.gz"
+    "https://gh-proxy.com/https://github.com/${REPO_SLUG}/archive/refs/heads/${BRANCH}.tar.gz"
+  )
+  tmp="${TMPDIR:-/tmp}/beacon-monitor-src.$$.tar.gz"
+  for u in "${urls[@]}"; do
+    if curl -fsSL --connect-timeout 10 --max-time 120 -o "${tmp}" "${u}" 2>>"${LOG_FILE}" \
+      && tar tzf "${tmp}" >/dev/null 2>&1; then
+      if tar xzf "${tmp}" -C "${target}" --strip-components=1 2>>"${LOG_FILE}"; then
+        rm -f "${tmp}"
+        return 0
+      fi
+    fi
+    info "下载源不可用，尝试下一个…"
+  done
+  rm -f "${tmp}"
+  return 1
+}
+
+prepare_app_dir() {
+  if [ -n "$SELF_DIR" ] && [ -f "${SELF_DIR}/server/index.js" ]; then
+    if [ "$SELF_DIR" = "$APP_DIR" ]; then
+      ok "使用本地代码：${APP_DIR}"
+    else
+      mkdir -p "$APP_DIR"
+      info "复制代码到 ${APP_DIR}"
+      (cd "$SELF_DIR" && tar -cf - --exclude=node_modules --exclude=data --exclude=.git .) | (cd "$APP_DIR" && tar -xf -)
+      ok "代码已复制"
+    fi
+    if [ -d "${APP_DIR}/.git" ] && command -v git >/dev/null 2>&1 && [ "${SKIP_SOURCE_UPDATE:-0}" != "1" ]; then
+      git -C "$APP_DIR" pull --ff-only >>"${LOG_FILE}" 2>&1 || warn "git pull 失败，继续使用现有代码"
+    fi
+    return 0
+  fi
+
+  if [ -f "${APP_DIR}/server/index.js" ]; then
+    ok "检测到已有安装：${APP_DIR}"
+    if [ -d "${APP_DIR}/.git" ] && command -v git >/dev/null 2>&1 && [ "${SKIP_SOURCE_UPDATE:-0}" != "1" ]; then
+      git -C "$APP_DIR" pull --ff-only >>"${LOG_FILE}" 2>&1 || warn "git pull 失败，继续使用现有代码"
+    fi
+    return 0
+  fi
+
+  if [ -n "$(ls -A "$APP_DIR" 2>/dev/null || true)" ]; then
+    die "目录 ${APP_DIR} 非空且不是 Beacon Monitor 安装目录，请用 --dir 指定其它目录"
+  fi
+  mkdir -p "$APP_DIR"
+  if command -v git >/dev/null 2>&1 && git clone --depth 1 "$REPO_URL" "$APP_DIR" >>"${LOG_FILE}" 2>&1; then
+    ok "代码已下载（git）"
+  else
+    info "git 不可用或 GitHub 直连失败，尝试镜像下载…"
+    download_source "$APP_DIR" || die "代码下载失败，请检查网络"
+    ok "代码已下载（镜像）"
+  fi
+}
+
+install_deps() {
+  local npm_bin=""
+  npm_bin="$(command -v npm 2>/dev/null || true)"
+  [ -n "$npm_bin" ] || npm_bin="/usr/local/bin/npm"
+  [ -x "$npm_bin" ] || die "找不到 npm（Node 安装异常）"
+  info "安装运行依赖（npm ci --omit=dev）…"
+  if (cd "$APP_DIR" && "$npm_bin" ci --omit=dev --no-audit --no-fund >>"${LOG_FILE}" 2>&1); then
+    ok "依赖安装完成"
+    return 0
+  fi
+  warn "默认源安装失败，换镜像源重试…"
+  if (cd "$APP_DIR" && "$npm_bin" ci --omit=dev --no-audit --no-fund \
+      --registry="${NPM_REGISTRY:-https://registry.npmmirror.com}" >>"${LOG_FILE}" 2>&1); then
+    ok "依赖安装完成（镜像源）"
+    return 0
+  fi
+  warn "安装编译工具后重试（better-sqlite3 可能需要本地编译）…"
+  if [ "$PKG" = "apt" ]; then
+    pkg_install build-essential python3 make g++ || true
+  else
+    pkg_install gcc-c++ make python3 || true
+  fi
+  (cd "$APP_DIR" && "$npm_bin" ci --omit=dev --no-audit --no-fund >>"${LOG_FILE}" 2>&1) \
+    || die "依赖安装失败，请查看日志：${LOG_FILE}"
+  ok "依赖安装完成"
+}
+
+# ---------- 数据库备份 ----------
+prune_backups() {
+  local dir="$1"
+  ls -1t "${dir}"/beacon-monitor-*.db 2>/dev/null | tail -n +11 | while IFS= read -r f; do
+    rm -f "$f" || true
+  done
+  return 0
+}
+
+backup_db() {
+  local db_file="${APP_DIR}/data/beacon-monitor.db"
+  [ -f "$db_file" ] || return 0
+  local bdir="${APP_DIR}/backups"
+  mkdir -p "$bdir"
+  local out="${bdir}/beacon-monitor-$(date +%Y%m%d-%H%M%S).db"
+  if command -v sqlite3 >/dev/null 2>&1; then
+    sqlite3 "$db_file" ".backup '${out}'" >>"${LOG_FILE}" 2>&1 || warn "数据库备份失败（sqlite3），继续安装"
+  else
+    "${NODE_BIN:-node}" -e '
+      const Database = require(process.argv[1] + "/node_modules/better-sqlite3");
+      const db = new Database(process.argv[2]);
+      db.backup(process.argv[3]).then(() => { try { db.close(); } catch (e) {} process.exit(0); })
+        .catch((e) => { console.error(e.message); process.exit(1); });
+    ' "$APP_DIR" "$db_file" "$out" >>"${LOG_FILE}" 2>&1 || warn "数据库备份失败，继续安装"
+  fi
+  if [ -f "$out" ]; then
+    ok "已备份数据库：${out}"
+    prune_backups "$bdir"
+  fi
+}
+
+# ---------- .env 与 systemd ----------
+env_set() {
+  local f="$1" k="$2" v="$3"
+  if grep -qE "^${k}=" "$f" 2>/dev/null; then
+    sed -i "s|^${k}=.*|${k}=${v}|" "$f"
+  else
+    printf '%s=%s\n' "$k" "$v" >>"$f"
+  fi
+}
+
+setup_env() {
+  local env_file="${APP_DIR}/.env"
+  mkdir -p "${APP_DIR}/data"
+  if [ -f "$env_file" ]; then
+    cp -f "$env_file" "${APP_DIR}/.env.bak.$(date +%Y%m%d%H%M%S)" 2>/dev/null || true
+    if [ -n "${PASSWORD:-}" ]; then env_set "$env_file" ADMIN_PASSWORD "$PASSWORD"; fi
+    env_set "$env_file" PORT "$PORT_NUM"
+    env_set "$env_file" DATA_DIR "${APP_DIR}/data"
+    env_set "$env_file" INSTALL_DIR "$APP_DIR"
+    env_set "$env_file" SERVICE_NAME "$SERVICE_NAME"
+    env_set "$env_file" HOST_GATEWAY "127.0.0.1"
+    if [ -n "${NGINX_SITE_DIR:-}" ]; then env_set "$env_file" NGINX_HOST_DIR "$NGINX_SITE_DIR"; fi
+    ok "沿用已有 .env 并同步关键配置"
+  else
+    cat >"$env_file" <<EOF
+# 由 install.sh 生成（$(date '+%F %T')）；修改后执行 systemctl restart ${SERVICE_NAME} 生效
+ADMIN_PASSWORD=${PASSWORD}
+PORT=${PORT_NUM}
+HOST=0.0.0.0
+DATA_DIR=${APP_DIR}/data
+INSTALL_DIR=${APP_DIR}
+SERVICE_NAME=${SERVICE_NAME}
+TZ=Asia/Shanghai
+NODE_ENV=production
+AUTO_DISCOVER=1
+DISCOVER_INTERVAL_MIN=10
+DISCOVER_GROUP=自动发现
+HOST_GATEWAY=127.0.0.1
+SITE_TITLE=${SITE_TITLE_VALUE}
+SITE_DESCRIPTION=实时监控站点与各项服务的可用性
+GITHUB_REPO=hexoblog-web-site/beacon-monitor
+EOF
+    if [ -n "${NGINX_SITE_DIR:-}" ]; then printf 'NGINX_HOST_DIR=%s\n' "$NGINX_SITE_DIR" >>"$env_file"; fi
+    chmod 600 "$env_file" 2>/dev/null || true
+    ok "已生成 .env（权限 600）"
+  fi
+}
+
+install_service() {
+  local unit="/etc/systemd/system/${SERVICE_NAME}.service"
+  cat >"$unit" <<EOF
+[Unit]
+Description=Beacon Monitor (self-hosted uptime monitor)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=${APP_DIR}
+EnvironmentFile=${APP_DIR}/.env
+Environment=NODE_ENV=production
+ExecStart=${NODE_BIN} server/index.js
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  chmod 644 "$unit"
+  systemctl daemon-reload >>"${LOG_FILE}" 2>&1 || die "systemctl daemon-reload 失败"
+  systemctl enable "${SERVICE_NAME}.service" >>"${LOG_FILE}" 2>&1 || true
+  if ! systemctl restart "${SERVICE_NAME}.service" >>"${LOG_FILE}" 2>&1; then
+    warn "服务启动命令失败，最近日志："
+    journalctl -u "$SERVICE_NAME" -n 20 --no-pager 2>/dev/null | tail -n 15 || true
+    die "请查看日志：journalctl -u ${SERVICE_NAME} -n 50"
+  fi
+  ok "systemd 服务已启动：${SERVICE_NAME}.service"
+}
+
+wait_health() {
+  local port="$1" tries="${2:-40}" i
+  for i in $(seq 1 "$tries"); do
+    if curl -fsS --max-time 2 "http://127.0.0.1:${port}/healthz" >/dev/null 2>&1; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+
+bind_loopback_only() {
+  local before="$LISTEN_HOST"
+  env_set "${APP_DIR}/.env" HOST "127.0.0.1"
+  systemctl restart "${SERVICE_NAME}.service" >>"${LOG_FILE}" 2>&1 || true
+  if wait_health "$PORT_NUM" 20; then
+    LISTEN_HOST="127.0.0.1"
+    ok "后台已收紧为仅本机监听（127.0.0.1:${PORT_NUM}，对外走 nginx）"
+  else
+    warn "重启后健康检查未通过，恢复监听设置"
+    env_set "${APP_DIR}/.env" HOST "$before"
+    systemctl restart "${SERVICE_NAME}.service" >>"${LOG_FILE}" 2>&1 || true
+  fi
+}
+
+# ---------- 域名解析 ----------
+dns_ips() {
+  local host="$1" out=""
+  if command -v getent >/dev/null 2>&1; then
+    out="$(getent ahostsv4 "$host" 2>/dev/null | awk '{print $1}' | sort -u || true)"
+  fi
+  if [ -z "$out" ]; then
+    out="$(curl -fsS --max-time 5 "https://dns.alidns.com/resolve?name=${host}&type=A" 2>/dev/null \
+      | grep -oE '"data":"[0-9.]+"' | sed 's/.*:"//; s/"//' | sort -u || true)"
+  fi
+  if [ -z "$out" ]; then
+    out="$(curl -fsS --max-time 5 "https://dns.google/resolve?name=${host}&type=A" 2>/dev/null \
+      | grep -oE '"data": *"[0-9.]+"' | sed 's/.*"\([0-9.]*\)"/\1/' | sort -u || true)"
+  fi
+  printf '%s\n' "$out" | sed '/^$/d'
+}
+
+wait_dns() {
+  local host="$1" ip="$2" limit="$WAIT_DNS_SECONDS" waited=0 got=""
+  while :; do
+    got="$(dns_ips "$host" | tr '\n' ' ' || true)"
+    if printf '%s\n' "$got" | tr ' ' '\n' | grep -Fxq "$ip"; then
+      ok "域名 ${host} 已解析到本机（${got% }）"
+      return 0
+    fi
+    if [ "$waited" -ge "$limit" ]; then
+      warn "等待超时：${host} 当前解析为 [${got% }]，不是本机 ${ip}"
+      return 1
+    fi
+    if [ "$waited" = "0" ]; then
+      info "正在等待域名解析生效（每 5 秒检查一次，最多 $(( limit / 60 )) 分钟）…"
+    elif [ $(( waited % 30 )) = "0" ]; then
+      info "  仍在等待：${host} → A 记录 ${ip}（当前：${got% }）"
+    fi
+    sleep 5
+    waited=$(( waited + 5 ))
+  done
+}
+
+# ---------- nginx 站点配置 ----------
+CERT_DIR=""
+write_http_only_conf() {
+  cat <<EOF
+# Beacon Monitor 自动生成（install.sh）—— ${DOMAIN}
+server {
+    listen 80;
+    server_name ${DOMAIN};
+    location /.well-known/acme-challenge/ { root ${ACME_WEBROOT}; }
+    location / { return 301 https://\$host\$request_uri; }
+}
+EOF
+}
+
+write_http_proxy_conf() {
+  cat <<EOF
+# Beacon Monitor 自动生成（install.sh）—— ${DOMAIN}
+server {
+    listen 80;
+    server_name ${DOMAIN};
+    location /.well-known/acme-challenge/ { root ${ACME_WEBROOT}; }
+    location / {
+        proxy_pass http://127.0.0.1:${PORT_NUM};
+        proxy_cache off;
+        proxy_no_cache 1;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 60s;
+    }
+}
+EOF
+}
+
+write_https_conf() {
+  local listen_443="    listen 443 ssl;"
+  local h2_line="    http2 on;"
+  if ! nginx_ver_ge_1251; then
+    listen_443="    listen 443 ssl http2;"
+    h2_line=""
+  fi
+  cat <<EOF
+# Beacon Monitor 自动生成（install.sh）—— ${DOMAIN}
+server {
+    listen 80;
+    server_name ${DOMAIN};
+    location /.well-known/acme-challenge/ { root ${ACME_WEBROOT}; }
+    location / { return 301 https://\$host\$request_uri; }
+}
+server {
+${listen_443}
+${h2_line}
+    server_name ${DOMAIN};
+    ssl_certificate     ${CERT_DIR}/fullchain.pem;
+    ssl_certificate_key ${CERT_DIR}/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:SSL:10m;
+    client_max_body_size 32m;
+    location /.well-known/acme-challenge/ { root ${ACME_WEBROOT}; }
+    location / {
+        proxy_pass http://127.0.0.1:${PORT_NUM};
+        proxy_cache off;
+        proxy_no_cache 1;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 60s;
+    }
+}
+EOF
+}
+
+nginx_conf_backup() {
+  local target="$1" bdir="${APP_DIR}/backups" prev=""
+  mkdir -p "$bdir"
+  if [ -f "$target" ]; then
+    prev="${bdir}/nginx-${DOMAIN}.conf.$(date +%Y%m%d%H%M%S)"
+    cp -f "$target" "$prev" 2>/dev/null || prev=""
+  fi
+  printf '%s' "$prev"
+}
+nginx_conf_restore() {
+  if [ -n "${2:-}" ] && [ -f "$2" ]; then cp -f "$2" "$1"; else rm -f "$1"; fi
+}
+LAST_BAK=""
+apply_proxy_conf() { # $1 = 输出配置的函数名
+  local target="${NGINX_SITE_DIR}/${DOMAIN}.conf" prev=""
+  prev="$(nginx_conf_backup "$target")"
+  "$1" >"$target" || { warn "写入 ${target} 失败"; return 1; }
+  if ! nginx_apply; then
+    nginx_conf_restore "$target" "$prev"
+    nginx_test >>"${LOG_FILE}" 2>&1 || true
+    return 1
+  fi
+  LAST_BAK="$prev"
+  return 0
+}
+
+# ---------- acme.sh ----------
+ACME_HOME="${ACME_HOME:-${HOME:-/root}/.acme.sh}"
+ACME_SH="${ACME_HOME}/acme.sh"
+ACME_FRESH=0
+ensure_acme() {
+  if [ -x "$ACME_SH" ]; then
+    ok "检测到 acme.sh：${ACME_HOME}"
+    return 0
+  fi
+  info "安装 acme.sh…"
+  if curl -fsSL --max-time 60 https://get.acme.sh 2>>"${LOG_FILE}" | sh -s email="${EMAIL:-admin@${DOMAIN}}" >>"${LOG_FILE}" 2>&1; then
+    if [ ! -x "$ACME_SH" ] && [ -x "${HOME:-/root}/.acme.sh/acme.sh" ]; then
+      ACME_HOME="${HOME:-/root}/.acme.sh"; ACME_SH="${ACME_HOME}/acme.sh"
+    fi
+  fi
+  if [ ! -x "$ACME_SH" ] && command -v git >/dev/null 2>&1; then
+    rm -rf /tmp/beacon-acme-src
+    if git clone --depth 1 https://github.com/acmesh-official/acme.sh.git /tmp/beacon-acme-src >>"${LOG_FILE}" 2>&1; then
+      (cd /tmp/beacon-acme-src && ./acme.sh --install --home "$ACME_HOME" --accountemail "${EMAIL:-admin@${DOMAIN}}" >>"${LOG_FILE}" 2>&1) || true
+    fi
+  fi
+  if [ ! -x "$ACME_SH" ]; then
+    warn "acme.sh 安装失败，可手动安装后重跑本脚本"
+    return 1
+  fi
+  ACME_FRESH=1
+  "$ACME_SH" --set-default-ca --server letsencrypt >>"${LOG_FILE}" 2>&1 || true
+  ok "acme.sh 安装完成：${ACME_HOME}"
+  return 0
+}
+
+acme_issue() {
+  mkdir -p "$ACME_WEBROOT"
+  chmod 755 "$ACME_WEBROOT" 2>/dev/null || true
+  info "向 Let's Encrypt 申请证书（HTTP-01 文件验证）…"
+  if "$ACME_SH" --home "$ACME_HOME" --issue -d "$DOMAIN" -w "$ACME_WEBROOT" --keylength ec-256 >>"${LOG_FILE}" 2>&1; then
+    ok "证书签发成功"
+    return 0
+  fi
+  if [ -f "${ACME_HOME}/${DOMAIN}_ecc/${DOMAIN}.cer" ]; then
+    ok "已有有效证书，跳过重新签发"
+    return 0
+  fi
+  warn "证书申请失败，最近日志："
+  tail -n 12 "${LOG_FILE}" 2>/dev/null | sed 's/^/    /' || true
+  return 1
+}
+
+acme_install_cert() {
+  CERT_DIR="${APP_DIR}/certs/${DOMAIN}"
+  mkdir -p "$CERT_DIR"
+  chmod 700 "$CERT_DIR" 2>/dev/null || true
+  local reload_cmd=""
+  if [ -n "$NGINX_CONF" ]; then
+    reload_cmd="${NGINX_BIN} -c ${NGINX_CONF} -t && ${NGINX_BIN} -c ${NGINX_CONF} -s reload"
+  else
+    reload_cmd="${NGINX_BIN} -t && ${NGINX_BIN} -s reload"
+  fi
+  if ! "$ACME_SH" --home "$ACME_HOME" --install-cert -d "$DOMAIN" --ecc \
+    --fullchain-file "${CERT_DIR}/fullchain.pem" --key-file "${CERT_DIR}/privkey.pem" \
+    --reloadcmd "$reload_cmd" >>"${LOG_FILE}" 2>&1; then
+    warn "证书安装失败"
+    return 1
+  fi
+  if [ ! -f "${CERT_DIR}/fullchain.pem" ] || [ ! -f "${CERT_DIR}/privkey.pem" ]; then
+    warn "证书文件未生成：${CERT_DIR}"
+    return 1
+  fi
+  chmod 644 "${CERT_DIR}/fullchain.pem" 2>/dev/null || true
+  chmod 600 "${CERT_DIR}/privkey.pem" 2>/dev/null || true
+  ok "证书已安装到 ${CERT_DIR}"
+  return 0
+}
+
+# =====================================================================
+#  开始安装
+# =====================================================================
+printf '\n%s\n' "${C_BOLD}  ┌────────────────────────────────────────────┐${C_END}"
+printf '%s\n' "${C_BOLD}  │           Beacon Monitor 安装向导          │${C_END}"
+printf '%s\n' "${C_BOLD}  └────────────────────────────────────────────┘${C_END}"
+printf '  系统：%s %s\n' "$OS_NAME" "$ARCH"
+
+detect_public_ip || true
+detect_nginx
+printf '  公网 IP：%s\n' "$PUBLIC_IP"
+if [ -n "$NGINX_BIN" ]; then
+  printf '  nginx：%s（站点目录：%s）\n' "$NGINX_BIN" "${NGINX_SITE_DIR:-未找到}"
+else
+  printf '  nginx：未检测到\n'
+fi
+printf '  安装目录：%s\n' "$APP_DIR"
+
+# 读取上次安装留下的域名（补证书/重跑时沿用）
+if [ -f "${APP_DIR}/.install-state" ]; then
+  _v="$(grep -E '^DOMAIN=' "${APP_DIR}/.install-state" 2>/dev/null | head -1 | cut -d= -f2- || true)"
+  [ -n "$DOMAIN" ] || DOMAIN="$_v"
+  _v="$(grep -E '^EMAIL=' "${APP_DIR}/.install-state" 2>/dev/null | head -1 | cut -d= -f2- || true)"
+  [ -n "$EMAIL" ] || EMAIL="$_v"
+fi
+
+# 总确认（宝塔风格：只问一句 y/n）
+if [ "$YES" != "1" ] && [ "$TTY" = "1" ]; then
+  printf '\n'
+  _ans="$(ask "是否确定安装 Beacon Monitor？(y/n) " "n")"
+  case "$_ans" in
+    y|Y|yes|YES) ;;
+    *) printf '已取消安装\n'; exit 0 ;;
+  esac
+fi
+
+# 问 1：绑定域名
+if [ -n "$DOMAIN" ]; then
+  valid_domain "$DOMAIN" || die "域名格式不正确：$DOMAIN"
+else
+  if [ "$YES" != "1" ] && [ "$TTY" = "1" ]; then
+    while :; do
+      _ans="$(ask "请输入要绑定的域名（留空暂不绑定，回车跳过）：" "")"
+      _ans="$(printf '%s' "$_ans" | tr -d '[:space:]' | tr 'A-Z' 'a-z')"
+      if [ -z "$_ans" ]; then DOMAIN=""; break; fi
+      if valid_domain "$_ans"; then DOMAIN="$_ans"; break; fi
+      printf '%s\n' "${C_WARN}  域名格式不正确，请输入形如 monitor.example.com 的域名，或直接回车跳过${C_END}" >&3
+    done
+  fi
+fi
+if [ -n "$DOMAIN" ]; then
+  printf '已绑定域名：%s\n' "$DOMAIN"
+  if [ -z "$EMAIL" ]; then EMAIL="admin@${DOMAIN}"; fi
+  printf '  请到域名商把 %s 的 A 记录指向 %s\n' "$DOMAIN" "$PUBLIC_IP"
+else
+  printf '未填写域名：安装后将通过 http://%s:<端口> 访问，稍后可重跑本脚本补绑域名\n' "$PUBLIC_IP"
+fi
+
+# 问 2：后台密码（自动生成 / 自定义）
+EXISTING_PW=""
+if [ -f "${APP_DIR}/.env" ]; then
+  EXISTING_PW="$(grep -E '^ADMIN_PASSWORD=' "${APP_DIR}/.env" 2>/dev/null | head -1 | cut -d= -f2- || true)"
+fi
+PASSWORD=""
+if [ "$RANDOM_ONLY" = "1" ]; then
+  PASSWORD="$(gen_password)"
+elif [ -n "$PASSWORD_INIT" ]; then
+  valid_password "$PASSWORD_INIT" || die "密码不符合要求：至少 8 位，只能包含字母、数字和 . _ @ % + = : , / -"
+  PASSWORD="$PASSWORD_INIT"
+elif [ -n "$EXISTING_PW" ]; then
+  PASSWORD="$EXISTING_PW"
+  info "沿用已有后台密码"
+elif [ "$YES" = "1" ] || [ "$TTY" != "1" ]; then
+  PASSWORD="$(gen_password)"
+else
+  _mode="$(ask "后台密码：[1] 自动生成随机密码（推荐）  [2] 自定义密码  [1]: " "1")"
+  if [ "$_mode" = "2" ]; then
+    while :; do
+      _p1="$(ask_secret "请输入后台密码（至少 8 位，字母数字及 ._@%+=:,/-）：")"
+      if ! valid_password "$_p1"; then
+        printf '%s\n' "${C_WARN}  密码不符合要求，请重新输入${C_END}" >&3
+        continue
+      fi
+      _p2="$(ask_secret "请再输入一次确认：")"
+      if [ "$_p1" != "$_p2" ]; then
+        printf '%s\n' "${C_WARN}  两次输入不一致，请重新输入${C_END}" >&3
+        continue
+      fi
+      PASSWORD="$_p1"
+      break
+    done
+  else
+    PASSWORD="$(gen_password)"
+    printf '已自动生成随机密码（安装完成后会显示）\n'
+  fi
+fi
+
+# 站点标题 / 端口
+SITE_TITLE_VALUE="$SITE_TITLE_ARG"
+if [ -z "$SITE_TITLE_VALUE" ] && [ -f "${APP_DIR}/.env" ]; then
+  SITE_TITLE_VALUE="$(grep -E '^SITE_TITLE=' "${APP_DIR}/.env" 2>/dev/null | head -1 | cut -d= -f2- || true)"
+fi
+[ -n "$SITE_TITLE_VALUE" ] || SITE_TITLE_VALUE="站点服务状态"
+
+existing_port=""
+if [ -f "${APP_DIR}/.env" ]; then
+  existing_port="$(grep -E '^PORT=' "${APP_DIR}/.env" 2>/dev/null | head -1 | cut -d= -f2- || true)"
+fi
+port_busy() { (exec 3<>"/dev/tcp/127.0.0.1/$1") >/dev/null 2>&1; }
+if [ -n "$PORT_ARG" ]; then
+  PORT_NUM="$PORT_ARG"
+elif [ -n "$existing_port" ]; then
+  PORT_NUM="$existing_port"
+else
+  PORT_NUM=""
+  for _c in 8081 8080 8090 18080 28080 38080; do
+    if ! port_busy "$_c"; then PORT_NUM="$_c"; break; fi
   done
 fi
-[ -n "${PORT}" ] || die "没有找到可用端口，请用 HOST_PORT=xxxx 指定"
-sed -i "s/^HOST_PORT=.*/HOST_PORT=${PORT}/" "${ENV_FILE}"
-ok "使用端口：${PORT}"
+[ -n "$PORT_NUM" ] || die "没有找到可用端口，请用 --port 指定"
+valid_port "$PORT_NUM" || die "端口不正确：$PORT_NUM"
 
-mkdir -p "${APP_DIR}/data"
+CERT_DIR="${APP_DIR}/certs/${DOMAIN:-default}"
+STEP_T0=$SECONDS
+step_start() { STEP_T0=$SECONDS; printf '\n%s\n' "${C_BOLD}${C_INFO}[$1/6] $2${C_END}"; }
+step_done() { ok "$1（$(( SECONDS - STEP_T0 ))s）"; }
 
-# ---------- 3. 启动主服务 ----------
-AUTO_UPDATE="$(grep -E '^AUTO_UPDATE=' "${ENV_FILE}" | cut -d= -f2- || true)"
-step "启动 Beacon Monitor"
-# 优先用 CI 预构建镜像（快、不依赖本地编译）；拉不到再回退本地构建
-if [ "${INSTALL_BUILD:-0}" != "1" ] && ${COMPOSE} pull --quiet beacon 2>/dev/null; then
-  ok "已拉取预构建镜像"
-  ${COMPOSE} up -d --no-build beacon
-else
-  warn "预构建镜像不可用，改为本地构建（约 1–3 分钟）…"
-  ${COMPOSE} up -d --build beacon
-fi
+# ---------- [1/6] Node ----------
+step_start 1 "安装 Node 运行环境（需要 Node 20+）"
+ensure_node
+step_done "Node 就绪"
 
-# ---------- 4. 等待就绪 ----------
-step "等待服务就绪"
-READY=0
-for _ in $(seq 1 45); do
-  if curl -fsS --max-time 3 "http://127.0.0.1:${PORT}/healthz" >/dev/null 2>&1; then READY=1; break; fi
-  sleep 2
-done
-if [ "${READY}" != "1" ]; then
+# ---------- [2/6] 源码与依赖 ----------
+step_start 2 "下载源码并安装依赖"
+prepare_app_dir
+install_deps
+step_done "代码与依赖就绪"
+
+# ---------- [3/6] 配置与服务 ----------
+step_start 3 "写入配置并启动 systemd 服务"
+backup_db
+LISTEN_HOST="0.0.0.0"
+setup_env
+install_service
+if ! wait_health "$PORT_NUM" 45; then
   warn "健康检查未通过，最近日志："
-  ${COMPOSE} logs --tail=40 beacon || true
-  exit 1
+  journalctl -u "$SERVICE_NAME" -n 25 --no-pager 2>/dev/null | tail -n 20 || true
+  die "服务启动失败，请检查：journalctl -u ${SERVICE_NAME} -n 50 --no-pager"
 fi
+step_done "服务已启动（端口 ${PORT_NUM}）"
 
-# 自动更新容器单独启动：拉不到 watchtower 不影响主服务，自动关闭开关
-if [ "${AUTO_UPDATE}" = "1" ]; then
-  if ${COMPOSE} --profile auto-update up -d watchtower >/dev/null 2>&1; then
-    ok "已开启自动更新（watchtower，默认每小时检查一次）"
-  else
-    warn "自动更新容器启动失败（可能 Docker Hub 不可达），已自动关闭自动更新，不影响使用；以后可执行 bash update.sh 手动更新"
-    sed -i 's/^AUTO_UPDATE=.*/AUTO_UPDATE=0/' "${ENV_FILE}"
-    AUTO_UPDATE=0
+# ---------- [4/6] 域名解析 ----------
+step_start 4 "等待域名解析生效"
+DNS_OK=0
+if [ -z "$DOMAIN" ]; then
+  info "未填写域名，跳过"
+elif [ "$NO_CERT" = "1" ]; then
+  info "已指定 --no-cert，跳过等待（请自行确认 ${DOMAIN} 的 A 记录指向 ${PUBLIC_IP}）"
+else
+  if wait_dns "$DOMAIN" "$PUBLIC_IP"; then DNS_OK=1; fi
+fi
+step_done "域名检查完成"
+
+# ---------- [5/6] nginx ----------
+step_start 5 "配置 nginx 反向代理"
+NGINX_READY=0
+HTTP_STAGE_DONE=0
+HTTP_STAGE_WROTE=0
+HTTP_STAGE_BAK=""
+CERT_PREEXIST=0
+if [ -z "$DOMAIN" ]; then
+  info "未填写域名，跳过 nginx 配置"
+elif [ "${SKIP_NGINX:-0}" = "1" ]; then
+  warn "SKIP_NGINX=1，跳过 nginx 配置"
+else
+  if [ -z "$NGINX_BIN" ]; then
+    info "未检测到 nginx，正在安装…"
+    pkg_install nginx || warn "nginx 安装失败"
+    detect_nginx
   fi
+  if [ -z "$NGINX_BIN" ] || [ -z "$NGINX_SITE_DIR" ]; then
+    warn "没有可用的 nginx 或站点配置目录，跳过域名配置；请使用 http://${PUBLIC_IP}:${PORT_NUM}/"
+  elif [ "$NO_CERT" = "1" ]; then
+    mkdir -p "$ACME_WEBROOT"
+    chmod 755 "$ACME_WEBROOT" 2>/dev/null || true
+    if apply_proxy_conf write_http_proxy_conf; then
+      NGINX_READY=1
+      ok "已写入 ${NGINX_SITE_DIR}/${DOMAIN}.conf（HTTP 反代）"
+    else
+      warn "nginx 配置未生效，已回滚"
+    fi
+  elif [ "$DNS_OK" = "1" ]; then
+    mkdir -p "$ACME_WEBROOT"
+    chmod 755 "$ACME_WEBROOT" 2>/dev/null || true
+    # 已有证书文件且不强制重签：跳过 80 端口验证配置，避免重跑时 HTTPS 站点短暂中断
+    if [ "$FORCE_CERT" != "1" ] && [ -f "${CERT_DIR}/fullchain.pem" ] && [ -f "${CERT_DIR}/privkey.pem" ]; then
+      CERT_PREEXIST=1
+      HTTP_STAGE_DONE=1
+      info "已存在证书文件，跳过 80 端口验证配置"
+    elif apply_proxy_conf write_http_only_conf; then
+      HTTP_STAGE_DONE=1
+      HTTP_STAGE_WROTE=1
+      HTTP_STAGE_BAK="$LAST_BAK"
+      ok "已写入 80 端口验证配置（${NGINX_SITE_DIR}/${DOMAIN}.conf）"
+    else
+      warn "nginx 配置未生效，已回滚"
+    fi
+  else
+    warn "域名解析尚未指向本机，先跳过 nginx / 证书配置；解析生效后重跑本脚本：bash ${APP_DIR}/install.sh"
+  fi
+fi
+step_done "nginx 配置完成"
+
+# ---------- [6/6] 证书 ----------
+step_start 6 "申请 HTTPS 证书"
+HTTPS_OK=0
+if [ "$NO_CERT" = "1" ]; then
+  info "已指定 --no-cert，跳过证书申请"
+elif [ -z "$DOMAIN" ] || [ "$HTTP_STAGE_DONE" != "1" ]; then
+  info "跳过（没有可用的域名 / nginx 配置）"
+elif [ "${SKIP_CERT:-0}" = "1" ]; then
+  warn "SKIP_CERT=1，跳过证书申请"
 else
-  ok "自动更新未开启，需要时执行 bash update.sh"
+  if ! ensure_acme; then
+    warn "acme.sh 不可用，跳过 HTTPS"
+  else
+    CERT_READY=0
+    if [ "$FORCE_CERT" != "1" ] && [ -f "${CERT_DIR}/fullchain.pem" ] && [ -f "${CERT_DIR}/privkey.pem" ]; then
+      info "已有证书文件，跳过签发（需要重新签发请加 --force-cert）"
+      CERT_READY=1
+    elif acme_issue; then
+      if acme_install_cert; then CERT_READY=1; else warn "证书安装失败"; fi
+    else
+      warn "证书申请失败，请检查域名解析 / 80 端口 / acme.sh 日志"
+    fi
+    if [ "$CERT_READY" = "1" ]; then
+      if apply_proxy_conf write_https_conf; then
+        HTTPS_OK=1
+        ok "HTTPS 已就绪：https://${DOMAIN}"
+      else
+        warn "HTTPS 的 nginx 配置未生效，已回滚到 80 端口验证配置"
+      fi
+    fi
+  fi
 fi
 
-open_firewall "${PORT}"
+# 证书没建成：把 80 端口验证配置回滚掉，避免半成品站点对外
+if [ "$NO_CERT" != "1" ] && [ "$HTTPS_OK" != "1" ] && [ "$HTTP_STAGE_WROTE" = "1" ]; then
+  nginx_conf_restore "${NGINX_SITE_DIR}/${DOMAIN}.conf" "${HTTP_STAGE_BAK:-}"
+  nginx_apply >/dev/null 2>&1 || true
+  info "已回滚 80 端口验证配置（证书未就绪前不暴露半成品站点）"
+fi
+step_done "证书步骤完成"
 
-IP="$(curl -fsS --max-time 4 https://api.ipify.org 2>/dev/null || true)"
-[ -n "${IP}" ] || IP="<服务器公网IP>"
+# 对外访问成立后，后台收紧为只监听 127.0.0.1（经 nginx 访问）
+if [ "$HTTPS_OK" = "1" ] || { [ "$NO_CERT" = "1" ] && [ "$NGINX_READY" = "1" ]; }; then
+  bind_loopback_only
+  if [ "$HTTPS_OK" = "1" ]; then
+    open_firewall 80
+    open_firewall 443
+  elif [ "$NO_CERT" = "1" ]; then
+    open_firewall 80
+  fi
+fi
 
-printf '\n%s\n' "${C_OK}✅ 安装完成${C_END}"
-printf '%s\n' "────────────────────────────────────"
-printf '  状态页    http://%s:%s/\n' "${IP}" "${PORT}"
-printf '  管理后台  http://%s:%s/admin\n' "${IP}" "${PORT}"
-printf '  管理密码  %s\n' "${PASSWORD:-（见 .env 的 ADMIN_PASSWORD）}"
-printf '  安装目录  %s\n' "${APP_DIR}"
+# 保存状态（重跑时沿用域名 / 邮箱）
+cat >"${APP_DIR}/.install-state" <<EOF
+DOMAIN=${DOMAIN}
+EMAIL=${EMAIL}
+EOF
+chmod 600 "${APP_DIR}/.install-state" 2>/dev/null || true
+
+# ---------- 结束输出 ----------
+if [ "$HTTPS_OK" = "1" ]; then
+  ACCESS_URL="https://${DOMAIN}/"
+  ADMIN_URL="https://${DOMAIN}/admin"
+elif [ "$NO_CERT" = "1" ] && [ "$NGINX_READY" = "1" ]; then
+  ACCESS_URL="http://${DOMAIN}/"
+  ADMIN_URL="http://${DOMAIN}/admin"
+else
+  ACCESS_URL="http://${PUBLIC_IP}:${PORT_NUM}/"
+  ADMIN_URL="http://${PUBLIC_IP}:${PORT_NUM}/admin"
+  open_firewall "$PORT_NUM" || true
+fi
+
+TOTAL=$(( SECONDS - START_SECONDS ))
 printf '\n'
-warn "1) 云服务器请在控制台「安全组 / 防火墙」放行 TCP ${PORT}（本机 ufw/firewalld 已自动尝试放行）"
-warn "2) 自动发现在启动 6 秒后开始扫描宿主机上已运行的服务，无需手动添加监控项"
-warn "3) SSH 断开后忘记密码：grep '^ADMIN_PASSWORD=' ${ENV_FILE}"
-if [ "${AUTO_UPDATE}" = "1" ]; then
-  warn "4) 以后仓库有新版本会自动更新（最多 1 小时），也可以在 ${APP_DIR} 执行 bash update.sh 立即更新"
+printf '%s\n' "${C_GREEN}  ╔════════════════════════════════════════════╗${C_END}"
+printf '%s\n' "${C_GREEN}  ║            Beacon Monitor 安装成功         ║${C_END}"
+printf '%s\n' "${C_GREEN}  ╚════════════════════════════════════════════╝${C_END}"
+printf '    访问地址：%s\n' "$ACCESS_URL"
+printf '    管理后台：%s\n' "$ADMIN_URL"
+if [ "$LISTEN_HOST" = "127.0.0.1" ]; then
+  printf '    内网地址：http://127.0.0.1:%s/（仅本机 + nginx 反代访问）\n' "$PORT_NUM"
 else
-  warn "4) 以后更新只需在 ${APP_DIR} 执行 bash update.sh"
+  printf '    内网地址：http://127.0.0.1:%s/\n' "$PORT_NUM"
 fi
-printf '%s\n' "${C_DIM}   查看日志：cd ${APP_DIR} && ${COMPOSE} logs -f beacon${C_END}"
-printf '\n%s\n' "绑定域名（在 nginx 站点配置里加一段反代，再配 HTTPS 证书即可）："
-printf '  location / {\n'
-printf '    proxy_pass http://127.0.0.1:%s;\n' "${PORT}"
-printf '    proxy_set_header Host $host;\n'
-printf '    proxy_set_header X-Real-IP $remote_addr;\n'
-printf '    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n'
-printf '    proxy_set_header X-Forwarded-Proto $scheme;\n'
-printf '  }\n\n'
+printf '    后台密码：%s\n' "$PASSWORD"
+printf '    数据目录：%s/data\n' "$APP_DIR"
+printf '    安装日志：%s\n' "$LOG_FILE"
+printf '    总耗时：%s 分 %s 秒\n' "$(( TOTAL / 60 ))" "$(( TOTAL % 60 ))"
+printf '\n'
+if [ -n "$DOMAIN" ] && [ "$HTTPS_OK" != "1" ] && [ "$NO_CERT" != "1" ]; then
+  warn "域名还没解析好或证书未签发：解析生效后重跑 bash ${APP_DIR}/install.sh 即可自动补证书"
+fi
+if [ -n "$DOMAIN" ]; then
+  warn "云服务器请在控制台「安全组 / 防火墙」确认已放行 TCP 80 和 443"
+fi
+warn "以后更新：bash ${APP_DIR}/update.sh    查看日志：journalctl -u ${SERVICE_NAME} -f"
+warn "忘记密码：grep '^ADMIN_PASSWORD=' ${APP_DIR}/.env"
+printf '%s\n' "${C_DIM}    自动发现已开启：会读取本机 nginx 站点 + ss 监听端口，每 10 分钟扫描一次${C_END}"
+printf '\n'

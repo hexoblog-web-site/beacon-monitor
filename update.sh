@@ -1,80 +1,231 @@
 #!/usr/bin/env bash
-# Beacon Monitor 更新脚本
-# 用法：bash update.sh            （拉取新版本并重启，数据不动）
-#       bash update.sh --build    （强制用本地源码重新构建）
+#
+# Beacon Monitor 升级脚本（裸机 + systemd，不依赖 Docker）
+#
+# 用法：
+#   bash update.sh                     升级当前安装目录（拉取最新代码 → 装依赖 → 备份数据库 → 重启服务）
+#   bash update.sh --dir /opt/beacon-monitor --service-name beacon-monitor
+#   bash update.sh --no-backup         跳过数据库备份（不建议）
+#
+# 说明：
+#   - 升级前会自动在线备份 SQLite（sqlite3 .backup 或 better-sqlite3 backup），保留最近 10 份到 <目录>/backups/
+#   - 只更新代码与依赖，不动 .env 与 data/ 里的数据
+#   - 重启后 /healthz 检查失败会自动回滚到升级前的 git 提交并重启
+#
 set -euo pipefail
 
-cd "$(dirname "$0")"
+REPO_SLUG="hexoblog-web-site/beacon-monitor"
+REPO_URL="https://github.com/${REPO_SLUG}.git"
+BRANCH="${BRANCH:-main}"
 
-info() { printf '\033[36m%s\033[0m\n' "$*"; }
-ok() { printf '\033[32m%s\033[0m\n' "$*"; }
-warn() { printf '\033[33m%s\033[0m\n' "$*"; }
-die() { printf '\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
+C_BOLD=$'\033[1m'; C_GREEN=$'\033[32m'; C_INFO=$'\033[36m'; C_WARN=$'\033[33m'; C_ERR=$'\033[31m'
+C_DIM=$'\033[2m'; C_END=$'\033[0m'
+info() { printf '%s\n' "${C_INFO}$*${C_END}"; }
+ok()   { printf '%s\n' "${C_GREEN}✓ $*${C_END}"; }
+warn() { printf '%s\n' "${C_WARN}⚠ $*${C_END}"; }
+die()  { printf '%s\n' "${C_ERR}✗ $*${C_END}" >&2; exit 1; }
 
-FORCE_BUILD=0
-[ "${1:-}" = "--build" ] && FORCE_BUILD=1
+usage() {
+  sed -n '2,14p' "${BASH_SOURCE[0]:-/dev/stdin}" 2>/dev/null | sed 's/^# \{0,1\}//' || true
+}
 
-[ -f docker-compose.yml ] || die "请在安装目录（含 docker-compose.yml）里执行本脚本"
-
-if docker compose version >/dev/null 2>&1; then
-  COMPOSE="docker compose"
-elif command -v docker-compose >/dev/null 2>&1; then
-  COMPOSE="docker-compose"
-else
-  die "找不到 Docker Compose"
-fi
-
-PORT="$(grep -E '^HOST_PORT=' .env 2>/dev/null | cut -d= -f2- || true)"
-[ -n "${PORT}" ] || PORT=8080
-
-AUTO_UPDATE="$(grep -E '^AUTO_UPDATE=' .env 2>/dev/null | cut -d= -f2- || true)"
-
-before="$(curl -fsS --max-time 5 "http://127.0.0.1:${PORT}/api/version" 2>/dev/null | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' || true)"
-
-# ---------- 1. 源码更新（如果是 git 仓库） ----------
-if [ -d .git ] && command -v git >/dev/null 2>&1; then
-  info "→ 拉取最新源码"
-  git pull --ff-only || warn "git pull 失败，继续尝试用镜像更新"
-fi
-
-# ---------- 2. 拉新镜像，失败则本地构建 ----------
-info "→ 获取新版本"
-if [ "${FORCE_BUILD}" = "0" ] && ${COMPOSE} pull --quiet beacon 2>/dev/null; then
-  ok "已拉取最新镜像"
-  ${COMPOSE} up -d --no-build beacon
-else
-  [ "${FORCE_BUILD}" = "0" ] && warn "镜像拉取失败（可能还没发布或仓库为私有），改用本地构建"
-  ${COMPOSE} up -d --build beacon
-fi
-
-# 自动更新容器单独启动，拉取失败不影响主服务
-if [ "${AUTO_UPDATE}" = "1" ]; then
-  if ${COMPOSE} --profile auto-update up -d watchtower >/dev/null 2>&1; then
-    ok "自动更新容器运行中"
-  else
-    warn "自动更新容器启动失败（可能 Docker Hub 不可达），主服务不受影响"
-  fi
-fi
-
-# ---------- 3. 等待就绪 ----------
-info "→ 等待服务就绪"
-READY=0
-for _ in $(seq 1 40); do
-  if curl -fsS --max-time 3 "http://127.0.0.1:${PORT}/healthz" >/dev/null 2>&1; then READY=1; break; fi
-  sleep 2
+DIR_ARG=""; SERVICE_ARG=""; DO_BACKUP=1
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --dir) DIR_ARG="${2:-}"; [ "$#" -ge 2 ] || die "--dir 需要参数"; shift 2 ;;
+    --dir=*) DIR_ARG="${1#*=}"; shift ;;
+    --service-name) SERVICE_ARG="${2:-}"; [ "$#" -ge 2 ] || die "--service-name 需要参数"; shift 2 ;;
+    --service-name=*) SERVICE_ARG="${1#*=}"; shift ;;
+    --no-backup) DO_BACKUP=0; shift ;;
+    --branch) BRANCH="${2:-}"; [ "$#" -ge 2 ] || die "--branch 需要参数"; shift 2 ;;
+    --branch=*) BRANCH="${1#*=}"; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) die "未知参数：$1（用 --help 查看用法）" ;;
+  esac
 done
 
-if [ "${READY}" != "1" ]; then
-  warn "健康检查未通过，最近日志："
-  ${COMPOSE} logs --tail=40 beacon || true
-  die "更新失败，可用 docker compose up -d --build beacon 重试"
+[ "$(id -u)" = "0" ] || die "请用 root 运行本脚本（需要重启 systemd 服务）"
+command -v systemctl >/dev/null 2>&1 || die "需要 systemd（当前系统没有 systemctl）"
+command -v curl >/dev/null 2>&1 || die "缺少 curl"
+
+SELF="${BASH_SOURCE[0]:-}"
+SELF_DIR=""
+if [ -n "$SELF" ] && [ -f "$SELF" ]; then
+  SELF_DIR="$(cd "$(dirname "$SELF")" 2>/dev/null && pwd || true)"
 fi
 
-after="$(curl -fsS --max-time 5 "http://127.0.0.1:${PORT}/api/version" 2>/dev/null | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' || true)"
+env_get() { # $1=文件 $2=键 → 值（去掉 CR 与首尾引号）
+  local v
+  v="$(grep -E "^$2=" "$1" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '\r' || true)"
+  v="${v%\"}"; v="${v#\"}"; v="${v%\'}"; v="${v#\'}"
+  printf '%s' "$v"
+}
 
-if [ -n "${before}" ] && [ "${before}" = "${after}" ]; then
-  ok "已是最新版本（v${after}）"
+if [ -n "$DIR_ARG" ]; then APP_DIR="$DIR_ARG"
+elif [ -n "${INSTALL_DIR:-}" ]; then APP_DIR="${INSTALL_DIR}"
+elif [ -n "$SELF_DIR" ] && [ -f "${SELF_DIR}/server/index.js" ]; then APP_DIR="$SELF_DIR"
+else APP_DIR="/opt/beacon-monitor"; fi
+
+[ -d "$APP_DIR" ] && [ -f "${APP_DIR}/server/index.js" ] || die "安装目录无效：${APP_DIR}（用 --dir 指定）"
+[ -f "${APP_DIR}/.env" ] || die "找不到 ${APP_DIR}/.env，请确认这是用 install.sh 安装的目录"
+
+ENV_FILE="${APP_DIR}/.env"
+PORT_NUM="${PORT:-$(env_get "$ENV_FILE" PORT)}"
+PORT_NUM="${PORT_NUM:-8081}"
+SERVICE_NAME="${SERVICE_ARG:-$(env_get "$ENV_FILE" SERVICE_NAME)}"
+SERVICE_NAME="${SERVICE_NAME:-beacon-monitor}"
+
+if [ ! -f "/etc/systemd/system/${SERVICE_NAME}.service" ]; then
+  die "找不到 systemd 服务：${SERVICE_NAME}.service（用 --service-name 指定，或先运行 install.sh）"
+fi
+
+NODE_BIN="$(command -v node 2>/dev/null || true)"
+[ -n "$NODE_BIN" ] || NODE_BIN="/usr/local/bin/node"
+[ -x "$NODE_BIN" ] || NODE_BIN="/opt/beacon-node/bin/node"
+[ -x "$NODE_BIN" ] || die "找不到 node"
+NPM_BIN="$(command -v npm 2>/dev/null || true)"
+[ -n "$NPM_BIN" ] || NPM_BIN="$(dirname "$NODE_BIN")/npm"
+[ -x "$NPM_BIN" ] || die "找不到 npm"
+
+LOG_FILE="${APP_DIR}/update.log"
+: >"${LOG_FILE}" 2>/dev/null || LOG_FILE="/tmp/beacon-update.log"
+START_SECONDS=$SECONDS
+
+version_of() {
+  curl -fsS --max-time 5 "http://127.0.0.1:${PORT_NUM}/api/version" 2>/dev/null \
+    | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' | head -n 1 || true
+}
+wait_health() {
+  local tries="${1:-40}" i
+  for i in $(seq 1 "$tries"); do
+    if curl -fsS --max-time 2 "http://127.0.0.1:${PORT_NUM}/healthz" >/dev/null 2>&1; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+
+prune_backups() {
+  local dir="$1"
+  ls -1t "${dir}"/beacon-monitor-*.db 2>/dev/null | tail -n +11 | while IFS= read -r f; do rm -f "$f" || true; done
+  return 0
+}
+
+backup_db() {
+  local db_file="${APP_DIR}/data/beacon-monitor.db"
+  [ -f "$db_file" ] || { info "尚未生成数据库文件，跳过备份"; return 0; }
+  local bdir="${APP_DIR}/backups"
+  mkdir -p "$bdir"
+  local out="${bdir}/beacon-monitor-$(date +%Y%m%d-%H%M%S).db"
+  if command -v sqlite3 >/dev/null 2>&1; then
+    sqlite3 "$db_file" ".backup '${out}'" >>"${LOG_FILE}" 2>&1 || warn "数据库备份失败（sqlite3），继续升级"
+  else
+    "$NODE_BIN" -e '
+      const Database = require(process.argv[1] + "/node_modules/better-sqlite3");
+      const db = new Database(process.argv[2]);
+      db.backup(process.argv[3]).then(() => { try { db.close(); } catch (e) {} process.exit(0); })
+        .catch((e) => { console.error(e.message); process.exit(1); });
+    ' "$APP_DIR" "$db_file" "$out" >>"${LOG_FILE}" 2>&1 || warn "数据库备份失败，继续升级"
+  fi
+  if [ -s "$out" ]; then
+    ok "已备份数据库：${out}"
+    prune_backups "$bdir"
+  else
+    rm -f "$out" 2>/dev/null || true
+    warn "数据库备份未生成文件，继续升级"
+  fi
+}
+
+install_deps() {
+  info "安装运行依赖（npm ci --omit=dev）…"
+  if (cd "$APP_DIR" && "$NPM_BIN" ci --omit=dev --no-audit --no-fund >>"${LOG_FILE}" 2>&1); then
+    ok "依赖安装完成"; return 0
+  fi
+  warn "默认源失败，换 npmmirror 重试…"
+  if (cd "$APP_DIR" && "$NPM_BIN" ci --omit=dev --no-audit --no-fund \
+      --registry="${NPM_REGISTRY:-https://registry.npmmirror.com}" >>"${LOG_FILE}" 2>&1); then
+    ok "依赖安装完成（镜像源）"; return 0
+  fi
+  die "依赖安装失败，请查看日志：${LOG_FILE}"
+}
+
+restart_and_check() {
+  systemctl restart "${SERVICE_NAME}.service" >>"${LOG_FILE}" 2>&1 || return 1
+  wait_health 60
+}
+
+BEFORE_VERSION="$(version_of)"
+BEFORE_COMMIT=""
+if [ -d "${APP_DIR}/.git" ] && command -v git >/dev/null 2>&1; then
+  BEFORE_COMMIT="$(git -C "$APP_DIR" rev-parse HEAD 2>/dev/null || true)"
+fi
+
+info "${C_BOLD}Beacon Monitor 升级${C_END}  目录：${APP_DIR}  服务：${SERVICE_NAME}  端口：${PORT_NUM}  当前版本：${BEFORE_VERSION:-未知}"
+
+# ---------- 1. 备份数据库 ----------
+if [ "$DO_BACKUP" = "1" ]; then
+  info "→ 备份数据库"
+  backup_db
+fi
+
+# ---------- 2. 更新源码 ----------
+info "→ 获取最新代码"
+if [ -d "${APP_DIR}/.git" ] && command -v git >/dev/null 2>&1; then
+  if git -C "$APP_DIR" fetch --depth 1 origin "$BRANCH" >>"${LOG_FILE}" 2>&1 \
+      && git -C "$APP_DIR" reset --hard FETCH_HEAD >>"${LOG_FILE}" 2>&1; then
+    ok "代码已更新到 origin/${BRANCH}"
+  else
+    warn "git 拉取失败，尝试直接下载源码包…"
+    TMP_TAR="$(mktemp /tmp/beacon-src.XXXXXX.tar.gz)"
+    OK_DL=0
+    for u in "https://codeload.github.com/${REPO_SLUG}/tar.gz/refs/heads/${BRANCH}" \
+             "https://ghfast.top/https://github.com/${REPO_SLUG}/archive/refs/heads/${BRANCH}.tar.gz" \
+             "https://gh-proxy.com/https://github.com/${REPO_SLUG}/archive/refs/heads/${BRANCH}.tar.gz"; do
+      if curl -fsSL --max-time 90 "$u" -o "$TMP_TAR" >>"${LOG_FILE}" 2>&1 && [ -s "$TMP_TAR" ]; then OK_DL=1; break; fi
+    done
+    [ "$OK_DL" = "1" ] || { rm -f "$TMP_TAR"; die "代码下载失败（可稍后重试）"; }
+    TMP_DIR="$(mktemp -d /tmp/beacon-src.XXXXXX)"
+    tar -xzf "$TMP_TAR" -C "$TMP_DIR" >>"${LOG_FILE}" 2>&1 || { rm -rf "$TMP_DIR" "$TMP_TAR"; die "源码解压失败"; }
+    SRC_TOP="$(find "$TMP_DIR" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+    [ -n "$SRC_TOP" ] || { rm -rf "$TMP_DIR" "$TMP_TAR"; die "源码包为空"; }
+    (cd "$SRC_TOP" && tar -cf - --exclude=.git .) | (cd "$APP_DIR" && tar -xf -) >>"${LOG_FILE}" 2>&1 \
+      || { rm -rf "$TMP_DIR" "$TMP_TAR"; die "覆盖源码失败"; }
+    rm -rf "$TMP_DIR" "$TMP_TAR"
+    ok "代码已更新（源码包）"
+  fi
 else
-  ok "更新完成：${before:-未知} → ${after:-未知}"
+  warn "目录不是 git 仓库，跳过代码更新（仅重装依赖并重启）"
 fi
-printf '  状态页  http://127.0.0.1:%s/\n' "${PORT}"
+
+# ---------- 3. 安装依赖 ----------
+info "→ 安装依赖"
+install_deps
+
+# ---------- 4. 重启并检查 ----------
+info "→ 重启服务"
+if restart_and_check; then
+  AFTER_VERSION="$(version_of)"
+  TOTAL=$(( SECONDS - START_SECONDS ))
+  printf '\n'
+  if [ -n "$BEFORE_VERSION" ] && [ "$BEFORE_VERSION" = "$AFTER_VERSION" ]; then
+    ok "已是最新版本（v${AFTER_VERSION}），服务运行正常（耗时 ${TOTAL}s）"
+  else
+    ok "升级完成：${BEFORE_VERSION:-未知} → ${AFTER_VERSION:-未知}（耗时 ${TOTAL}s）"
+  fi
+  printf '  状态页  http://127.0.0.1:%s/\n' "$PORT_NUM"
+  printf '  日志    journalctl -u %s -f\n' "$SERVICE_NAME"
+  exit 0
+fi
+
+# ---------- 5. 失败回滚 ----------
+warn "健康检查未通过，最近日志："
+journalctl -u "$SERVICE_NAME" -n 30 --no-pager 2>/dev/null | tail -n 20 || true
+if [ -n "$BEFORE_COMMIT" ] && [ -d "${APP_DIR}/.git" ]; then
+  warn "尝试回滚到升级前提交 ${BEFORE_COMMIT:0:8}…"
+  if git -C "$APP_DIR" reset --hard "$BEFORE_COMMIT" >>"${LOG_FILE}" 2>&1 \
+      && (cd "$APP_DIR" && "$NPM_BIN" ci --omit=dev --no-audit --no-fund >>"${LOG_FILE}" 2>&1 || \
+          (cd "$APP_DIR" && "$NPM_BIN" ci --omit=dev --no-audit --no-fund --registry="${NPM_REGISTRY:-https://registry.npmmirror.com}" >>"${LOG_FILE}" 2>&1)) \
+      && restart_and_check; then
+    die "升级失败，已自动回滚到升级前版本；请查看日志：${LOG_FILE}"
+  fi
+fi
+die "升级失败，服务未能通过健康检查；请查看：journalctl -u ${SERVICE_NAME} -n 100 --no-pager"

@@ -1,108 +1,73 @@
 'use strict';
 
 /**
- * 自动发现：零配置收录服务器上已经在跑的服务
+ * 自动发现（裸机版，不依赖 Docker）
  *
- * 三条探测路径（互为补充）：
- *  1) 反代域名：读宿主机 nginx 配置里「公网域名 → 127.0.0.1:端口」的映射
- *     （只绑 127.0.0.1 的服务如 twikoo，容器里访问不到宿主 loopback，只能走公网域名）
- *  2) Docker socket（只读）→ 读取运行中的容器及其映射到宿主机的端口；
- *     容器 label 可覆盖：beacon.name / beacon.group / beacon.url / beacon.ignore
- *  3) 宿主网关常见 Web 端口 TCP 探测 → 覆盖非 Docker 安装的服务（Nginx、Hexo、Node 等）
+ * 两条探测路径，互为补充：
+ *  1) nginx 站点：读取本机 nginx 配置（宝塔 / 1Panel / 系统目录自动探测）
+ *     - 反代站：公网域名 → 127.0.0.1:端口 的上游
+ *     - 静态站：带 root/alias 的 server_name 域名（纯 301 跳转块不收录）
+ *  2) 本机监听端口：ss -ltn 列出所有监听端口，HTTP 探测确认（返回 2xx/3xx 才收录）
  *
  * 探测到能正常返回 HTML/JSON 的地址后自动建监控项，分组为「自动发现」；
  * 用户手动删除的地址会进入忽略名单，不会被反复收录。
- *
- * 除了定时扫描，还订阅 Docker /events：容器一启动就触发一次扫描（带延迟重试），
- * 列表在 discoveryPlan / buildCandidates 纯函数里，方便单测。
  */
 
 const http = require('http');
 const https = require('https');
 const net = require('net');
+const { execFileSync } = require('child_process');
 
 const db = require('./db');
 const reverseProxy = require('./reverse-proxy');
-const { dockerPlan, buildCandidates, normalizeUrl } = require('./discovery-plan');
+const { parseSsPorts, buildCandidates, normalizeUrl, NON_HTTP_PORTS } = require('./discovery-plan');
 
-const SOCK = process.env.DOCKER_SOCK || '/var/run/docker.sock';
-const GATEWAY = process.env.HOST_GATEWAY || 'host.docker.internal';
+const GATEWAY = process.env.HOST_GATEWAY || '127.0.0.1';
 const GROUP = process.env.DISCOVER_GROUP || '自动发现';
-// HOST_PORT 是映射到宿主机的端口（跳过自己的反代/端口时用）
-const HOST_PORT = Number(process.env.HOST_PORT) || 0;
 const MAX_PER_RUN = Number(process.env.DISCOVER_MAX) || 50;
 
+// 自己的监听端口：PORT 是裸机端口，HOST_PORT 兼容容器时代的映射端口写法
+function selfPorts() {
+  const out = new Set();
+  for (const v of [process.env.PORT, process.env.HOST_PORT]) {
+    const n = Number(v);
+    if (Number.isInteger(n) && n > 0) out.add(n);
+  }
+  return out;
+}
+const SELF_PORTS = selfPorts();
+
+// ss 不可用时的兜底常见 Web 端口
 const DEFAULT_PORTS = [
   80, 443, 3000, 4000, 4321, 5000, 5173, 7860, 8000, 8008, 8080, 8081, 8088, 8090, 8443, 8888, 9000, 9090,
   2368, 5001, 8501, 10086,
 ];
 
+// 显式指定后只探这些端口
 const PORTS = (process.env.DISCOVER_PORTS || '')
   .split(',')
   .map((p) => Number(p.trim()))
   .filter((p) => Number.isInteger(p) && p > 0 && p < 65536);
-const PROBE_PORTS = PORTS.length ? PORTS : DEFAULT_PORTS;
 
 const UA = 'Mozilla/5.0 (compatible; BeaconMonitor/1.0; AutoDiscovery)';
 
 let lastRun = null;
 let running = false;
 
-function dockerGet(pathname, timeout = 4000) {
-  return new Promise((resolve, reject) => {
-    const req = http.request(
-      { socketPath: SOCK, path: pathname, method: 'GET', timeout, headers: { Host: 'docker', Accept: 'application/json' } },
-      (res) => {
-        if (res.statusCode !== 200) {
-          res.resume();
-          return reject(new Error(`Docker API ${res.statusCode}`));
-        }
-        let data = '';
-        res.setEncoding('utf8');
-        res.on('data', (chunk) => {
-          data += chunk;
-          if (data.length > 4 * 1024 * 1024) req.destroy(new Error('Docker API 响应过大'));
-        });
-        res.on('end', () => {
-          try {
-            resolve(JSON.parse(data));
-          } catch (err) {
-            reject(err);
-          }
-        });
-      }
-    );
-    req.on('timeout', () => req.destroy(new Error('Docker API 超时')));
-    req.on('error', reject);
-    req.end();
-  });
-}
+// ---------- 本机监听端口 ----------
 
-async function fromDocker() {
-  let containers;
+function ssPorts() {
   try {
-    containers = await dockerGet('/containers/json');
-  } catch (err) {
-    const reason = err.message || String(err);
-    if (/EACCES/.test(reason)) {
-      console.warn('[discover] 无法访问 Docker socket（权限不足）：请确认容器以 root 运行或用户有 docker.sock 读权限');
-    } else if (!/ENOENT|ECONNREFUSED/.test(reason)) {
-      console.warn('[discover] 读取 Docker 信息失败:', reason);
-    }
-    return { candidates: [], infoByPort: new Map(), ignoredPorts: new Set(), overridePorts: new Set(), labeled: 0, ok: false, reason };
+    const out = execFileSync('ss', ['-ltnp'], {
+      timeout: 4000,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      windowsHide: true,
+    });
+    return parseSsPorts(out);
+  } catch {
+    return null;
   }
-  if (!Array.isArray(containers)) {
-    return {
-      candidates: [],
-      infoByPort: new Map(),
-      ignoredPorts: new Set(),
-      overridePorts: new Set(),
-      labeled: 0,
-      ok: false,
-      reason: 'Docker 返回格式异常',
-    };
-  }
-  return { ...dockerPlan(containers, { hostPort: HOST_PORT }), ok: true, total: containers.length };
 }
 
 // ---------- 端口探测 ----------
@@ -123,14 +88,28 @@ function tcpOpen(host, port, timeout = 800) {
   });
 }
 
-async function fromPorts() {
-  // 只跳过自己发布到宿主机的端口；容器内端口和宿主端口可能相同，不能混用
-  const ports = PROBE_PORTS.filter((p) => p !== HOST_PORT);
+async function tcpAny(port) {
+  if (await tcpOpen(GATEWAY, port)) return true;
+  if (GATEWAY === '127.0.0.1') return tcpOpen('::1', port);
+  return false;
+}
+
+async function fromPorts({ skipWeb = false } = {}) {
+  let ports;
+  if (PORTS.length) {
+    ports = PORTS;
+  } else {
+    const ss = ssPorts();
+    ports = ss && ss.length ? ss : DEFAULT_PORTS;
+  }
+  const list = ports.filter(
+    (p) => !SELF_PORTS.has(p) && !NON_HTTP_PORTS.has(p) && !(skipWeb && (p === 80 || p === 443))
+  );
   const candidates = [];
   const batch = 8;
-  for (let i = 0; i < ports.length; i += batch) {
-    const slice = ports.slice(i, i + batch);
-    const results = await Promise.all(slice.map((p) => tcpOpen(GATEWAY, p)));
+  for (let i = 0; i < list.length; i += batch) {
+    const slice = list.slice(i, i + batch);
+    const results = await Promise.all(slice.map((p) => tcpAny(p)));
     results.forEach((open, idx) => {
       if (!open) return;
       const port = slice[idx];
@@ -155,12 +134,7 @@ function decodeEntities(str) {
 }
 
 /**
- * 原生模块探测（不用 fetch）：https 端口上的证书 CN 不可能是 host.docker.internal，
- * fetch 会校验证书导致 443/8443 的握手必然失败、端口永远发现不了，这里放行证书不匹配。
- * 跟随最多 3 次重定向，响应体只取前 30KB 用于提取标题。
- */
-/**
- * 是否允许忽略证书校验的目标：仅限本机/内网地址（host.docker.internal、IP、localhost 等）。
+ * 是否允许忽略证书校验的目标：仅限本机/内网地址（127.0.0.1、IP、localhost 等）。
  * 公网域名仍严格校验证书——否则坏证书站点会被收录成监控项，随后在常规探测里持续报 DOWN 误告警。
  */
 function isLocalishHost(u) {
@@ -168,6 +142,11 @@ function isLocalishHost(u) {
   return h === GATEWAY || h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal') || net.isIP(h) !== 0;
 }
 
+/**
+ * 原生模块探测（不用 fetch）：本机端口上的 https 证书 CN 不等于 IP/localhost，
+ * fetch 会校验证书导致 https 端口握手失败，这里对本机/内网地址放行。
+ * 跟随最多 3 次重定向，响应体只取前 30KB 用于提取标题。
+ */
 function rawProbe(targetUrl, timeout, depth = 0) {
   return new Promise((resolve) => {
     let u;
@@ -258,11 +237,9 @@ async function run({ manual = false, trigger = '' } = {}) {
     const existing = new Set(db.listMonitors(false).map((m) => normalizeUrl(m.url)).filter(Boolean));
     const ignored = db.ignoredUrls();
 
-    const docker = await fromDocker();
-    const portCandidates = await fromPorts();
     const proxies = reverseProxy.scan();
-
-    const all = buildCandidates({ docker, proxies, portCandidates, hostPort: HOST_PORT });
+    const portCandidates = await fromPorts({ skipWeb: proxies.length > 0 });
+    const all = buildCandidates({ proxies, portCandidates, selfPorts: SELF_PORTS });
 
     const seen = new Set();
     const created = [];
@@ -279,8 +256,8 @@ async function run({ manual = false, trigger = '' } = {}) {
       const probe = await probeHttp(url);
       if (!probe) continue;
 
-      // 显式 label 名称优先级最高，其次页面标题，其次容器名/域名
-      const name = (item.labelName || probe.title || item.name || url).slice(0, 60);
+      // 页面标题优先，其次域名 / 端口名
+      const name = (probe.title || item.name || url).slice(0, 60);
       const monitor = db.createAutoMonitor({
         name,
         url,
@@ -295,23 +272,21 @@ async function run({ manual = false, trigger = '' } = {}) {
       });
       if (monitor) {
         created.push(monitor);
-        console.log(`[discover] 新增监控 ${name} → ${url}（${item.origin}${item.group ? '，分组 ' + item.group : ''}）`);
+        console.log(`[discover] 新增监控 ${name} → ${url}（${item.origin}）`);
       }
     }
 
     lastRun = {
       at: Date.now(),
       trigger: triggerKind,
-      docker: docker.ok,
-      dockerReason: docker.ok ? '' : docker.reason || '',
-      labeled: docker.labeled || 0,
-      nginx: all.filter((c) => c.origin === 'nginx').length,
+      nginx: proxies.length,
+      ports: portCandidates.length,
       found: all.length,
       probed,
       created: created.length,
     };
     if (created.length) {
-      console.log(`[discover] 本轮新增 ${created.length} 个项目（候选 ${all.length}，反代域名 ${lastRun.nginx}）`);
+      console.log(`[discover] 本轮新增 ${created.length} 个项目（候选 ${all.length}，站点 ${proxies.length}，端口 ${portCandidates.length}）`);
     }
     return { ...lastRun, created };
   } catch (err) {
@@ -322,130 +297,9 @@ async function run({ manual = false, trigger = '' } = {}) {
   }
 }
 
-// ---------- Docker /events 监听：容器启动即时触发扫描 ----------
+// ---------- 定时扫描 ----------
 
-const EVENT_SCAN_DELAYS = [4000, 24000]; // 启动后先等 4s 去抖，再补一次 24s 捕捉慢启动服务
 let timer = null;
-let eventsActive = false;
-let eventsConnected = false;
-let eventsWarned = false;
-let eventBackoff = 5000;
-let eventReconnectTimer = null;
-let eventDebounceTimer = null;
-const eventScanTimers = new Set();
-
-function scheduleEventScan(delay) {
-  const t = setTimeout(() => {
-    eventScanTimers.delete(t);
-    if (!eventsActive) return;
-    run({ trigger: 'docker-event' })
-      .then((res) => {
-        if (res && res.busy) scheduleEventScan(8000); // 上一轮还没扫完，稍后补扫
-      })
-      .catch(() => {});
-  }, delay);
-  t.unref?.();
-  eventScanTimers.add(t);
-}
-
-function onContainerStart(name) {
-  if (!eventsActive) return;
-  // 多个容器同时启动时合并成一次扫描
-  if (eventDebounceTimer) clearTimeout(eventDebounceTimer);
-  eventDebounceTimer = setTimeout(() => {
-    eventDebounceTimer = null;
-    console.log(`[discover] 检测到容器启动${name ? `（${name}）` : ''}，稍后自动扫描`);
-    scheduleEventScan(0);
-    scheduleEventScan(EVENT_SCAN_DELAYS[1]);
-  }, EVENT_SCAN_DELAYS[0]);
-  eventDebounceTimer.unref?.();
-}
-
-function scheduleEventReconnect(reason) {
-  if (!eventsActive || eventReconnectTimer) return;
-  const wait = eventBackoff;
-  eventBackoff = Math.min(60000, eventBackoff * 2);
-  if (!eventsWarned) {
-    eventsWarned = true;
-    console.warn(`[discover] Docker 事件流不可用（${reason}），${Math.round(wait / 1000)}s 后重试（仍会定时扫描）`);
-  }
-  eventReconnectTimer = setTimeout(() => {
-    eventReconnectTimer = null;
-    connectEvents();
-  }, wait);
-  eventReconnectTimer.unref?.();
-}
-
-function connectEvents() {
-  if (!eventsActive) return;
-  const filters = encodeURIComponent(JSON.stringify({ type: ['container'], event: ['start', 'restart', 'unpause'] }));
-  let settled = false;
-  const done = (reason) => {
-    if (settled) return;
-    settled = true;
-    eventsConnected = false;
-    if (eventsActive) scheduleEventReconnect(reason || '连接关闭');
-  };
-
-  let req;
-  try {
-    req = http.request(
-      { socketPath: SOCK, path: `/events?filters=${filters}`, method: 'GET', headers: { Host: 'docker', Accept: 'application/json' } },
-      (res) => {
-        if (res.statusCode !== 200) {
-          res.resume();
-          return done(`Docker API ${res.statusCode}`);
-        }
-        eventsConnected = true;
-        eventBackoff = 5000;
-        eventsWarned = false;
-        console.log('[discover] 已连接 Docker 事件流，容器启动时自动触发扫描');
-        res.setEncoding('utf8');
-        let buf = '';
-        res.on('data', (chunk) => {
-          buf += chunk;
-          if (buf.length > 1024 * 1024) buf = buf.slice(-65536);
-          let idx;
-          while ((idx = buf.indexOf('\n')) >= 0) {
-            const line = buf.slice(0, idx).trim();
-            buf = buf.slice(idx + 1);
-            if (!line) continue;
-            try {
-              const evt = JSON.parse(line);
-              if (evt.Type !== 'container') continue;
-              const action = String(evt.Action || '');
-              if (action === 'start' || action === 'restart' || action === 'unpause') {
-                const name = evt.Actor?.Attributes?.name || '';
-                onContainerStart(name);
-              }
-            } catch {
-              /* 忽略解析不了的事件行 */
-            }
-          }
-        });
-        res.on('end', () => done('事件流结束'));
-        res.on('close', () => done('事件流关闭'));
-        res.on('error', (err) => done(err.message));
-      }
-    );
-  } catch (err) {
-    return done(err.message);
-  }
-  req.on('error', (err) => done(err.message));
-  req.end();
-}
-
-function startEvents() {
-  if (eventsActive) return;
-  if (process.env.DISCOVER_EVENTS === '0') {
-    console.log('[discover] Docker 事件触发已关闭（DISCOVER_EVENTS=0），仅定时扫描');
-    return;
-  }
-  eventsActive = true;
-  eventBackoff = 5000;
-  eventsWarned = false;
-  connectEvents();
-}
 
 function start() {
   if (process.env.AUTO_DISCOVER === '0') {
@@ -456,8 +310,12 @@ function start() {
   setTimeout(() => run(), 6000).unref?.();
   timer = setInterval(() => run(), intervalMin * 60 * 1000);
   timer.unref?.();
-  startEvents();
-  console.log(`[discover] 已启动，每 ${intervalMin} 分钟扫描一次（网关 ${GATEWAY}）`);
+  const dirs = reverseProxy.roots();
+  console.log(
+    `[discover] 已启动，每 ${intervalMin} 分钟扫描一次（网关 ${GATEWAY}，nginx 目录 ${
+      dirs.length ? dirs.join(' , ') : '未找到'
+    }）`
+  );
 }
 
 function status() {
@@ -466,9 +324,8 @@ function status() {
     gateway: GATEWAY,
     group: GROUP,
     intervalMin: Math.max(1, Number(process.env.DISCOVER_INTERVAL_MIN) || 10),
-    dockerSocket: SOCK,
-    eventsEnabled: process.env.DISCOVER_EVENTS !== '0',
-    eventsConnected,
+    nginxDirs: reverseProxy.roots(),
+    selfPorts: [...SELF_PORTS],
     lastRun,
   };
 }

@@ -141,7 +141,7 @@ test('privacyIp / clientIp / visitorId', () => {
   // 畸形 XFF / X-Real-IP 回退到 TCP 层地址，不采信非法值
   const badReq = fakeReq(CHROME, '127.0.0.1', { 'x-forwarded-for': 'not-an-ip', 'x-real-ip': 'bad' });
   assert.equal(traffic.clientIp(badReq), '127.0.0.1');
-  // Docker 网桥网关（宿主机 nginx 经 127.0.0.1 端口映射进来）→ 自动信任真实访客 IP
+  // 内网反代网关（如 172.x 网桥 / 本机 nginx 反代）→ 自动信任真实访客 IP
   const bridgeReq = fakeReq(CHROME, '::ffff:172.20.0.1', { 'x-forwarded-for': '114.114.114.114' });
   assert.equal(traffic.clientIp(bridgeReq), '114.114.114.114');
   // 显式声明在可信反代之后才采信 XFF（仍取最右侧，不采信伪造首段）

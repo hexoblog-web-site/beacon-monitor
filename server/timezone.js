@@ -6,10 +6,10 @@
  * 解析优先级：
  *   1. 模块显式指定的偏移环境变量（TRAFFIC_TZ_OFFSET_HOURS / STAT_TZ_OFFSET_HOURS）——兼容旧配置
  *   2. 显式时区环境变量 TRAFFIC_TZ（或 STAT_TZ）
- *   3. 容器/系统环境变量 TZ（compose 默认 Asia/Shanghai）
+ *   3. 系统环境变量 TZ（install.sh 写入 .env，默认 Asia/Shanghai）
  *   4. 兜底 Asia/Shanghai
  *
- * 这样 docker-compose 里只设 TZ=Asia/Shanghai 或 TZ=Europe/Berlin，
+ * 这样 .env 里只设 TZ=Asia/Shanghai 或 TZ=Europe/Berlin，
  * 流量切天、互动切天、维护窗口判断都会落在同一个「当地的一天」上。
  */
 

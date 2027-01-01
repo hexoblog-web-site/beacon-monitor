@@ -95,7 +95,7 @@ function globalFailExceeded() {
 }
 
 function login(req, res) {
-  // 按真实访客 IP 限流：反代 / Docker 场景由 ip-trust 自动解析出真实来源，
+  // 按真实访客 IP 限流：本机反代场景由 ip-trust 自动解析出真实来源，
   // 不再共用 TCP 层代理地址导致「一人输错、全站被锁」。
   const ip = clientIp(req) || 'unknown';
   if (rateLimited(ip)) return res.status(429).json({ error: '尝试次数过多，请 10 分钟后再试' });
