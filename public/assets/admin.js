@@ -1960,67 +1960,74 @@
       )
       .join('');
 
-    const tbody = $('#certRows');
+    const list = $('#certRows');
     $('#certCount').textContent = items.length ? `共 ${items.length} 个域名，按剩余天数升序` : '';
     if (!items.length) {
-      tbody.innerHTML = enabled
-        ? '<tr><td colspan="6" class="table-empty">还没有巡检结果，点「立即检查」</td></tr>'
-        : '<tr><td colspan="6" class="table-empty">证书提醒已关闭，可在「站点设置」里开启</td></tr>';
+      list.innerHTML = `<div class="cert-empty">${
+        enabled ? '还没有巡检结果，点右上角「立即检查」' : '证书提醒已关闭，可在「站点设置」里开启'
+      }</div>`;
       return;
     }
 
-    tbody.innerHTML = items
+    list.innerHTML = items
       .map((it) => {
         const tone = certToneOf(it);
         const knownDays = it.days != null;
-        const pct = knownDays ? Math.max(0, Math.min(100, (it.days / CERT_WINDOW_DAYS) * 100)) : 0;
-        const daysText = !knownDays ? '未知' : it.days < 0 ? '已过期' : `${it.days} 天`;
+        const absDays = knownDays ? Math.abs(Number(it.days)) : 0;
+        const ratio = knownDays ? Math.max(0, Math.min(1, it.days / CERT_WINDOW_DAYS)) : 0;
+        const offset = (circumference * (1 - ratio)).toFixed(2);
+        const daysText = knownDays ? (absDays > 999 ? '999+' : String(absDays)) : '—';
+        const ringLabel = !knownDays ? '待确认' : it.days < 0 ? '天前过期' : '天后到期';
         const busyAny = Boolean(certBusyHost);
         const renewing = certBusyHost === it.host;
+        const expireDate = certFmtDate(it.expires_at);
+        const expireClock = certFmtClock(it.expires_at);
+        const note = knownDays
+          ? `${it.days < 0 ? '已于' : '将于'} ${expireDate}${expireClock ? ` ${expireClock}` : ''} 到期${
+              it.issuer ? ` · 签发 ${it.issuer}` : ''
+            }`
+          : it.last_error || '暂未读取到证书有效期，可点「立即检查」重试';
+        const chips = [];
+        chips.push(`<span class="cert-chip is-tone">${esc(certLevelText(it))}</span>`);
+        if (it.subject && it.subject !== it.host) {
+          chips.push(`<span class="cert-chip">证书主体 <b>${esc(it.subject)}</b></span>`);
+        }
+        if (it.last_check) chips.push(`<span class="cert-chip">上次巡检 <b>${esc(fmtDT(it.last_check))}</b></span>`);
+        if (knownDays && it.last_error) chips.push(`<span class="cert-chip is-error">${esc(it.last_error)}</span>`);
         const renewBtn = it.renewable
           ? `<button class="btn btn-sm cert-renew-btn${renewing ? ' is-busy' : ''}" type="button" data-cert-renew="${esc(it.host)}" ${busyAny ? 'disabled' : ''}>${
               renewing ? `${CERT_SVG.spin}<span>续签中…</span>` : `${CERT_SVG.renew}<span>一键续签</span>`
             }</button>`
-          : `<button class="btn btn-sm cert-renew-btn" type="button" disabled title="${esc(
+          : `<button class="btn btn-sm cert-renew-btn is-off" type="button" data-cert-off="${esc(
               it.renew_reason || '当前环境不支持一键续签'
             )}">${CERT_SVG.renew}<span>一键续签</span></button>`;
-        return `<tr>
-          <td>
-            <div class="cert-host">
-              <span class="cert-host-ico" data-tone="${tone}">${CERT_SVG.lock}</span>
-              <div class="cert-host-text">
-                <div class="cert-host-name">${esc(it.host)}</div>
-                ${
-                  it.subject && it.subject !== it.host
-                    ? `<div class="cell-note">${esc(it.subject)}</div>`
-                    : ''
-                }
+        const hint = it.renewable ? '' : `<small>${esc(it.renew_reason || '当前环境不支持一键续签')}</small>`;
+        return `<article class="cert-node${renewing ? ' is-renewing' : ''}" data-tone="${tone}" data-host="${esc(it.host)}" role="listitem">
+          <div class="cert-node-main">
+            <div class="cert-node-ring" aria-hidden="true">
+              <svg viewBox="0 0 120 120">
+                <circle class="cert-node-track" cx="60" cy="60" r="50" />
+                <circle class="cert-node-value" cx="60" cy="60" r="50" stroke-dasharray="${circumference.toFixed(2)}" stroke-dashoffset="${offset}" />
+              </svg>
+              <div class="cert-node-ring-center">
+                <b>${esc(daysText)}</b>
+                <small>${esc(ringLabel)}</small>
               </div>
             </div>
-            ${it.last_error ? `<div class="cell-note is-error">${esc(it.last_error)}</div>` : ''}
-          </td>
-          <td>${esc(it.monitor_name || '—')}</td>
-          <td>
-            <div class="cert-days">
-              <div class="cert-days-top">
-                <span class="cert-days-num" data-tone="${tone}">${esc(daysText)}</span>
-                <span class="cert-days-tag">${esc(certLevelText(it))}</span>
-              </div>
-              <span class="cert-meter" aria-hidden="true"><i data-tone="${tone}" style="width:${pct.toFixed(1)}%"></i></span>
+            <div class="cert-node-copy">
+              <span class="cert-node-eyebrow"><i aria-hidden="true"></i>${esc(
+                it.monitor_name ? `关联监控 · ${it.monitor_name}` : 'HTTPS 证书'
+              )}</span>
+              <h4 class="cert-node-host">${esc(it.host)}</h4>
+              <p class="cert-node-note">${esc(note)}</p>
+              <div class="cert-node-chips">${chips.join('')}</div>
             </div>
-          </td>
-          <td>
-            <div class="cert-expire">${esc(certFmtDate(it.expires_at))}${
-              it.expires_at ? `<small>${esc(certFmtClock(it.expires_at))}</small>` : ''
-            }</div>
-          </td>
-          <td>${
-            it.issuer
-              ? `<span class="cert-issuer" title="${esc(it.issuer)}">${esc(it.issuer)}</span>`
-              : '—'
-          }</td>
-          <td class="col-actions"><div class="row-actions">${renewBtn}</div></td>
-        </tr>`;
+          </div>
+          <div class="cert-node-side">
+            ${renewBtn}
+            ${hint}
+          </div>
+        </article>`;
       })
       .join('');
   }
@@ -2185,6 +2192,11 @@
   $('#certRenewDone').addEventListener('click', () => closeCertRenew());
 
   $('#certRows').addEventListener('click', (e) => {
+    const off = e.target.closest('button[data-cert-off]');
+    if (off) {
+      toast(off.dataset.certOff || '当前环境不支持一键续签', true);
+      return;
+    }
     const btn = e.target.closest('button[data-cert-renew]');
     if (!btn || btn.disabled) return;
     openCertRenew(btn.dataset.certRenew);

@@ -1705,7 +1705,7 @@ html[data-theme="dark"] .pill-maintenance { background: rgba(96, 165, 250, 0.16)
 }
 .cert-metric small { display: block; font-size: 10.5px; color: var(--muted-2); white-space: nowrap; }
 
-/* ---------- 证书清单 ---------- */
+/* ---------- 证书清单（卡片） ---------- */
 
 .cert-card { margin-top: 16px; }
 .cert-list-head {
@@ -1714,7 +1714,7 @@ html[data-theme="dark"] .pill-maintenance { background: rgba(96, 165, 250, 0.16)
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 .cert-list-head h3 {
   margin: 0;
@@ -1729,104 +1729,189 @@ html[data-theme="dark"] .pill-maintenance { background: rgba(96, 165, 250, 0.16)
 .cert-list-head .toolbar-actions { gap: 10px; }
 .cert-list-count { font-size: 11.5px; color: var(--muted-2); }
 .cert-check-btn.is-busy .i { animation: certSpin 0.9s linear infinite; }
-.cert-card .admin-table th { white-space: nowrap; }
 
-.cert-host { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.cert-host-ico {
-  width: 30px;
-  height: 30px;
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  border-radius: 9px;
-  background: var(--green-soft);
-  color: var(--green);
+.cert-nodes { display: flex; flex-direction: column; gap: 12px; }
+.cert-empty {
+  padding: 28px 16px;
+  border-radius: 14px;
+  border: 1px dashed var(--border);
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--muted-2);
 }
-.cert-host-ico[data-tone="warn"] { background: var(--amber-soft); color: var(--amber); }
-.cert-host-ico[data-tone="danger"] { background: var(--red-soft); color: var(--red); }
-.cert-host-ico[data-tone="neutral"] { background: var(--bg-soft); color: var(--muted-2); }
-.cert-host-ico svg { width: 15px; height: 15px; }
-.cert-host-text { min-width: 0; }
-.cert-host-name {
+
+/* 单张证书卡：与顶部巡检概览同一套视觉语言 */
+.cert-node {
+  --tone-c: var(--muted-2);
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 22px;
+  flex-wrap: wrap;
+  padding: 16px 18px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background:
+    radial-gradient(88% 160% at 0% 0%, color-mix(in srgb, var(--tone-c) 11%, transparent), transparent 58%),
+    var(--card-soft);
+  overflow: hidden;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.cert-node[data-tone="ok"] { --tone-c: var(--green); }
+.cert-node[data-tone="warn"] { --tone-c: var(--amber); }
+.cert-node[data-tone="danger"] { --tone-c: var(--red); }
+.cert-node::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--tone-c) 16%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--tone-c) 16%, transparent) 1px, transparent 1px);
+  background-size: 24px 24px;
+  -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.55), transparent 52%);
+  mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.55), transparent 52%);
+  pointer-events: none;
+}
+.cert-node:hover {
+  border-color: color-mix(in srgb, var(--tone-c) 34%, var(--border));
+  box-shadow: var(--shadow-sm);
+}
+.cert-node.is-renewing {
+  border-color: color-mix(in srgb, var(--brand) 42%, var(--border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 9%, transparent);
+}
+
+.cert-node-main {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex: 1 1 420px;
+  min-width: 0;
+}
+
+.cert-node-ring {
+  position: relative;
+  width: 76px;
+  height: 76px;
+  flex: 0 0 auto;
+}
+.cert-node-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); display: block; }
+.cert-node-track { fill: none; stroke: var(--bg-soft); stroke-width: 9; }
+.cert-node-value {
+  fill: none;
+  stroke: var(--tone-c);
+  stroke-width: 9;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--tone-c) 45%, transparent));
+  transition: stroke-dashoffset 0.65s cubic-bezier(0.16, 1, 0.3, 1), stroke 0.2s ease;
+}
+.cert-node-ring-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+}
+.cert-node-ring-center b {
   font-family: var(--mono);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 20px;
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.cert-node-ring-center small { font-size: 9.5px; color: var(--muted-2); white-space: nowrap; }
+
+.cert-node-copy { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.cert-node-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--tone-c);
+}
+.cert-node-eyebrow i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 18%, transparent);
+}
+.cert-node-host {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 16.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   color: var(--text);
   overflow-wrap: anywhere;
 }
-.cert-host .cell-note { margin-top: 2px; }
+.cert-node-note { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.cert-node-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 3px; }
+.cert-chip.is-tone {
+  color: var(--tone-c);
+  border-color: color-mix(in srgb, var(--tone-c) 34%, var(--border));
+  background: color-mix(in srgb, var(--tone-c) 10%, var(--card));
+  font-weight: 650;
+}
+.cert-chip.is-error {
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 32%, var(--border));
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 
-.cert-days { min-width: 112px; display: flex; flex-direction: column; gap: 6px; }
-.cert-days-top { display: flex; align-items: baseline; gap: 6px; }
-.cert-days-num {
-  font-family: var(--mono);
-  font-size: 13.5px;
-  font-weight: 700;
-  color: var(--green);
-  font-variant-numeric: tabular-nums;
+.cert-node-side {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex: 0 0 auto;
+  margin-left: auto;
 }
-.cert-days-num[data-tone="warn"] { color: var(--amber); }
-.cert-days-num[data-tone="danger"] { color: var(--red); }
-.cert-days-num[data-tone="neutral"] { color: var(--muted-2); }
-.cert-days-tag { font-size: 11px; color: var(--muted-2); white-space: nowrap; }
-.cert-meter {
-  display: block;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--bg-soft);
-  overflow: hidden;
-}
-.cert-meter i {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--green) 55%, transparent), var(--green));
-  transition: width 0.5s ease;
-}
-.cert-meter i[data-tone="warn"] {
-  background: linear-gradient(90deg, color-mix(in srgb, var(--amber) 55%, transparent), var(--amber));
-}
-.cert-meter i[data-tone="danger"] {
-  background: linear-gradient(90deg, color-mix(in srgb, var(--red) 55%, transparent), var(--red));
-}
-.cert-meter i[data-tone="neutral"] { background: var(--border-strong); }
-
-.cert-expire {
-  font-family: var(--mono);
+.cert-node-side .cert-renew-btn {
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 9px;
   font-size: 12.5px;
-  color: var(--text-2);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
 }
-.cert-expire small { display: block; margin-top: 2px; font-size: 11px; color: var(--muted-2); }
-
-.cert-issuer {
-  display: inline-flex;
-  align-items: center;
-  max-width: 148px;
-  padding: 2px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--card-soft);
-  font-size: 11.5px;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  vertical-align: middle;
+.cert-node-side small {
+  max-width: 190px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted-2);
+  text-align: right;
 }
 
 .cert-renew-btn .i { width: 13px; height: 13px; }
-.cert-renew-btn:not(:disabled) {
+.cert-renew-btn:not(:disabled):not(.is-off) {
   color: var(--brand);
   border-color: color-mix(in srgb, var(--brand) 30%, var(--border));
+  background: color-mix(in srgb, var(--brand) 6%, var(--card));
 }
-.cert-renew-btn:not(:disabled):hover {
-  background: var(--brand-soft);
+.cert-renew-btn:not(:disabled):not(.is-off):hover {
+  background: var(--brand);
   border-color: var(--brand);
-  color: var(--brand);
+  color: #fff;
+  box-shadow: 0 10px 20px -12px color-mix(in srgb, var(--brand) 80%, transparent);
 }
-.cert-renew-btn.is-busy { opacity: 0.75; }
+.cert-renew-btn.is-off {
+  opacity: 0.55;
+  cursor: not-allowed;
+  color: var(--muted-2);
+}
+.cert-renew-btn.is-busy { opacity: 0.78; }
 .cert-spin { animation: certSpin 0.9s linear infinite; }
 @keyframes certSpin { to { transform: rotate(360deg); } }
 
@@ -2028,4 +2113,13 @@ html[data-theme="dark"] .pill-maintenance { background: rgba(96, 165, 250, 0.16)
     max-height: calc(100vh - 32px);
     border-radius: 16px;
   }
+}
+@media (max-width: 689px) {
+  .cert-node { padding: 14px; }
+  .cert-node-main { gap: 12px; flex-basis: 100%; }
+  .cert-node-ring { width: 64px; height: 64px; }
+  .cert-node-ring-center b { font-size: 17px; }
+  .cert-node-host { font-size: 14.5px; }
+  .cert-node-side { width: 100%; align-items: flex-start; margin-left: 0; }
+  .cert-node-side small { max-width: none; text-align: left; }
 }

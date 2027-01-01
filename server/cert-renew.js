@@ -51,7 +51,30 @@ function acmeHome() {
   return null;
 }
 
-/** 扫描 acme.sh 目录下已签发的证书：host -> { ecc } */
+/** 读取 acme.sh 证书配置里登记的主域名与备用域名（Le_Domain / Le_Alt） */
+function readConfNames(file) {
+  let text = '';
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch {
+    return [];
+  }
+  const names = [];
+  for (const key of ['Le_Domain', 'Le_Alt']) {
+    const m = text.match(new RegExp(`^${key}=['"]?([^'"\r\n]*)`, 'm'));
+    if (!m) continue;
+    for (const part of m[1].split(',')) {
+      const name = normalizeHost(part);
+      if (name && !names.includes(name)) names.push(name);
+    }
+  }
+  return names;
+}
+
+/**
+ * 扫描 acme.sh 目录下已签发的证书：host -> { ecc, primary }
+ * 一张证书可以有多个备用域名（Le_Alt），这些域名同样映射到该证书的 primary（acme.sh 的目录名 / -d 主域名）
+ */
 function listManaged(home) {
   const map = new Map();
   if (!home) return map;
@@ -61,19 +84,37 @@ function listManaged(home) {
   } catch {
     return map;
   }
+  const certs = [];
+  const primaries = new Set();
   for (const ent of entries) {
     if (!ent.isDirectory()) continue;
     const name = ent.name;
     const ecc = name.endsWith('_ecc');
     const host = (ecc ? name.slice(0, -4) : name).toLowerCase();
     if (!HOST_RE.test(host)) continue;
+    let conf = '';
     try {
-      if (!fs.existsSync(path.join(home, name, `${host}.conf`))) continue;
+      conf = path.join(home, name, `${host}.conf`);
+      if (!fs.existsSync(conf)) continue;
     } catch {
       continue;
     }
+    certs.push({ host, ecc, conf });
+    primaries.add(host);
     const prev = map.get(host);
-    map.set(host, { ecc: ecc || (prev ? prev.ecc : false) });
+    map.set(host, { ecc: ecc || (prev ? prev.ecc : false), primary: host });
+  }
+  // 备用域名映射到主域名；已有独立证书目录的名字不覆盖
+  for (const cert of certs) {
+    for (const alt of readConfNames(cert.conf)) {
+      if (alt === cert.host || primaries.has(alt)) continue;
+      const prev = map.get(alt);
+      if (prev) {
+        if (prev.primary === cert.host) prev.ecc = prev.ecc || cert.ecc;
+        continue;
+      }
+      map.set(alt, { ecc: cert.ecc, primary: cert.host });
+    }
   }
   return map;
 }
@@ -195,7 +236,7 @@ function resolveProvider(rawHost) {
   const home = acmeHome();
   if (home) {
     const entry = listManaged(home).get(host);
-    if (entry) return { host, provider: 'acme.sh', home, ecc: entry.ecc };
+    if (entry) return { host, provider: 'acme.sh', home, ecc: entry.ecc, primary: entry.primary || host };
   }
 
   const bt = listBtCerts().get(host);
@@ -212,7 +253,10 @@ function checkHost(rawHost) {
   const resolved = resolveProvider(rawHost);
   if (resolved.error) return { renewable: false, reason: resolved.error };
   const out = { renewable: true, reason: '', provider: resolved.provider };
-  if (resolved.provider === 'acme.sh') out.ecc = Boolean(resolved.ecc);
+  if (resolved.provider === 'acme.sh') {
+    out.ecc = Boolean(resolved.ecc);
+    if (resolved.primary && resolved.primary !== resolved.host) out.primary = resolved.primary;
+  }
   return out;
 }
 
@@ -295,15 +339,17 @@ function renew(rawHost) {
   const resolved = resolveProvider(rawHost);
   if (resolved.error) return Promise.reject(fail(resolved.error));
   const { host, provider } = resolved;
+  // 备用域名共享主域名的证书：真正执行 --renew 时用主域名（acme.sh 的 -d 目录名）
+  const renewHost = resolved.primary || host;
 
   if (runningHost) return Promise.reject(fail(`正在续签 ${runningHost}，请稍候再试`, 409));
 
   const now = Date.now();
-  const last = lastAttempt.get(host) || 0;
+  const last = lastAttempt.get(renewHost) || 0;
   if (now - last < COOLDOWN_MS) return Promise.reject(fail('刚刚已执行过续签，请 1 分钟后再试', 429));
 
-  runningHost = host;
-  lastAttempt.set(host, now);
+  runningHost = renewHost;
+  lastAttempt.set(renewHost, now);
 
   const finish = (promise) =>
     promise.finally(() => {
@@ -312,7 +358,7 @@ function renew(rawHost) {
 
   if (provider === 'acme.sh') {
     const script = path.join(resolved.home, 'acme.sh');
-    const args = ['--home', resolved.home, '--renew', '-d', host, '--force'];
+    const args = ['--home', resolved.home, '--renew', '-d', renewHost, '--force'];
     if (resolved.ecc) args.push('--ecc');
     const shell = process.platform === 'win32' ? 'sh' : '/bin/sh';
     return finish(

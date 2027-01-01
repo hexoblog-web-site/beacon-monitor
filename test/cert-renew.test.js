@@ -54,6 +54,35 @@ test('检测 ACME_HOME 下 acme.sh 管理的证书（ECC 与普通目录）', ()
   }
 });
 
+test('共享证书的备用域名（Le_Alt）也可续签，实际续签主域名', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-acme-alt-'));
+  const old = process.env.ACME_HOME;
+  process.env.ACME_HOME = home;
+  try {
+    fs.writeFileSync(path.join(home, 'acme.sh'), '#!/bin/sh\nexit 0\n');
+    fs.mkdirSync(path.join(home, 'www.example.com_ecc'));
+    fs.writeFileSync(
+      path.join(home, 'www.example.com_ecc', 'www.example.com.conf'),
+      "Le_Domain='www.example.com'\nLe_Alt='blog.example.com,img.example.com'\n"
+    );
+    const alt = certRenew.checkHost('blog.example.com');
+    assert.equal(alt.renewable, true);
+    assert.equal(alt.provider, 'acme.sh');
+    assert.equal(alt.ecc, true);
+    assert.equal(alt.primary, 'www.example.com');
+    assert.equal(certRenew.checkHost('img.example.com').primary, 'www.example.com');
+
+    const main = certRenew.checkHost('www.example.com');
+    assert.equal(main.renewable, true);
+    assert.equal(main.primary, undefined);
+  } finally {
+    certRenew._resetForTest();
+    if (old === undefined) delete process.env.ACME_HOME;
+    else process.env.ACME_HOME = old;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test('未检测到 acme.sh 时不可续签', () => {
   const old = process.env.ACME_HOME;
   process.env.ACME_HOME = path.join(os.tmpdir(), 'bm-no-such-acme-home');
