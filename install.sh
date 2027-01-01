@@ -29,9 +29,9 @@
 #   NODE_VERSION=v22.23.4       没有 Node 20+ 时安装的版本
 #   WAIT_DNS_SECONDS=180        等待域名解析生效的最长秒数
 #   NPM_REGISTRY=...            npm 镜像源（默认失败时自动换 npmmirror）
-#   ACME_HOME=/root/.acme.sh    acme.sh 目录（默认探测 ~/.acme.sh，没有则自动安装）
+#   ACME_HOME=/root/.acme.sh    acme.sh 目录（默认探测 ~/.acme.sh，没有则在 [1/6] 自动安装）
 #   ACME_WEBROOT=/var/www/beacon-acme   HTTP-01 文件验证目录
-#   SKIP_NGINX=1 / NGINX_RELOAD=0 / SKIP_CERT=1 / SKIP_SOURCE_UPDATE=1   调试用
+#   SKIP_NGINX=1 / NGINX_RELOAD=0 / SKIP_CERT=1 / SKIP_ACME=1 / SKIP_SOURCE_UPDATE=1   调试用
 #   NGINX_BIN=... / NGINX_CONF=... / NGINX_SITE_DIR=...                  覆盖 nginx 自动探测
 #   GH_PROXY=https://ghfast.top/         代码下载加速前缀
 #
@@ -724,32 +724,76 @@ apply_proxy_conf() { # $1 = 输出配置的函数名
 }
 
 # ---------- acme.sh ----------
+ACME_HOME_ENV="${ACME_HOME:-}"   # 显式指定时只认该目录，不做常见位置回退
 ACME_HOME="${ACME_HOME:-${HOME:-/root}/.acme.sh}"
 ACME_SH="${ACME_HOME}/acme.sh"
 ACME_FRESH=0
+ACME_READY=0
+# 按顺序探测常见安装位置，找到后统一 ACME_HOME / ACME_SH
+acme_find() {
+  local cand="" cands=()
+  if [ -n "$ACME_HOME_ENV" ]; then
+    cands=("$ACME_HOME_ENV")
+  else
+    cands=("$ACME_HOME" "${HOME:-/root}/.acme.sh" "/root/.acme.sh" "/usr/local/share/acme.sh" "/opt/acme.sh")
+  fi
+  for cand in "${cands[@]}"; do
+    if [ -n "$cand" ] && [ -x "${cand}/acme.sh" ]; then
+      ACME_HOME="$cand"; ACME_SH="${cand}/acme.sh"; return 0
+    fi
+  done
+  return 1
+}
+# 必选检查项：有则跳过（不动已有配置 / cron / 默认 CA），没有则拉取安装
 ensure_acme() {
-  if [ -x "$ACME_SH" ]; then
-    ok "检测到 acme.sh：${ACME_HOME}"
+  if [ "$ACME_READY" = "1" ]; then return 0; fi
+  if [ "${SKIP_ACME:-0}" = "1" ]; then
+    info "SKIP_ACME=1，跳过 acme.sh 检查"
+    return 1
+  fi
+  if acme_find; then
+    ACME_READY=1
+    ok "检测到 acme.sh：${ACME_HOME}（跳过安装）"
     return 0
   fi
-  info "安装 acme.sh…"
-  if curl -fsSL --max-time 60 https://get.acme.sh 2>>"${LOG_FILE}" | sh -s email="${EMAIL:-admin@${DOMAIN}}" >>"${LOG_FILE}" 2>&1; then
-    if [ ! -x "$ACME_SH" ] && [ -x "${HOME:-/root}/.acme.sh/acme.sh" ]; then
-      ACME_HOME="${HOME:-/root}/.acme.sh"; ACME_SH="${ACME_HOME}/acme.sh"
+  info "未检测到 acme.sh，正在拉取安装…"
+  local acme_email="${EMAIL:-}"
+  case "$acme_email" in *@*.*) : ;; *) acme_email="" ;; esac
+  local home_before="$ACME_HOME"
+  local default_home="${HOME:-/root}/.acme.sh"
+  # 官方安装器只会装到 ~/.acme.sh；指定了其它目录时直接走 git 安装
+  if [ "$ACME_HOME" = "$default_home" ]; then
+    if [ -n "$acme_email" ]; then
+      curl -fsSL --max-time 60 https://get.acme.sh 2>>"${LOG_FILE}" | sh -s "email=${acme_email}" >>"${LOG_FILE}" 2>&1 || true
+    else
+      curl -fsSL --max-time 60 https://get.acme.sh 2>>"${LOG_FILE}" | sh >>"${LOG_FILE}" 2>&1 || true
     fi
+  else
+    info "安装到自定义目录 ${ACME_HOME}，使用 git 方式…"
   fi
-  if [ ! -x "$ACME_SH" ] && command -v git >/dev/null 2>&1; then
+  ACME_HOME="$home_before"
+  ACME_SH="${ACME_HOME}/acme.sh"
+  if ! acme_find && command -v git >/dev/null 2>&1; then
+    info "改用 git 拉取安装 acme.sh…"
     rm -rf /tmp/beacon-acme-src
     if git clone --depth 1 https://github.com/acmesh-official/acme.sh.git /tmp/beacon-acme-src >>"${LOG_FILE}" 2>&1; then
-      (cd /tmp/beacon-acme-src && ./acme.sh --install --home "$ACME_HOME" --accountemail "${EMAIL:-admin@${DOMAIN}}" >>"${LOG_FILE}" 2>&1) || true
+      if [ -n "$acme_email" ]; then
+        (cd /tmp/beacon-acme-src && ./acme.sh --install --home "$ACME_HOME" --accountemail "$acme_email" >>"${LOG_FILE}" 2>&1 </dev/null) || true
+      else
+        (cd /tmp/beacon-acme-src && ./acme.sh --install --home "$ACME_HOME" >>"${LOG_FILE}" 2>&1 </dev/null) || true
+      fi
     fi
+    rm -rf /tmp/beacon-acme-src
+    ACME_HOME="$home_before"
+    ACME_SH="${ACME_HOME}/acme.sh"
   fi
-  if [ ! -x "$ACME_SH" ]; then
-    warn "acme.sh 安装失败，可手动安装后重跑本脚本"
+  if ! acme_find; then
+    warn "acme.sh 安装失败（不影响监控本身；证书步骤会跳过，可手动安装后重跑本脚本）"
     return 1
   fi
   ACME_FRESH=1
-  "$ACME_SH" --set-default-ca --server letsencrypt >>"${LOG_FILE}" 2>&1 || true
+  ACME_READY=1
+  "$ACME_SH" --home "$ACME_HOME" --set-default-ca --server letsencrypt >>"${LOG_FILE}" 2>&1 || true
   ok "acme.sh 安装完成：${ACME_HOME}"
   return 0
 }
@@ -758,7 +802,9 @@ acme_issue() {
   mkdir -p "$ACME_WEBROOT"
   chmod 755 "$ACME_WEBROOT" 2>/dev/null || true
   info "向 Let's Encrypt 申请证书（HTTP-01 文件验证）…"
-  if "$ACME_SH" --home "$ACME_HOME" --issue -d "$DOMAIN" -w "$ACME_WEBROOT" --keylength ec-256 >>"${LOG_FILE}" 2>&1; then
+  local acct_args=()
+  case "${EMAIL:-}" in *@*.*) acct_args=(--accountemail "$EMAIL") ;; esac
+  if "$ACME_SH" --home "$ACME_HOME" --issue -d "$DOMAIN" -w "$ACME_WEBROOT" --keylength ec-256 "${acct_args[@]}" >>"${LOG_FILE}" 2>&1; then
     ok "证书签发成功"
     return 0
   fi
@@ -924,10 +970,11 @@ STEP_T0=$SECONDS
 step_start() { STEP_T0=$SECONDS; printf '\n%s\n' "${C_BOLD}${C_INFO}[$1/6] $2${C_END}"; }
 step_done() { ok "$1（$(( SECONDS - STEP_T0 ))s）"; }
 
-# ---------- [1/6] Node ----------
-step_start 1 "安装 Node 运行环境（需要 Node 20+）"
+# ---------- [1/6] 运行环境 ----------
+step_start 1 "检查运行环境（Node 20+ 与 acme.sh）"
 ensure_node
-step_done "Node 就绪"
+ensure_acme || true
+step_done "运行环境就绪"
 
 # ---------- [2/6] 源码与依赖 ----------
 step_start 2 "下载源码并安装依赖"
@@ -1023,7 +1070,7 @@ elif [ "${SKIP_CERT:-0}" = "1" ]; then
   warn "SKIP_CERT=1，跳过证书申请"
 else
   if ! ensure_acme; then
-    warn "acme.sh 不可用，跳过 HTTPS"
+    warn "acme.sh 不可用，跳过 HTTPS（可手动安装 acme.sh 后重跑本脚本补证书）"
   else
     CERT_READY=0
     if [ "$FORCE_CERT" != "1" ] && [ -f "${CERT_DIR}/fullchain.pem" ] && [ -f "${CERT_DIR}/privkey.pem" ]; then

@@ -88,12 +88,12 @@ curl -fsSL https://raw.githubusercontent.com/hexoblog-web-site/beacon-monitor/ma
 
 | 步骤 | 做什么 |
 | --- | --- |
-| `[1/6]` Node | 检测 Node 20+，没有则下载官方二进制包到 `/opt/beacon-node`（国内自动走 npmmirror 镜像） |
+| `[1/6]` 运行环境 | 检测 Node 20+，没有则下载官方二进制包到 `/opt/beacon-node`（国内自动走 npmmirror 镜像）；**必选检查 acme.sh**：已有（`~/.acme.sh`、`/root/.acme.sh` 等）直接跳过，没有则用 `get.acme.sh` / `git clone` 拉到本机供后续签发与续签使用 |
 | `[2/6]` 源码与依赖 | 拉取代码到安装目录（git / 源码包 / 镜像），`npm ci --omit=dev` |
 | `[3/6]` 配置与服务 | 写入 `.env`（权限 600）、生成 systemd 服务 `beacon-monitor.service` 并启动，等待 `/healthz` |
 | `[4/6]` 域名解析 | 轮询 A 记录是否指向本机公网 IP（最长 180 秒，可用 `WAIT_DNS_SECONDS` 调整） |
 | `[5/6]` nginx | 自动探测宝塔 / 1Panel / 系统 nginx 的站点目录，先写 80 端口 HTTP-01 验证配置，`nginx -t` 通过才 reload，失败自动回滚 |
-| `[6/6]` 证书 | 用 acme.sh（没有会自动安装）签发 ECC 证书，装到 `<安装目录>/certs/<域名>/`，写入 HTTPS 配置，失败回滚 80 验证配置 |
+| `[6/6]` 证书 | 用上一步准备好的 acme.sh 签发 ECC 证书（HTTP-01 文件验证），装到 `<安装目录>/certs/<域名>/`，写入 HTTPS 配置，失败回滚 80 验证配置 |
 
 全部成功后：后台自动收紧为只监听 `127.0.0.1`（对外只走 nginx），自动尝试放行 ufw / firewalld 的 80、443，最后打印：
 
@@ -141,7 +141,7 @@ bash install.sh --domain monitor.example.com --no-cert
 | `--yes`, `-y` | 不询问，全用默认值或上面参数 |
 | `-h`, `--help` | 显示帮助 |
 
-环境变量：`ADMIN_PASSWORD`（同 `--password`）、`NODE_VERSION`（默认 `v22.23.4`）、`WAIT_DNS_SECONDS`（默认 180）、`ACME_HOME`（默认探测 `~/.acme.sh`）、`ACME_WEBROOT`（HTTP-01 验证目录，默认 `/var/www/beacon-acme`）、`GH_PROXY`（代码下载加速前缀）；调试用 `SKIP_NGINX=1`、`NGINX_RELOAD=0`、`SKIP_CERT=1`、`SKIP_SOURCE_UPDATE=1`、`NGINX_BIN`、`NGINX_CONF`、`NGINX_SITE_DIR`。
+环境变量：`ADMIN_PASSWORD`（同 `--password`）、`NODE_VERSION`（默认 `v22.23.4`）、`WAIT_DNS_SECONDS`（默认 180）、`ACME_HOME`（默认探测 `~/.acme.sh`）、`ACME_WEBROOT`（HTTP-01 验证目录，默认 `/var/www/beacon-acme`）、`GH_PROXY`（代码下载加速前缀）；调试用 `SKIP_NGINX=1`、`NGINX_RELOAD=0`、`SKIP_CERT=1`、`SKIP_ACME=1`、`SKIP_SOURCE_UPDATE=1`、`NGINX_BIN`、`NGINX_CONF`、`NGINX_SITE_DIR`。
 
 ### 手动部署（想改代码）
 
@@ -852,7 +852,7 @@ https://status.你的域名/apply
 | `TRAFFIC_TZ` | 跟随 `TZ` | 流量统计切天时区（IANA 时区名） |
 | `TRAFFIC_TZ_OFFSET_HOURS` | 空 | 兼容旧配置：显式设置后按固定 UTC 偏移小时数切天 |
 | `TRAFFIC_ROLLUP_TTL_MS` | `15000` | 今天日汇总的缓存时间（毫秒）；有新访问时置脏，最短按此间隔重算 |
-| `ACME_HOME` | 自动探测 | 证书一键续签用的 acme.sh 目录 |
+| `ACME_HOME` | 自动探测 | acme.sh 目录（`install.sh` 在 `[1/6]` 会检查并按需安装；后台一键续签也读它） |
 | `BT_PANEL_DIR` | `/www/server/panel` | 证书一键续签用的宝塔面板目录 |
 
 监控项字段（后台可编辑）：
