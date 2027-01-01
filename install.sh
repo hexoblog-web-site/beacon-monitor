@@ -99,7 +99,20 @@ done
 
 # ---------- 基础环境 ----------
 [ "$(id -u)" = "0" ] || die "请用 root 运行本脚本（sudo -i 后再执行，或用 root 登录）"
-command -v curl >/dev/null 2>&1 || die "缺少 curl，请先安装：apt install -y curl 或 yum install -y curl"
+if ! command -v curl >/dev/null 2>&1; then
+  # 精简系统可能没装 curl：先尝试用系统包管理器补上，失败再退出
+  if command -v apt-get >/dev/null 2>&1; then
+    DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null 2>&1 || true
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl >/dev/null 2>&1 || true
+  elif command -v dnf >/dev/null 2>&1; then
+    dnf install -y -q curl >/dev/null 2>&1 || true
+  elif command -v yum >/dev/null 2>&1; then
+    yum install -y -q curl >/dev/null 2>&1 || true
+  elif command -v apk >/dev/null 2>&1; then
+    apk add --no-cache curl >/dev/null 2>&1 || true
+  fi
+  command -v curl >/dev/null 2>&1 || die "缺少 curl 且自动安装失败，请先安装：apt install -y curl 或 yum install -y curl"
+fi
 command -v systemctl >/dev/null 2>&1 || die "需要 systemd（当前系统没有 systemctl）"
 
 OS_NAME="$(uname -s)"
@@ -198,10 +211,10 @@ pkg_install() {
 
 open_firewall() {
   local port="$1"
-  if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q 'Status: active'; then
+  if command -v ufw >/dev/null 2>&1 && [ -n "$(ufw status 2>/dev/null | grep 'Status: active' || true)" ]; then
     ufw allow "${port}/tcp" >/dev/null 2>&1 && ok "ufw 已放行 ${port}/tcp" || true
   fi
-  if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+  if command -v firewall-cmd >/dev/null 2>&1 && [ "$(firewall-cmd --state 2>/dev/null || true)" = "running" ]; then
     firewall-cmd --permanent --add-port="${port}/tcp" >/dev/null 2>&1 \
       && firewall-cmd --reload >/dev/null 2>&1 \
       && ok "firewalld 已放行 ${port}/tcp" || true
@@ -265,16 +278,21 @@ nginx_test() {
 nginx_reload() {
   if [ -n "$NGINX_CONF" ]; then "$NGINX_BIN" -c "$NGINX_CONF" -s reload; else "$NGINX_BIN" -s reload; fi
 }
+nginx_master_running() {
+  local out=""
+  out="$(ps -eo args 2>/dev/null | grep '[n]ginx: master process' || true)"
+  [ -n "$out" ]
+}
 ensure_nginx_running() {
-  ps -eo args 2>/dev/null | grep -q 'nginx: master process' && return 0
+  if nginx_master_running; then return 0; fi
   info "nginx 未运行，正在启动…"
-  if command -v systemctl >/dev/null 2>&1 && systemctl list-unit-files 2>/dev/null | grep -q '^nginx\.service'; then
+  if command -v systemctl >/dev/null 2>&1 && systemctl cat nginx.service >/dev/null 2>&1; then
     systemctl start nginx >>"${LOG_FILE}" 2>&1 || true
+    sleep 1
   fi
-  ps -eo args 2>/dev/null | grep -q 'nginx: master process' && return 0
-  [ -n "$NGINX_BIN" ] && "$NGINX_BIN" >>"${LOG_FILE}" 2>&1 || true
-  sleep 1
-  ps -eo args 2>/dev/null | grep -q 'nginx: master process'
+  if nginx_master_running; then return 0; fi
+  if [ -n "$NGINX_BIN" ]; then "$NGINX_BIN" >>"${LOG_FILE}" 2>&1 || true; sleep 1; fi
+  nginx_master_running
 }
 # RHEL / CentOS 系默认 SELinux Enforcing，不改这个布尔值 nginx 反代到 127.0.0.1 会 502
 ensure_selinux_nginx() {
@@ -817,29 +835,50 @@ ensure_acme() {
   case "$acme_email" in *@*.*) : ;; *) acme_email="" ;; esac
   local home_before="$ACME_HOME"
   local default_home="${HOME:-/root}/.acme.sh"
-  # 官方安装器只会装到 ~/.acme.sh；指定了其它目录时直接走 git 安装
-  if [ "$ACME_HOME" = "$default_home" ]; then
-    if [ -n "$acme_email" ]; then
-      curl -fsSL --max-time 60 https://get.acme.sh 2>>"${LOG_FILE}" | sh -s "email=${acme_email}" >>"${LOG_FILE}" 2>&1 || true
-    else
-      curl -fsSL --max-time 60 https://get.acme.sh 2>>"${LOG_FILE}" | sh >>"${LOG_FILE}" 2>&1 || true
-    fi
-  else
-    info "安装到自定义目录 ${ACME_HOME}，使用 git 方式…"
+  # 没有 crontab 时 acme.sh 会拒绝安装（除非 --nocron）；先尝试装上 cron，装不上再降级
+  local no_cron=0
+  if ! command -v crontab >/dev/null 2>&1; then
+    case "$PKG" in
+      apt) pkg_install cron >>"${LOG_FILE}" 2>&1 || true ;;
+      dnf|yum) pkg_install cronie >>"${LOG_FILE}" 2>&1 || true ;;
+    esac
   fi
-  ACME_HOME="$home_before"
-  ACME_SH="${ACME_HOME}/acme.sh"
-  if ! acme_find && command -v git >/dev/null 2>&1; then
-    info "改用 git 拉取安装 acme.sh…"
-    rm -rf /tmp/beacon-acme-src
-    if git clone --depth 1 https://github.com/acmesh-official/acme.sh.git /tmp/beacon-acme-src >>"${LOG_FILE}" 2>&1; then
-      if [ -n "$acme_email" ]; then
-        (cd /tmp/beacon-acme-src && ./acme.sh --install --home "$ACME_HOME" --accountemail "$acme_email" >>"${LOG_FILE}" 2>&1 </dev/null) || true
-      else
-        (cd /tmp/beacon-acme-src && ./acme.sh --install --home "$ACME_HOME" >>"${LOG_FILE}" 2>&1 </dev/null) || true
+  if ! command -v crontab >/dev/null 2>&1; then
+    no_cron=1
+    warn "系统没有 crontab，acme.sh 将以 --nocron 安装；自动续期需装好 cron 后手动补："
+    warn "  ${ACME_HOME}/acme.sh --install-cronjob --home ${ACME_HOME}"
+  fi
+  # 1) 默认目录 & 有 crontab & 有邮箱：优先官方 get.acme.sh（带 email 参数）
+  if [ "$ACME_HOME" = "$default_home" ] && [ "$no_cron" = "0" ] && [ -n "$acme_email" ]; then
+    curl -fsSL --max-time 60 https://get.acme.sh 2>>"${LOG_FILE}" | sh -s "email=${acme_email}" >>"${LOG_FILE}" 2>&1 || true
+    ACME_HOME="$home_before"
+    ACME_SH="${ACME_HOME}/acme.sh"
+  fi
+  # 2) 兜底：直接下载官方源码包安装（不依赖 git / crontab / 邮箱，可装到任意 ACME_HOME）
+  if ! acme_find; then
+    info "下载 acme.sh 源码包安装到 ${ACME_HOME}…"
+    local acme_tar=""
+    acme_tar="$(mktemp /tmp/beacon-acme.XXXXXX.tar.gz 2>/dev/null || true)"
+    local acme_dir="" u ok_dl=0
+    if [ -n "$acme_tar" ]; then
+      for u in "https://codeload.github.com/acmesh-official/acme.sh/tar.gz/refs/heads/master" \
+               "https://ghfast.top/https://github.com/acmesh-official/acme.sh/archive/refs/heads/master.tar.gz" \
+               "https://gh-proxy.com/https://github.com/acmesh-official/acme.sh/archive/refs/heads/master.tar.gz" \
+               "https://github.com/acmesh-official/acme.sh/archive/refs/heads/master.tar.gz"; do
+        if curl -fsSL --max-time 90 "$u" -o "$acme_tar" >>"${LOG_FILE}" 2>&1 && [ -s "$acme_tar" ]; then ok_dl=1; break; fi
+      done
+    fi
+    if [ "$ok_dl" = "1" ]; then
+      acme_dir="$(mktemp -d /tmp/beacon-acme.XXXXXX 2>/dev/null || true)"
+      if [ -n "$acme_dir" ] && tar -xzf "$acme_tar" -C "$acme_dir" --strip-components=1 >>"${LOG_FILE}" 2>&1; then
+        local inst_args=(--install --home "$ACME_HOME" --noprofile)
+        if [ -n "$acme_email" ]; then inst_args+=(--accountemail "$acme_email"); fi
+        if [ "$no_cron" = "1" ]; then inst_args+=(--nocron); fi
+        (cd "$acme_dir" && ./acme.sh "${inst_args[@]}" >>"${LOG_FILE}" 2>&1 </dev/null) || true
       fi
     fi
-    rm -rf /tmp/beacon-acme-src
+    if [ -n "$acme_tar" ]; then rm -f "$acme_tar"; fi
+    if [ -n "$acme_dir" ]; then rm -rf "$acme_dir"; fi
     ACME_HOME="$home_before"
     ACME_SH="${ACME_HOME}/acme.sh"
   fi
