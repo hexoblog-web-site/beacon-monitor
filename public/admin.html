@@ -87,9 +87,17 @@
           </button>
 
           <p class="sidebar-label">内容运营</p>
-          <button class="sidebar-item" type="button" data-panel-btn="content">
-            <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z" /><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z" /></svg>
-            <span>内容自动化</span>
+          <button class="sidebar-item" type="button" data-panel-btn="indexpush">
+            <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3 10.5 13.5" /><path d="M21 3l-6.5 18-4-8.5L2 8.5 21 3Z" /></svg>
+            <span>收录提交</span>
+          </button>
+          <button class="sidebar-item" type="button" data-panel-btn="friendinspect">
+            <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" /><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" /></svg>
+            <span>友链巡检</span>
+          </button>
+          <button class="sidebar-item" type="button" data-panel-btn="report">
+            <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4" width="17" height="16" rx="2.5" /><path d="M8 16v-4M12 16V8M16 16v-6" /></svg>
+            <span>运营周报</span>
           </button>
 
           <p class="sidebar-label">站点</p>
@@ -1651,17 +1659,9 @@
     </section>
     </section>
 
-    <section class="admin-panel" data-panel="content" id="panel-content" hidden>
+    <section class="admin-panel" data-panel="indexpush" id="panel-indexpush" hidden>
       <div class="sgt-wrap">
-        <div class="sgt-tabs" id="contentTabs" role="tablist" aria-label="内容自动化">
-          <button class="tf-tab on is-active" type="button" role="tab" aria-selected="true" data-content-tab="index">收录提交</button>
-          <button class="tf-tab" type="button" role="tab" aria-selected="false" data-content-tab="inspector">友链巡检</button>
-          <button class="tf-tab" type="button" role="tab" aria-selected="false" data-content-tab="report">运营周报</button>
-        </div>
-
-        <!-- 收录提交 -->
-        <div data-content-pane="index">
-          <div class="sgt-kpis sgt-kpis-5" id="idxKpis"></div>
+        <div class="sgt-kpis sgt-kpis-5" id="idxKpis"></div>
 
           <div class="sgt-card">
             <div class="sgt-card-title">收录提交设置
@@ -1738,11 +1738,12 @@
             <div class="sgt-card-title">专业提示</div>
             <div class="sgt-kwhint" style="margin:0;padding:0">收录提交只能「加快发现」，不保证收录结果；新文章发布后百度通常几分钟内抓取，IndexNow 由 Bing 等引擎实时接收。第一次扫描不会推送任何历史文章，避免浪费配额；若 sitemap 里长时间没有新 URL，检查 Hexo 是否装了 sitemap 插件，或直接在这里填 RSS/自定义 sitemap 地址。</div>
           </div>
-        </div>
+      </div>
+    </section>
 
-        <!-- 友链巡检 -->
-        <div data-content-pane="inspector" hidden>
-          <div class="sgt-kpis sgt-kpis-5" id="insKpis"></div>
+    <section class="admin-panel" data-panel="friendinspect" id="panel-friendinspect" hidden>
+      <div class="sgt-wrap">
+        <div class="sgt-kpis sgt-kpis-5" id="insKpis"></div>
 
           <div class="sgt-card">
             <div class="sgt-card-title">自动巡检设置
@@ -1802,10 +1803,11 @@
             <div class="sgt-card-title">说明</div>
             <div class="sgt-kwhint" style="margin:0;padding:0">巡检只抓取对方首页与 /links、/friends、/link 三个常见友链页，不会打扰对方；证书检测只读取 TLS 证书有效期，不校验证书链。新出现的「无法访问 / 互链丢失 / 证书临期」会通过已配置的通知渠道（邮件、Webhook 等，范围需为「全部」）汇总成一条消息；恢复后不会单独通知，只在下次报告里体现实时状态。</div>
           </div>
-        </div>
+      </div>
+    </section>
 
-        <!-- 运营周报 -->
-        <div data-content-pane="report" hidden>
+    <section class="admin-panel" data-panel="report" id="panel-report" hidden>
+      <div class="sgt-wrap">
           <div class="sgt-card">
             <div class="sgt-card-title">发送设置
               <small>每周汇总一次，发到已配置的通知渠道</small>
@@ -1833,22 +1835,18 @@
             <p class="sgt-kwhint content-hint" id="repLastHint" style="padding:12px 0 0"></p>
           </div>
 
-          <div class="sgt-card sgt-nopad">
-            <div class="sgt-card-title sgt-padtitle">本期周报预览
-              <small id="repRange"></small>
-              <div class="sgt-head-act">
-                <button class="sgt-btn sgt-btn-sm" id="repRefreshBtn" type="button">刷新数据</button>
-              </div>
-            </div>
-            <div class="content-kpis" id="repKpis"></div>
-            <pre class="content-report" id="repPreview">加载中…</pre>
+          <div class="rep-head">
+            <h3>本期周报预览 <small id="repRange"></small></h3>
+            <button class="sgt-btn sgt-btn-sm" id="repRefreshBtn" type="button">刷新数据</button>
+          </div>
+          <div class="rep-grid" id="repPreview">
+            <div class="rep-card is-wide"><p class="rep-empty">加载中…</p></div>
           </div>
 
           <div class="sgt-card">
             <div class="sgt-card-title">说明</div>
             <div class="sgt-kwhint" style="margin:0;padding:0">周报统计上周一至上周日（今天不计入）共 7 天的数据，与再往前 7 天对比。内容包含流量与趋势、热门文章 Top 5、点赞互动、sitemap 中本周零访问的页面、收录提交情况、友链异常与证书临期。发送使用「邮件通知」里的渠道，范围选「全部」的渠道都会收到。</div>
           </div>
-        </div>
       </div>
     </section>
 

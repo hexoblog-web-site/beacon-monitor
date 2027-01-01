@@ -968,7 +968,7 @@ https://status.你的域名/apply
 
 ## 内容自动化（收录提交、友链巡检、运营周报）
 
-后台「内容自动化」一页三个标签，全部零侵入，不需要改 Hexo 主题或加部署钩子：
+后台侧边栏「内容运营」下是三个各管一摊的独立页面——**收录提交**、**友链巡检**、**运营周报**，互不依赖，全部零侵入，不需要改 Hexo 主题或加部署钩子：
 
 ### 1. 收录提交：新文章自动推给搜索引擎
 
@@ -986,13 +986,13 @@ https://status.你的域名/apply
 
 - 定时（默认每 24 小时）检测所有**已通过**友链：站点能否访问、首页和 `/links` `/friends` `/link` 是否还带本站链接、HTTPS 证书剩余天数（`friend_link.cert_days` / `cert_expires_at`）
 - 与上一次结果比对，**只汇总新出现的异常**：上次不是 down 现在打不开 / 上次已互链现在找不到本站链接 / 证书首次进入阈值（默认 14 天，可调 1–60）；持续存在的问题不反复打扰，恢复后只在下次通知的「同期恢复 N 项」里体现
-- 异常通过已配置的通知渠道（范围需为「全部」的渠道，邮件 / Webhook 等）发一条 `friend.alert` 汇总；后台「内容自动化 → 友链巡检」可看 KPI、异常列表与「重新检测」「立即巡检」，保存设置写 `friend_inspect_enabled` / `friend_inspect_hours` / `friend_cert_alert_days`
+- 异常通过已配置的通知渠道（范围需为「全部」的渠道，邮件 / Webhook 等）发一条 `friend.alert` 汇总；后台「友链巡检」页可看 KPI、异常列表与「重新检测」「立即巡检」，保存设置写 `friend_inspect_enabled` / `friend_inspect_hours` / `friend_cert_alert_days`
 - 接口：`GET /api/admin/friend-inspect`、`PUT /api/admin/friend-inspect/config`、`POST /api/admin/friend-inspect/run`；原有「友情链接」页的「一键检测」保持不变（手动单条检测也会刷新证书信息）
 
 ### 3. 运营周报：每周一封
 
 - 统计上一个完整自然周（昨天往前 7 天，不含今天）并与再往前 7 天对比，按 `maint_timezone`（默认 `Asia/Shanghai`）切日
-- 内容：流量（PV / UV / 真人浏览及环比、会话、平均停留、跳出率、蜘蛛/AI）、热门文章 Top 5、点赞互动（赞/收藏/有用/没用）、sitemap 中本周零访问页面、收录提交情况、友链异常与证书临期
+- 内容：流量（PV / UV / 真人浏览及环比、会话、平均停留、跳出率、蜘蛛/AI）、热门文章 Top 5、点赞互动（赞/收藏/有用/没用）、sitemap 中本周零访问页面、收录提交情况、友链异常与证书临期；后台「运营周报」页以卡片板块预览这些内容（流量概览、热门文章、点赞互动、零访问页面、收录提交、友链与证书，底部可展开实际发送的纯文本版本）
 - 默认每周一 09:00 之后自动发送一次（同一周只自动发一次；`report_auto` / `report_weekday` / `report_hour` 可调）；也可在后台「立即发送周报」连续手动发送
 - 发送走通知渠道（`report.weekly` 事件，范围选「全部」的渠道都收到）；没有可用渠道或通知总开关关闭时给出明确错误
 - 接口：`GET /api/admin/report`（含本期预览文本与结构化数据）、`PUT /api/admin/report/config`、`POST /api/admin/report/send`

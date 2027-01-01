@@ -1,16 +1,15 @@
 'use strict';
 
 /**
- * 内容自动化后台面板（独立脚本）
- * 三个标签页：收录提交 / 友链巡检 / 运营周报
- * 入口：window.BmContentAdmin.show()（admin.js 的 activatePanel 切到 content 时调用）
+ * 内容运营三个独立面板（独立脚本）
+ * 收录提交（indexpush）/ 友链巡检（friendinspect）/ 运营周报（report）
+ * 入口：window.BmContentAdmin.show(panelKey)（admin.js 的 activatePanel 切到对应面板时调用）
  */
 (() => {
   const { $, esc, fmtNum, toast, api } = window.BmAdminShared;
-  const panel = $('#panel-content');
-  if (!panel) return;
+  if (!$('#panel-indexpush') || !$('#panel-friendinspect') || !$('#panel-report')) return;
 
-  const state = { tab: 'index', idx: null, ins: null, rep: null, busy: false };
+  const state = { idx: null, ins: null, rep: null, busy: false };
 
   const pad2 = (x) => String(x).padStart(2, '0');
   function fmtTimeMs(ms) {
@@ -48,33 +47,6 @@
     }
     sel.value = v;
   }
-
-  // ---------- tabs ----------
-
-  function setTab(name) {
-    const key = ['index', 'inspector', 'report'].includes(name) ? name : 'index';
-    state.tab = key;
-    panel.querySelectorAll('[data-content-tab]').forEach((btn) => {
-      const on = btn.dataset.contentTab === key;
-      btn.classList.toggle('on', on);
-      btn.classList.toggle('is-active', on);
-      btn.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
-    panel.querySelectorAll('[data-content-pane]').forEach((pane) => {
-      pane.hidden = pane.dataset.contentPane !== key;
-    });
-    loadTab(key);
-  }
-
-  function loadTab(key) {
-    if (key === 'index') loadIndex();
-    else if (key === 'inspector') loadIns();
-    else if (key === 'report') loadRep();
-  }
-
-  panel.querySelectorAll('[data-content-tab]').forEach((btn) => {
-    btn.addEventListener('click', () => setTab(btn.dataset.contentTab));
-  });
 
   // ---------- 收录提交 ----------
 
@@ -451,6 +423,23 @@
     return `<em class="content-delta ${cls}">${text}</em>`;
   }
 
+  function fmtDwell(sec) {
+    const total = Math.max(0, Math.floor(Number(sec) || 0));
+    if (!total) return '0 秒';
+    if (total < 60) return `${total} 秒`;
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    if (m < 60) return s > 0 ? `${m} 分 ${s} 秒` : `${m} 分钟`;
+    const h = Math.floor(m / 60);
+    const mm = m % 60;
+    return mm > 0 ? `${h} 小时 ${mm} 分` : `${h} 小时`;
+  }
+
+  const repCard = (title, note, body, wide = false) =>
+    `<section class="rep-card${wide ? ' is-wide' : ''}">` +
+    `<div class="rep-card-head"><h4>${esc(title)}</h4>${note ? `<span>${esc(note)}</span>` : ''}</div>` +
+    `${body}</section>`;
+
   function renderRep() {
     const d = state.rep;
     if (!d) return;
@@ -458,20 +447,45 @@
     const pv = d.preview || {};
     const data = pv.data || {};
     const t = data.traffic || {};
+    const topPages = Array.isArray(data.topPages) ? data.topPages : [];
+    const engage = data.engage || {};
+    const lowVisit = data.lowVisit || {};
+    const index = data.index || {};
+    const friendStats = data.friends || {};
+    const certs = data.certs || {};
 
     $('#repAuto').checked = cfg.auto !== false;
     $('#repWeekday').value = String(cfg.weekday || 1);
     $('#repHour').value = cfg.hour == null ? 9 : cfg.hour;
     $('#repRange').textContent = pv.range ? `${pv.range.start} ~ ${pv.range.end}` : '';
 
-    const repStats = [
-      ['PV', fmtNum(t.pv || 0), t.delta ? t.delta.pv : 0],
-      ['UV', fmtNum(t.uv || 0), t.delta ? t.delta.uv : 0],
-      ['真人浏览', fmtNum(t.human || 0), t.delta ? t.delta.human : 0],
-      ['平均停留', `${t.avgDwell != null ? t.avgDwell : 0} 秒`, null],
+    const status = [];
+    if (cfg.auto !== false) {
+      const wd = ['', '一', '二', '三', '四', '五', '六', '日'][cfg.weekday || 1];
+      status.push(`自动发送：每星期${wd} ${cfg.hour}:00 之后（${d.tz || 'Asia/Shanghai'} 时区）`);
+    } else {
+      status.push('自动发送：已关闭，仅手动发送');
+    }
+    if (cfg.last_sent) status.push(`最近发送周期 ${cfg.last_sent}`);
+    if (cfg.last_result) {
+      const lr = cfg.last_result;
+      status.push(
+        lr.ok
+          ? `最近一次发送 ${fmtTimeMs(lr.at)}：成功 ${lr.sent} 个渠道（${lr.manual ? '手动' : '自动'}）`
+          : `最近一次发送 ${fmtTimeMs(lr.at)} 失败：${lr.error || '未知错误'}`
+      );
+    }
+    $('#repLastHint').textContent = status.join(' · ');
+
+    // 流量概览
+    const delta = t.delta || {};
+    const trafficKpis = [
+      ['PV', fmtNum(t.pv || 0), delta.pv],
+      ['UV', fmtNum(t.uv || 0), delta.uv],
+      ['真人浏览', fmtNum(t.human || 0), delta.human],
+      ['平均停留', fmtDwell(t.avgDwell), null],
       ['跳出率', `${t.bounceRate != null ? t.bounceRate : 0}%`, null],
-    ];
-    $('#repKpis').innerHTML = repStats
+    ]
       .map(
         ([name, val, dlt]) =>
           `<div class="content-kpi"><span>${esc(name)}</span><b>${esc(val)}</b>${
@@ -479,26 +493,117 @@
           }</div>`
       )
       .join('');
+    const trafficBody =
+      `<div class="rep-kpis">${trafficKpis}</div>` +
+      `<p class="rep-meta">会话 ${fmtNum(t.sessions || 0)} · 爬虫：蜘蛛 ${fmtNum(t.spider || 0)} / AI ${fmtNum(
+        t.ai || 0
+      )} · 与再往前 7 天对比</p>`;
 
-    const lines = [];
-    if (cfg.auto !== false) {
-      const wd = ['', '一', '二', '三', '四', '五', '六', '日'][cfg.weekday || 1];
-      lines.push(`自动发送：每星期${wd} ${cfg.hour}:00 之后（${d.tz || 'Asia/Shanghai'} 时区）`);
+    // 热门文章 Top 5
+    const topBody = topPages.length
+      ? `<ol class="rep-rank">${topPages
+          .map(
+            (p, i) =>
+              `<li><i>${i + 1}</i><span class="rep-rank-title" title="${esc(p.title || p.url || '')}">${esc(
+                p.title || p.url || '（无标题）'
+              )}</span><b>${fmtNum(p.pv || 0)} 次</b></li>`
+          )
+          .join('')}</ol>`
+      : '<p class="rep-empty">本周没有真人浏览记录</p>';
+
+    // 点赞互动
+    const engageBody = `<div class="rep-stats">${[
+      ['点赞', engage.like],
+      ['收藏', engage.collect],
+      ['有用', engage.useful],
+      ['没用', engage.useless],
+    ]
+      .map(([label, val]) => `<div class="rep-stat"><span>${esc(label)}</span><b>${fmtNum(val || 0)}</b></div>`)
+      .join('')}</div>`;
+
+    // 零访问页面
+    let lowBody;
+    if (!lowVisit.available) {
+      lowBody = '<p class="rep-empty">尚未扫描 sitemap（开启「收录提交」后会自动统计）</p>';
+    } else if (!lowVisit.count) {
+      lowBody = `<p class="rep-empty">sitemap 内 ${fmtNum(lowVisit.total || 0)} 个页面本周都有真人访问</p>`;
     } else {
-      lines.push('自动发送：已关闭，仅手动发送');
+      const samples = Array.isArray(lowVisit.sample) ? lowVisit.sample : [];
+      lowBody =
+        `<div class="rep-figure"><b>${fmtNum(lowVisit.count || 0)}</b><span>/ ${fmtNum(
+          lowVisit.total || 0
+        )} 个页面本周没有真人访问</span></div>` +
+        `<div class="rep-chips">${samples
+          .map((u) => `<code>${esc(String(u).replace(/^https?:\/\/[^/]+/i, '') || '/')}</code>`)
+          .join('')}${
+          (lowVisit.count || 0) > samples.length
+            ? `<span class="rep-chips-more">等共 ${fmtNum(lowVisit.count)} 个</span>`
+            : ''
+        }</div>`;
     }
-    if (cfg.last_sent) lines.push(`最近发送成功的最新周期：${cfg.last_sent}`);
-    if (cfg.last_result) {
-      const lr = cfg.last_result;
-      lines.push(
-        lr.ok
-          ? `最近一次发送 ${fmtTimeMs(lr.at)}：成功 ${lr.sent} 个渠道（${lr.manual ? '手动' : '自动'}）`
-          : `最近一次发送 ${fmtTimeMs(lr.at)} 失败：${lr.error || '未知错误'}`
-      );
+
+    // 收录提交
+    let indexBody;
+    if (!index.total) {
+      indexBody = '<p class="rep-empty">尚未扫描 sitemap（开启「收录提交」后会自动统计）</p>';
+    } else {
+      indexBody =
+        `<div class="rep-figure"><b>${fmtNum(index.new_urls || 0)}</b><span>个新 URL（本周发现）</span></div>` +
+        `<div class="rep-stats">${[
+          ['百度成功', index.baidu_ok, false],
+          ['IndexNow 成功', index.bing_ok, false],
+          ['待提交', index.pending, true],
+          ['失败', index.failed, true],
+        ]
+          .map(
+            ([label, val, bad]) =>
+              `<div class="rep-stat"><span>${esc(label)}</span><b${
+                bad && Number(val) > 0 ? ' class="is-bad"' : ''
+              }>${fmtNum(val || 0)}</b></div>`
+          )
+          .join('')}</div>`;
     }
-    lines.push('');
-    if (pv.text) lines.push(pv.text);
-    $('#repPreview').textContent = lines.join('\n');
+
+    // 友链与证书
+    const certHosts = Array.isArray(certs.hosts) ? certs.hosts : [];
+    const certBody = certHosts.length
+      ? certHosts
+          .map(
+            (c) =>
+              `<span class="rep-cert">${esc(c.host)} <b>${
+                Number(c.days) <= 0 ? `已过期 ${Math.abs(Number(c.days))} 天` : `${Number(c.days)} 天后到期`
+              }</b></span>`
+          )
+          .join('')
+      : '<span class="content-ok-text">没有 14 天内到期的域名</span>';
+    const friendBody =
+      `<div class="rep-stats">${[
+        ['已通过友链', friendStats.total, false],
+        ['异常', friendStats.abnormal, true],
+        ['无法访问', friendStats.down, true],
+        ['未互链', friendStats.unlinked, true],
+      ]
+        .map(
+          ([label, val, bad]) =>
+            `<div class="rep-stat"><span>${esc(label)}</span><b${
+              bad && Number(val) > 0 ? ' class="is-bad"' : ''
+            }>${fmtNum(val || 0)}</b></div>`
+        )
+        .join('')}</div>` + `<div class="rep-sub"><span>证书临期</span>${certBody}</div>`;
+
+    const rawCard =
+      `<details class="rep-card is-wide rep-raw"><summary>实际发送的纯文本版本</summary>` +
+      `<pre>${esc(pv.text || '')}</pre></details>`;
+
+    $('#repPreview').innerHTML = [
+      repCard('流量概览', '对比再往前 7 天', trafficBody, true),
+      repCard('热门文章 Top 5', '按真人浏览', topBody),
+      repCard('点赞互动', '本周新增', engageBody),
+      repCard('零访问页面', lowVisit.available ? `sitemap 共 ${fmtNum(lowVisit.total || 0)} 个页面` : '', lowBody),
+      repCard('收录提交', index.total ? '本周' : '', indexBody),
+      repCard('友链与证书', '实时状态', friendBody, true),
+      rawCard,
+    ].join('');
   }
 
   $('#repSaveBtn').addEventListener('click', async () => {
@@ -550,9 +655,11 @@
 
   // ---------- 入口 ----------
 
-  function show() {
-    loadTab(state.tab);
+  function show(panelKey) {
+    if (panelKey === 'indexpush') loadIndex();
+    else if (panelKey === 'friendinspect') loadIns();
+    else if (panelKey === 'report') loadRep();
   }
 
-  window.BmContentAdmin = { show, setTab };
+  window.BmContentAdmin = { show };
 })();
