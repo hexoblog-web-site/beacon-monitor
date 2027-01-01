@@ -568,8 +568,15 @@ function start() {
   const tick = () => {
     autoTick()
       .then((r) => {
-        if (r && r.ok && (r.added || (r.submitted && ((r.submitted.baidu && r.submitted.baidu.submitted) || (r.submitted.bing && r.submitted.bing.submitted))))) {
-          console.log(`[index] sitemap 扫描完成：发现 ${r.found} 条，新增 ${r.added} 条待提交`);
+        if (!r || !r.ok) return;
+        const fresh = Math.max(0, (r.added || 0) - (r.baseline_added || 0));
+        const sub =
+          (r.submitted && r.submitted.baidu ? r.submitted.baidu.submitted || 0 : 0) +
+          (r.submitted && r.submitted.bing ? r.submitted.bing.submitted || 0 : 0);
+        if (fresh || sub) {
+          console.log(`[index] sitemap 扫描完成：发现 ${r.found} 条，新增 ${fresh} 条，推送成功 ${sub} 次`);
+        } else if (r.baseline_added) {
+          console.log(`[index] 首次扫描完成：发现 ${r.found} 条，已记为基线（不提交）`);
         }
       })
       .catch((err) => console.warn('[index] 自动扫描失败:', err.message));
