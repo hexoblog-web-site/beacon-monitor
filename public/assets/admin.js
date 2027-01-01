@@ -879,6 +879,16 @@
             : f.site_state === 'down'
               ? sgtTag('无法访问', '#dc2626', f.site_error || '')
               : sgtTag('未检测', '#94a3b8');
+        const downNote =
+          f.status === 'approved' && f.site_state === 'down' && f.down_since
+            ? `<div style="font-size:11.5px;color:#dc2626;margin-top:3px">已失联 ${Math.max(
+                1,
+                Math.ceil((Date.now() - Number(f.down_since)) / 86400000)
+              )} 天</div>`
+            : '';
+        const metaLine = [f.group_name && f.group_name !== '未分组' ? f.group_name : '', f.tag || '']
+          .filter(Boolean)
+          .join(' · ');
 
         const actions = [];
         if (f.status === 'pending') {
@@ -899,9 +909,10 @@
             <td>
               <div class="sgt-kwcell"><b>${esc(f.name)}</b></div>
               <a class="sgt-url" href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.url)}</a>
+              ${metaLine ? `<div class="sgt-fhint" style="margin:3px 0 0">${esc(metaLine)}</div>` : ''}
             </td>
             <td>${sgtTag(status.text, status.bg)}</td>
-            <td>${site}</td>
+            <td>${site}${downNote}</td>
             <td>${mutual}</td>
             <td>${sgtTag(feed.text, feed.bg, f.feed_error || '')}</td>
             <td style="text-align:right"><div class="sgt-actions">${actions.join('')}</div></td>
@@ -1185,6 +1196,15 @@
     $('#friendDesc').value = link ? link.desc || '' : '';
     $('#friendAvatar').value = link ? link.avatar || '' : '';
     $('#friendRss').value = link ? link.rss || '' : '';
+    $('#friendGroup').value = link ? link.group_name || '' : '';
+    $('#friendTag').value = link ? link.tag || '' : '';
+    $('#friendShot').value = link ? link.siteshot || '' : '';
+    $('#friendColor').value = link ? link.color || '' : '';
+    const groupList = $('#friendGroupList');
+    if (groupList) {
+      const groups = [...new Set(friends.map((f) => f.group_name).filter((g) => g && g !== '未分组'))];
+      groupList.innerHTML = groups.map((g) => `<option value="${esc(g)}"></option>`).join('');
+    }
     $('#friendEditor').hidden = false;
     document.body.style.overflow = 'hidden';
     setTimeout(() => $('#friendName').focus(), 60);
@@ -1196,6 +1216,13 @@
   }
 
   $('#addFriendBtn').addEventListener('click', () => openFriendEditor());
+
+  const friendExportBtn = $('#friendExportBtn');
+  if (friendExportBtn) {
+    friendExportBtn.addEventListener('click', () => {
+      window.location.href = '/api/admin/friends/export?format=yml';
+    });
+  }
 
   $('#friendEditor').addEventListener('click', (e) => {
     if (e.target.closest('[data-fclose]')) closeFriendEditor();
@@ -1214,6 +1241,10 @@
       desc: $('#friendDesc').value.trim(),
       avatar: $('#friendAvatar').value.trim(),
       rss: $('#friendRss').value.trim(),
+      group_name: $('#friendGroup').value.trim(),
+      tag: $('#friendTag').value.trim(),
+      siteshot: $('#friendShot').value.trim(),
+      color: $('#friendColor').value.trim(),
     };
 
     const btn = $('#friendSaveBtn');
@@ -2681,6 +2712,8 @@
     $('#siteAvatarInput').value = settings.site_avatar || '';
     $('#siteRssInput').value = settings.site_rss || '';
     $('#siteCoverInput').value = settings.site_cover || '';
+    $('#friendGroupNameInput').value = settings.friend_group_name || '';
+    $('#friendGroupDescInput').value = settings.friend_group_desc || '';
     $('#statEnabledInput').checked = settings.stat_enabled !== '0';
     $('#statShowPvInput').checked = settings.stat_show_pv !== '0';
     $('#friendApplyInput').checked = settings.friend_apply_enabled !== '0';
@@ -2707,6 +2740,8 @@
           site_avatar: $('#siteAvatarInput').value.trim(),
           site_rss: $('#siteRssInput').value.trim(),
           site_cover: $('#siteCoverInput').value.trim(),
+          friend_group_name: $('#friendGroupNameInput').value.trim(),
+          friend_group_desc: $('#friendGroupDescInput').value.trim(),
           stat_enabled: $('#statEnabledInput').checked ? '1' : '0',
           stat_show_pv: $('#statShowPvInput').checked ? '1' : '0',
           friend_apply_enabled: $('#friendApplyInput').checked ? '1' : '0',

@@ -84,29 +84,10 @@ router.get('/api/e/friends.json', (req, res) => {
  * 字段名贴合主题的 link.yml 结构：link / name / avatar / descr，按 group_name 分组输出。
  */
 router.get('/api/e/link.json', (req, res) => {
-  res.set('cache-control', 'public, max-age=300');
-  const links = friends.publicLinks();
-  const order = [];
-  const map = new Map();
-  for (const l of links) {
-    const g = (l.group_name && l.group_name.trim()) || '未分组';
-    if (!map.has(g)) {
-      map.set(g, []);
-      order.push(g);
-    }
-    map.get(g).push({
-      link: l.url,
-      name: l.name,
-      avatar: l.avatar || '',
-      descr: l.desc || '',
-    });
-  }
-  const groups = order.map((name) => ({
-    class_name: name,
-    class_desc: '',
-    link_list: map.get(name),
-  }));
-  res.json(groups);
+  // ?random=1 随机打乱（对应 Butterfly 友链页 front-matter 的 random: true）
+  const random = req.query.random === '1' || req.query.random === 'true';
+  res.set('cache-control', random ? 'no-store' : 'public, max-age=300');
+  res.json(friends.linkGroups({ random }));
 });
 
 router.get('/api/e/moments.json', (req, res) => {
@@ -177,6 +158,18 @@ router.post('/api/admin/friends/import', requireAdmin, (req, res) => {
   } catch (err) {
     res.status(400).json({ error: err.message || '解析失败' });
   }
+});
+
+// 导出已通过友链：Butterfly link.yml 或同构 JSON（便于迁移/备份回主题）
+router.get('/api/admin/friends/export', requireAdmin, (req, res) => {
+  const format = String(req.query.format || 'yml').toLowerCase() === 'json' ? 'json' : 'yml';
+  const body = friends.exportLinks(format);
+  res.set({
+    'content-type': format === 'json' ? 'application/json; charset=utf-8' : 'text/yaml; charset=utf-8',
+    'content-disposition': `attachment; filename="friend-links.${format}"`,
+    'cache-control': 'no-store',
+  });
+  res.send(body);
 });
 
 router.put('/api/admin/friends/:id', requireAdmin, (req, res) => {

@@ -139,7 +139,13 @@ async function main() {
     const apiNoTok = await req('GET', '/api/t/api?action=overview');
     record('开放接口无令牌被拒', apiNoTok.status === 401 || apiNoTok.status === 403, `HTTP ${apiNoTok.status}`);
 
-    for (const url of ['/api/e/friends.json', '/api/e/moments.json', '/api/e/maintenance.json']) {
+    for (const url of [
+      '/api/e/friends.json',
+      '/api/e/link.json',
+      '/api/e/link.json?random=1',
+      '/api/e/moments.json',
+      '/api/e/maintenance.json',
+    ]) {
       const res = await req('GET', url);
       record(`GET ${url}`, res.status === 200, `HTTP ${res.status}`);
     }
@@ -156,6 +162,7 @@ async function main() {
       ['GET', '/api/admin/notify/channels'],
       ['GET', '/api/admin/maintenance'],
       ['GET', '/api/admin/friends'],
+      ['GET', '/api/admin/friends/export'],
       ['GET', '/api/admin/traffic/overview'],
       ['PUT', '/api/admin/traffic/settings'],
       ['GET', '/api/admin/index'],
@@ -289,6 +296,15 @@ async function main() {
       const res = await req('GET', url, { auth: true });
       record(`GET ${url}（${name}）`, res.status === 200, `HTTP ${res.status}`);
     }
+
+    const expRes = await req('GET', '/api/admin/friends/export?format=yml', { auth: true });
+    const expType = expRes.headers.get('content-type') || '';
+    const expDisp = expRes.headers.get('content-disposition') || '';
+    record(
+      '导出友链 link.yml',
+      expRes.status === 200 && /yaml/.test(expType) && /attachment/.test(expDisp),
+      `HTTP ${expRes.status} ${expType}`
+    );
 
     // 内容自动化：配置校验、周报预览与发送（无渠道时返回可读错误）
     const badIdx = await req('PUT', '/api/admin/index/config', { auth: true, body: { bing_key: 'short' } });

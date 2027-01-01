@@ -46,6 +46,9 @@ test('parseLinkYml: Butterfly 分组结构', () => {
     avatar: 'https://example.com/avatar.png',
     desc: '写代码的，也写诗',
     group: '推荐博客',
+    siteshot: '',
+    tag: '',
+    color: '',
   });
   assert.equal(links[1].group, '推荐博客');
   assert.equal(links[2].group, '框架');
@@ -79,7 +82,16 @@ test('parseLinkYml: 扁平列表、分组映射与 JSON', () => {
     JSON.stringify([{ class_name: 'G', link_list: [{ name: 'J', link: 'https://j.example.com' }] }])
   );
   assert.deepEqual(fromJson, [
-    { name: 'J', url: 'https://j.example.com', avatar: '', desc: '', group: 'G' },
+    {
+      name: 'J',
+      url: 'https://j.example.com',
+      avatar: '',
+      desc: '',
+      group: 'G',
+      siteshot: '',
+      tag: '',
+      color: '',
+    },
   ]);
 });
 
@@ -140,4 +152,88 @@ test('importLinks: 自动去重、待审核与直接通过审核', () => {
   assert.equal(approved[0].name, 'D');
   assert.equal(approved[0].status, 'approved');
   assert.ok(approved[0].reviewed_at);
+});
+
+test('parseLinkYml: 主流主题扩展字段（siteshot / type / color）', () => {
+  const links = parseLinkYml(`
+- class_name: 朋友们
+  class_desc: 常来常往
+  link_list:
+    - name: E
+      link: https://e.example.com
+      avatar: https://e.example.com/a.png
+      descr: 扩展字段
+      siteshot: https://e.example.com/shot.png
+      type: 技术
+      color: '#425AEF'
+`);
+  assert.equal(links.length, 1);
+  assert.equal(links[0].group, '朋友们');
+  assert.equal(links[0].siteshot, 'https://e.example.com/shot.png');
+  assert.equal(links[0].tag, '技术');
+  assert.equal(links[0].color, '#425AEF');
+});
+
+test('导入扩展字段、分组输出与导出一致', () => {
+  const yml = `
+- class_name: 技术圈
+  link_list:
+    - name: F
+      link: https://f.example.com
+      avatar: https://f.example.com/a.png
+      descr: 写前端
+      siteshot: https://f.example.com/shot.png
+      type: 前端
+      color: '#425AEF'
+`;
+  const res = friends.importLinks(yml, { approve: true });
+  assert.equal(res.imported, 1);
+  const f = friends.listLinks('approved').find((l) => l.url === 'https://f.example.com');
+  assert.ok(f);
+  assert.equal(f.group_name, '技术圈');
+  assert.equal(f.siteshot, 'https://f.example.com/shot.png');
+  assert.equal(f.tag, '前端');
+  assert.equal(f.color, '#425AEF');
+
+  const groups = friends.linkGroups();
+  const tech = groups.find((g) => g.class_name === '技术圈');
+  assert.ok(tech);
+  assert.equal(tech.class_desc, '');
+  const item = tech.link_list.find((l) => l.name === 'F');
+  assert.deepEqual(item, {
+    link: 'https://f.example.com',
+    name: 'F',
+    avatar: 'https://f.example.com/a.png',
+    descr: '写前端',
+    siteshot: 'https://f.example.com/shot.png',
+    type: '前端',
+    tag: '前端',
+    color: '#425AEF',
+  });
+
+  // YAML 导出可被自身解析器读回，字段不丢
+  const exported = friends.exportLinks('yml');
+  assert.match(exported, /class_name: '技术圈'/);
+  const back = parseLinkYml(exported).find((l) => l.url === 'https://f.example.com');
+  assert.equal(back.name, 'F');
+  assert.equal(back.group, '技术圈');
+  assert.equal(back.siteshot, 'https://f.example.com/shot.png');
+  assert.equal(back.tag, '前端');
+  assert.equal(back.color, '#425AEF');
+
+  // JSON 导出与 link.json 同构
+  const json = JSON.parse(friends.exportLinks('json'));
+  assert.ok(Array.isArray(json) && json.some((g) => g.class_name === '技术圈'));
+
+  // 随机顺序不丢数据
+  const shuffled = friends.linkGroups({ random: true });
+  const names = shuffled.flatMap((g) => g.link_list.map((l) => l.name));
+  assert.equal(names.length, friends.publicLinks().length);
+  assert.ok(names.includes('F'));
+
+  // 失联天数：当天算 1 天，向上取整
+  const now = Date.now();
+  assert.equal(friends.downDays(null, now), 0);
+  assert.equal(friends.downDays(now, now), 1);
+  assert.equal(friends.downDays(now - 86400000 - 60000, now), 2);
 });

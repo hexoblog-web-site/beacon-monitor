@@ -676,14 +676,18 @@ curl -H "X-Traffic-Token: 令牌" "https://你的统计服务域名/api/t/api?ac
 
 申请接口是 `POST /api/e/friend-apply`，字段 `name` / `url` / `desc` / `avatar` / `email`（后三个可选）。同一站点不能重复提交，同一 IP 十分钟最多 5 次。
 
-**从 link.yml 批量导入**：后台「友情链接」页点「批量导入友链」打开弹窗，在里面上传 `.yml` 文件或直接粘贴内容，支持 Hexo / Butterfly 主题的 `class_name` + `link_list` 结构、扁平列表（每项直接带 `name` / `link` / `avatar` / `descr` / `group`）以及 JSON。未勾选「直接通过审核」时新站点进入待审核队列；已存在的站点 URL 和文件内重复项自动跳过，不会覆盖原有资料；逐条新增仍用右上角「添加友情链接」。导入接口：`POST /api/admin/friends/import`，请求体 `{ "content": "link.yml 文本", "approve": true }`，返回 `{ total, imported, skipped, failed, errors }`。
+**从 link.yml 批量导入**：后台「友情链接」页点「批量导入友链」打开弹窗，在里面上传 `.yml` 文件或直接粘贴内容，支持 Hexo / Butterfly 主题的 `class_name` + `link_list` 结构、扁平列表（每项直接带 `name` / `link` / `avatar` / `descr` / `group`）以及 JSON，并会读取主流主题的扩展字段 `siteshot`（站点截图）、`type` / `tag`（标签）、`color`（品牌色）。未勾选「直接通过审核」时新站点进入待审核队列；已存在的站点 URL 和文件内重复项自动跳过，不会覆盖原有资料；逐条新增仍用右上角「添加友情链接」。导入接口：`POST /api/admin/friends/import`，请求体 `{ "content": "link.yml 文本", "approve": true }`，返回 `{ total, imported, skipped, failed, errors }`。
+
+**导出**：同一排的「导出 link.yml」按分组导出已通过友链为 Butterfly 兼容的 `link.yml`（`GET /api/admin/friends/export?format=yml`，`format=json` 为同构 JSON），可随时迁回静态主题或做备份。编辑弹窗里可以设置分组、标签、站点截图与品牌色；卡片版式友链墙（`data-layout="card"`）会优先用 `siteshot` 当封面，加载失败自动退回首字渐变。
 
 ### 审核与互链检测
 
 后台每条友链后面有「检测」按钮，点一下同时做两件事：
 
-1. **互链检测**：抓对方首页和 `/links` `/friends` `/link`，看有没有出现你的域名。结果显示「已互链 / 未互链 / 未检测」。
+1. **互链检测**：抓对方首页和 `/links` `/friends` `/link` `/friend` `/links.html` `/friends.html`，看有没有出现你的域名。结果显示「已互链 / 未互链 / 未检测」。
 2. **找 RSS**：依次试 `/atom.xml`、`/feed`、`/rss.xml`、`/index.xml`、`/feed.xml`、`/atom`、`/rss`（并行，谁先成功用谁），都不行就去首页 HTML 里找 `<link rel="alternate" type="application/rss+xml">`。
+
+持续无法访问的友链会记录首次失联时间，在列表里显示「已失联 N 天」（当天算 1 天，向上取整），恢复后自动清零。
 
 互链检测只是给你参考，**不会自动拒绝**——有的站友链放在独立页面，检测不到很正常，最终靠你判断。
 
@@ -707,7 +711,7 @@ flink_url: https://status.你的域名/api/e/link.json
 ---
 ```
 
-`/api/e/link.json` 输出的就是 Butterfly `link.yml` 的结构（`[{ class_name, class_desc, link_list: [{ link, name, avatar, descr }] }]`），主题自己渲染，模板一行都不用改。分组标题在后台「站点设置」里填「友链分组名」。
+`/api/e/link.json` 输出的就是 Butterfly `link.yml` 的结构（`[{ class_name, class_desc, link_list: [{ link, name, avatar, descr }] }]`），主题自己渲染，模板一行都不用改。填写了扩展字段时会附带 `siteshot` / `type` / `tag` / `color`（老主题会忽略未知字段）。默认分组的标题与描述在后台「站点设置」里填「默认友链分组标题 / 描述」，对应 `class_name` 与 `class_desc`；接口加 `?random=1` 可随机排序（对应 Butterfly 的 `random: true`）。
 
 > 注意：部分二次开发的主题（例如 mint）把 `flink_url` 改成了**构建期读取站内 JSON**，只认相对路径，远程地址会被忽略并打印一条 warn。遇到这种情况用接法二。
 
@@ -809,7 +813,8 @@ https://status.你的域名/apply
 | 接口 | 内容 |
 | --- | --- |
 | `GET /api/e/friends.json` | 已通过的友链列表（名称、地址、头像、描述） |
-| `GET /api/e/link.json` | 同上，但输出 Butterfly `link.yml` 结构，给主题的 `flink_url` 用 |
+| `GET /api/e/link.json` | 同上，但输出 Butterfly `link.yml` 结构，给主题的 `flink_url` 用；`?random=1` 随机排序 |
+| `GET /api/admin/friends/export?format=yml` | 导出已通过友链为 `link.yml`（需登录；`format=json` 为 JSON） |
 | `GET /api/e/moments.json?per=3&limit=30` | `friends`（卡片数据）+ `posts`（时间流，按时间倒序） |
 
 ### 抓取节奏与状态

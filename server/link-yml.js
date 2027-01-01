@@ -261,6 +261,9 @@ function pushLink(item, group, out) {
     avatar: pick(item, ['avatar', 'img', 'logo', 'icon', 'picture']),
     desc: pick(item, ['descr', 'desc', 'description', 'intro', 'note']),
     group: pick(item, ['group', 'group_name', 'class_name', 'category']) || group || '',
+    siteshot: pick(item, ['siteshot', 'screenshot', 'shot', 'cover']),
+    tag: pick(item, ['type', 'tag', 'label']),
+    color: pick(item, ['color', 'brand', 'theme_color']),
   });
 }
 
@@ -319,7 +322,8 @@ function collect(root, out) {
 
 /**
  * 解析 link.yml 文本，返回统一结构的友链数组：
- * [{ name, url, avatar, desc, group }]
+ * [{ name, url, avatar, desc, group, siteshot, tag, color }]
+ * 后三个字段对应主流主题的扩展项（Butterfly 的 siteshot / type、Solitude 的 tag / color 等）。
  */
 function parseLinkYml(text) {
   const src = String(text == null ? '' : text).replace(/^\uFEFF/, '');

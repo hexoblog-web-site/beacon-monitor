@@ -232,6 +232,8 @@
       'aspect-ratio:16 / 9;overflow:hidden}' +
       '.beacon-flink .flink-list--card .flink-item-cover .flink-item-mark{position:absolute;' +
       'inset:0;font-size:40px}' +
+      '.beacon-flink .flink-list--card .flink-item-cover .flink-item-shot{position:absolute;' +
+      'inset:0;display:block;width:100%;height:100%;object-fit:cover}' +
       '.beacon-flink .flink-list--card .flink-item-body{padding:10px 12px;gap:10px}' +
       '.beacon-flink .flink-list--card .flink-item-avatar{flex-basis:32px;width:32px;height:32px}' +
       '.beacon-flink .flink-list--card .flink-item-desc{display:none}' +
@@ -276,7 +278,11 @@
       'title="' + esc(name + (desc ? ' · ' + desc : '')) + '">' +
       (withCover
         ? '<span class="flink-item-cover" aria-hidden="true">' +
-          '<span class="flink-item-mark">' + mark + '</span></span>'
+          (link.siteshot
+            ? '<img class="flink-item-shot" src="' + esc(absUrl(link.siteshot, href)) + '" alt="" ' +
+              'loading="lazy" decoding="async" referrerpolicy="no-referrer" data-mark="' + esc(mark) + '">'
+            : '<span class="flink-item-mark">' + mark + '</span>') +
+          '</span>'
         : '') +
       '<span class="flink-item-body">' +
       '<span class="flink-item-avatar">' + avatarHtml + '</span>' +
@@ -295,6 +301,20 @@
         this.setAttribute('data-failed', '1');
         var gen = String(this.getAttribute('data-gen') || '').split(',');
         this.src = initialImage(this.getAttribute('data-name'), [gen[0] || '#E6F1FB', gen[1] || '#FBEAF0']);
+      });
+    }
+  }
+
+  function guardCovers(root) {
+    var imgs = root.querySelectorAll('.flink-item-shot');
+    for (var i = 0; i < imgs.length; i += 1) {
+      imgs[i].addEventListener('error', function () {
+        if (this.getAttribute('data-failed')) return;
+        this.setAttribute('data-failed', '1');
+        var span = document.createElement('span');
+        span.className = 'flink-item-mark';
+        span.textContent = this.getAttribute('data-mark') || '';
+        if (this.parentNode) this.parentNode.replaceChild(span, this);
       });
     }
   }
@@ -370,6 +390,7 @@
 
         root.innerHTML = html;
         guardAvatars(root);
+        guardCovers(root);
         if (window.lazyLoadInstance && window.lazyLoadInstance.update) window.lazyLoadInstance.update();
       })
       .catch(function () {

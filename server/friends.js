@@ -72,6 +72,19 @@ CREATE INDEX IF NOT EXISTS idx_friend_post_link ON friend_post (link_id);
   if (!cols.includes('cert_expires_at')) {
     db.exec('ALTER TABLE friend_link ADD COLUMN cert_expires_at INTEGER');
   }
+  // 对齐主流 Hexo 友链主题的扩展字段（Butterfly flexcard / Solitude 等），以及持续失联起始时间
+  if (!cols.includes('siteshot')) {
+    db.exec('ALTER TABLE friend_link ADD COLUMN siteshot TEXT');
+  }
+  if (!cols.includes('tag')) {
+    db.exec('ALTER TABLE friend_link ADD COLUMN tag TEXT');
+  }
+  if (!cols.includes('color')) {
+    db.exec('ALTER TABLE friend_link ADD COLUMN color TEXT');
+  }
+  if (!cols.includes('down_since')) {
+    db.exec('ALTER TABLE friend_link ADD COLUMN down_since INTEGER');
+  }
   // 历史数据：从 note 里的「分组:X」回填（仅处理仍是默认分组的行，幂等可重复执行）
   const rows = db
     .prepare(
@@ -178,6 +191,11 @@ function duplicateError(link) {
   return err;
 }
 
+function normalizeColor(raw) {
+  const v = cleanStr(raw, 16);
+  return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(v) ? v : '';
+}
+
 function normalizeProvided(input) {
   return {
     name: cleanStr(input.name, 40),
@@ -186,6 +204,9 @@ function normalizeProvided(input) {
     email: cleanStr(input.email, 120),
     rss: cleanStr(input.rss, 300),
     group_name: cleanStr(input.group_name, 40),
+    siteshot: cleanStr(input.siteshot, 300),
+    tag: cleanStr(input.tag, 30),
+    color: normalizeColor(input.color),
     note: cleanStr(input.note, 200),
   };
 }
@@ -203,12 +224,16 @@ function mergeIntoLink(id, input) {
     email: v.email || cur.email || null,
     rss: v.rss || cur.rss || null,
     group_name: v.group_name || cur.group_name || '未分组',
+    siteshot: v.siteshot || cur.siteshot || null,
+    tag: v.tag || cur.tag || null,
+    color: v.color || cur.color || null,
     note: v.note || cur.note || null,
   };
   db.prepare(
     `UPDATE friend_link
         SET name = @name, avatar = @avatar, desc = @desc,
-            email = @email, rss = @rss, group_name = @group_name, note = @note
+            email = @email, rss = @rss, group_name = @group_name,
+            siteshot = @siteshot, tag = @tag, color = @color, note = @note
       WHERE id = @id`
   ).run(merged);
   return getLink(id);
@@ -230,6 +255,9 @@ function createLink(input, { overwrite = false } = {}) {
     email: cleanStr(input.email, 120) || null,
     rss: cleanStr(input.rss, 300) || null,
     group_name: cleanStr(input.group_name, 40) || '未分组',
+    siteshot: cleanStr(input.siteshot, 300) || null,
+    tag: cleanStr(input.tag, 30) || null,
+    color: normalizeColor(input.color) || null,
     status: STATUSES.includes(input.status) ? input.status : 'pending',
     note: cleanStr(input.note, 200) || null,
     created_at: Date.now(),
@@ -238,8 +266,10 @@ function createLink(input, { overwrite = false } = {}) {
 
   const info = db
     .prepare(
-      `INSERT INTO friend_link (name, url, avatar, desc, email, rss, group_name, status, note, created_at, reviewed_at)
-       VALUES (@name, @url, @avatar, @desc, @email, @rss, @group_name, @status, @note, @created_at, @reviewed_at)`
+      `INSERT INTO friend_link
+         (name, url, avatar, desc, email, rss, group_name, siteshot, tag, color, status, note, created_at, reviewed_at)
+       VALUES
+         (@name, @url, @avatar, @desc, @email, @rss, @group_name, @siteshot, @tag, @color, @status, @note, @created_at, @reviewed_at)`
     )
     .run(row);
 
@@ -272,6 +302,9 @@ function importLinks(text, { approve = false } = {}) {
           avatar: item.avatar,
           desc: item.desc,
           group_name: item.group,
+          siteshot: item.siteshot,
+          tag: item.tag,
+          color: item.color,
           status,
         },
         { overwrite: false }
@@ -304,13 +337,17 @@ function updateLink(id, input) {
     email: cleanStr(input.email ?? current.email, 120) || null,
     rss: cleanStr(input.rss ?? current.rss, 300) || null,
     group_name: cleanStr(input.group_name ?? current.group_name, 40) || '未分组',
+    siteshot: cleanStr(input.siteshot ?? current.siteshot, 300) || null,
+    tag: cleanStr(input.tag ?? current.tag, 30) || null,
+    color: normalizeColor(input.color ?? current.color) || null,
     note: cleanStr(input.note ?? current.note, 200) || null,
   };
 
   db.prepare(
     `UPDATE friend_link
         SET name = @name, url = @url, avatar = @avatar, desc = @desc,
-            email = @email, rss = @rss, group_name = @group_name, note = @note
+            email = @email, rss = @rss, group_name = @group_name,
+            siteshot = @siteshot, tag = @tag, color = @color, note = @note
       WHERE id = @id`
   ).run(merged);
 
@@ -483,6 +520,16 @@ function stripHost(raw) {
     .toLowerCase();
 }
 
+/** 常见主题的友链页路径（按常见程度排序） */
+const FRIEND_PAGE_PATHS = ['/links/', '/friends/', '/link/', '/friend/', '/links.html', '/friends.html'];
+
+/** 持续失联天数：当天算 1 天，向上取整（与 Friend-Circle-Lite 一致） */
+function downDays(downSince, now = Date.now()) {
+  const since = Number(downSince);
+  if (!since) return 0;
+  return Math.max(1, Math.ceil((now - since) / 86400000));
+}
+
 /** 站点是否存在（首页可访问）+ 首页 / 友链页是否带本站链接 + HTTPS 证书剩余天数；不抓 RSS */
 async function checkSiteAndBackLink(siteUrl, myHost) {
   let origin;
@@ -501,7 +548,7 @@ async function checkSiteAndBackLink(siteUrl, myHost) {
     else if (home.toLowerCase().includes(bare)) out = { site: 'ok', siteError: null, mutual: true };
     else {
       out = { site: 'ok', siteError: null, mutual: false };
-      for (const page of ['/links/', '/friends/', '/link/']) {
+      for (const page of FRIEND_PAGE_PATHS) {
         try {
           const html = await feed.fetchText(origin + page, 7000);
           if (html.toLowerCase().includes(bare)) {
@@ -536,12 +583,15 @@ async function check(id) {
   ]);
 
   const noFeed = found.error && found.code === 'NO_FEED';
+  const now = Date.now();
+  const downSince = site.site === 'ok' ? null : link.down_since || now;
   const patch = {
     id: Number(id),
     mutual: site.mutual === null ? null : site.mutual ? 1 : 0,
-    checked_at: Date.now(),
+    checked_at: now,
     site_state: site.site,
     site_error: site.siteError,
+    down_since: downSince,
     cert_days: site.certDays ?? null,
     cert_expires_at: site.certExpiresAt ?? null,
     rss: found.feedUrl || link.rss || null,
@@ -552,7 +602,7 @@ async function check(id) {
   db.prepare(
     `UPDATE friend_link
         SET mutual = @mutual, checked_at = @checked_at,
-            site_state = @site_state, site_error = @site_error,
+            site_state = @site_state, site_error = @site_error, down_since = @down_since,
             cert_days = @cert_days, cert_expires_at = @cert_expires_at,
             rss = @rss, feed_state = @feed_state, feed_error = @feed_error
       WHERE id = @id`
@@ -583,24 +633,28 @@ async function checkAll() {
   if (checkingAll) return { busy: true };
   checkingAll = true;
   try {
-    const links = db.prepare('SELECT id, name, url FROM friend_link ORDER BY id ASC').all();
+    const links = db.prepare('SELECT id, name, url, down_since FROM friend_link ORDER BY id ASC').all();
     const host = myHost();
     const results = await feed.mapLimit(links, 3, async (link) => {
       const res = await checkSiteAndBackLink(link.url, host);
+      const now = Date.now();
+      const downSince = res.site === 'ok' ? null : link.down_since || now;
       db.prepare(
         `UPDATE friend_link
-            SET mutual = ?, checked_at = ?, site_state = ?, site_error = ?, cert_days = ?, cert_expires_at = ?
+            SET mutual = ?, checked_at = ?, site_state = ?, site_error = ?, down_since = ?,
+                cert_days = ?, cert_expires_at = ?
           WHERE id = ?`
       ).run(
         res.mutual === null ? null : res.mutual ? 1 : 0,
-        Date.now(),
+        now,
         res.site,
         res.siteError,
+        downSince,
         res.certDays ?? null,
         res.certExpiresAt ?? null,
         link.id
       );
-      return { id: link.id, name: link.name, url: link.url, ...res };
+      return { id: link.id, name: link.name, url: link.url, ...res, downSince };
     });
     return {
       total: results.length,
@@ -743,10 +797,86 @@ function trimPosts() {
 function publicLinks() {
   return db
     .prepare(
-      `SELECT name, url, avatar, desc, group_name FROM friend_link
+      `SELECT name, url, avatar, desc, group_name, siteshot, tag, color FROM friend_link
         WHERE status = 'approved' ORDER BY created_at ASC`
     )
     .all();
+}
+
+/** 分组标题 / 描述：未分组（或留空）时用站点设置里的默认分组标题与描述 */
+function groupMeta(group) {
+  const customName = String(getSetting('friend_group_name') || '').trim();
+  const customDesc = String(getSetting('friend_group_desc') || '').trim();
+  const isDefault = !group || group === '未分组';
+  return {
+    name: isDefault && customName ? customName : group || '未分组',
+    desc: isDefault ? customDesc : '',
+  };
+}
+
+/**
+ * 输出 Butterfly link.yml 同构的分组数据（/api/e/link.json 与导出共用）。
+ * 扩展字段 siteshot / type / tag / color 仅在填写时输出，老主题会直接忽略未知字段。
+ */
+function linkGroups({ random = false } = {}) {
+  let links = publicLinks();
+  if (random) {
+    links = links.slice();
+    for (let i = links.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [links[i], links[j]] = [links[j], links[i]];
+    }
+  }
+  const order = [];
+  const map = new Map();
+  for (const l of links) {
+    const g = (l.group_name && l.group_name.trim()) || '未分组';
+    if (!map.has(g)) {
+      map.set(g, []);
+      order.push(g);
+    }
+    const item = { link: l.url, name: l.name, avatar: l.avatar || '', descr: l.desc || '' };
+    if (l.siteshot) item.siteshot = l.siteshot;
+    if (l.tag) {
+      item.type = l.tag;
+      item.tag = l.tag;
+    }
+    if (l.color) item.color = l.color;
+    map.get(g).push(item);
+  }
+  return order.map((g) => {
+    const meta = groupMeta(g);
+    return { class_name: meta.name, class_desc: meta.desc, link_list: map.get(g) };
+  });
+}
+
+/** YAML 单引号字符串转义（不引入第三方依赖） */
+function yamlQuote(raw) {
+  const s = String(raw == null ? '' : raw).replace(/\r?\n/g, ' ').replace(/'/g, "''");
+  return `'${s}'`;
+}
+
+/** 导出已通过友链：format = 'yml'（Butterfly link.yml）或 'json' */
+function exportLinks(format = 'yml') {
+  const groups = linkGroups();
+  if (format === 'json') return JSON.stringify(groups, null, 2);
+
+  const lines = [];
+  for (const g of groups) {
+    lines.push(`- class_name: ${yamlQuote(g.class_name)}`);
+    lines.push(`  class_desc: ${yamlQuote(g.class_desc)}`);
+    lines.push('  link_list:');
+    for (const l of g.link_list) {
+      lines.push(`    - name: ${yamlQuote(l.name)}`);
+      lines.push(`      link: ${yamlQuote(l.link)}`);
+      lines.push(`      avatar: ${yamlQuote(l.avatar)}`);
+      lines.push(`      descr: ${yamlQuote(l.descr)}`);
+      if (l.siteshot) lines.push(`      siteshot: ${yamlQuote(l.siteshot)}`);
+      if (l.type) lines.push(`      type: ${yamlQuote(l.type)}`);
+      if (l.color) lines.push(`      color: ${yamlQuote(l.color)}`);
+    }
+  }
+  return lines.length ? lines.join('\n') + '\n' : '';
 }
 
 function latestPosts(limit = 40, linkId = null) {
@@ -923,6 +1053,9 @@ module.exports = {
   checkAll,
   fetchAll,
   publicLinks,
+  linkGroups,
+  exportLinks,
+  downDays,
   latestPosts,
   postsPage,
   deletePost,
