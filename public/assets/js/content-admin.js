@@ -50,12 +50,17 @@
 
   // ---------- 收录提交 ----------
 
+  let idxSeq = 0;
+
   async function loadIndex() {
+    const seq = ++idxSeq;
     try {
-      state.idx = await api('/api/admin/index');
+      const data = await api('/api/admin/index');
+      if (seq !== idxSeq) return;
+      state.idx = data;
       renderIndex();
     } catch (err) {
-      toast(err.message, true);
+      if (seq === idxSeq) toast(err.message, true);
     }
   }
 
@@ -164,10 +169,12 @@
   }
 
   async function saveIndexConfig(okMsg) {
-    state.idx = await api('/api/admin/index/config', {
+    const data = await api('/api/admin/index/config', {
       method: 'PUT',
       body: indexConfigBody(),
     });
+    idxSeq += 1; // 丢弃保存前发出的旧 loadIndex 响应，避免回填过期值
+    state.idx = data;
     renderIndex();
     toast(okMsg || '收录设置已保存');
   }
@@ -511,4 +518,15 @@
   }
 
   window.BmContentAdmin = { show };
+
+  // 兜底：脚本加载时若收录提交/运营周报面板已经可见（已登录且 hash 指向该面板），自动加载
+  // （刷新时 /api/admin/session 可能先于本脚本返回，admin.js 的 activatePanel 会错过 show()）
+  const boot = () => {
+    const av = $('#adminView');
+    if (!av || av.hidden) return;
+    if (!$('#panel-indexpush').hidden) show('indexpush');
+    else if (!$('#panel-report').hidden) show('report');
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else setTimeout(boot, 0);
 })();
