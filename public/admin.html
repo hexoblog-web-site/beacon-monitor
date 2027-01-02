@@ -8,7 +8,7 @@
   <title>管理后台 · 服务状态</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ctext y='19' font-size='19'%3E%F0%9F%97%BC%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/assets/style/app.css" />
-  <link rel="stylesheet" href="/assets/style/admin.css?v=20270102c" />
+  <link rel="stylesheet" href="/assets/style/admin.css?v=20270102d" />
   <link rel="stylesheet" href="/assets/style/traffic-admin.css" />
 </head>
 <body>
@@ -1076,21 +1076,92 @@
             </div>
           </div>
 
-          <div class="wall-panel wall-hero-panel" style="margin-bottom:0">
-            <div class="wall-hero-grid">
-              <div class="wall-field wall-hero-c6">
-                <label class="wall-label" for="msStyle">选择框</label>
-                <select id="msStyle" class="sgt-select" aria-label="朋友圈列表样式">
-                  <option value="card">卡片三列（当前样式）</option>
-                  <option value="split">双列卡片</option>
-                  <option value="compact">单列紧凑</option>
-                  <option value="minimal">极简列表</option>
-                </select>
-              </div>
-            </div>
+          <div class="ms-grid" id="msGrid" role="radiogroup" aria-label="朋友圈列表样式">
+            <label class="ms-opt" data-ms-style="card">
+              <span class="ms-stage">
+                <span class="ms-card">
+                  <span class="ms-card-title">自建 RSS 阅读器：找回阅读的乐趣（2）</span>
+                  <span class="ms-card-summary">生活不只有代码，还有路上的风景和偶尔慢下来的片刻。</span>
+                  <span class="ms-card-bottom">
+                    <span class="ms-card-avatar">杜</span>
+                    <span class="ms-card-author">杜老师说</span>
+                    <span class="ms-card-time">◆ 2026-12-30</span>
+                  </span>
+                </span>
+              </span>
+              <span class="ms-pick">
+                <input type="radio" name="msStyle" value="card" checked />
+                <span class="ms-pick-name">卡片三列（当前样式）</span>
+              </span>
+            </label>
+
+            <label class="ms-opt" data-ms-style="split">
+              <span class="ms-stage">
+                <span class="ms-cols">
+                  <span class="ms-card">
+                    <span class="ms-card-title">自建 RSS 阅读器：找回阅读的乐趣（2）</span>
+                    <span class="ms-card-summary">生活不只有代码，还有路上的风景。</span>
+                    <span class="ms-card-bottom">
+                      <span class="ms-card-avatar">杜</span>
+                      <span class="ms-card-author">杜老师说</span>
+                      <span class="ms-card-time">◆ 2026-12-30</span>
+                    </span>
+                  </span>
+                  <span class="ms-card">
+                    <span class="ms-card-title">用 Astro 重构博客的记录</span>
+                    <span class="ms-card-summary">记录一次折腾的过程与踩过的坑。</span>
+                    <span class="ms-card-bottom">
+                      <span class="ms-card-avatar">安</span>
+                      <span class="ms-card-author">安知鱼</span>
+                      <span class="ms-card-time">◆ 2026-12-29</span>
+                    </span>
+                  </span>
+                </span>
+              </span>
+              <span class="ms-pick">
+                <input type="radio" name="msStyle" value="split" />
+                <span class="ms-pick-name">双列卡片</span>
+              </span>
+            </label>
+
+            <label class="ms-opt" data-ms-style="compact">
+              <span class="ms-stage">
+                <span class="ms-card">
+                  <span class="ms-card-title">自建 RSS 阅读器：找回阅读的乐趣（2）</span>
+                  <span class="ms-card-summary">生活不只有代码，还有路上的风景和偶尔慢下来的片刻。</span>
+                  <span class="ms-card-bottom">
+                    <span class="ms-card-avatar">杜</span>
+                    <span class="ms-card-author">杜老师说</span>
+                    <span class="ms-card-time">◆ 2026-12-30</span>
+                  </span>
+                </span>
+              </span>
+              <span class="ms-pick">
+                <input type="radio" name="msStyle" value="compact" />
+                <span class="ms-pick-name">单列紧凑</span>
+              </span>
+            </label>
+
+            <label class="ms-opt" data-ms-style="minimal">
+              <span class="ms-stage">
+                <span class="ms-card">
+                  <span class="ms-card-title">自建 RSS 阅读器：找回阅读的乐趣（2）</span>
+                  <span class="ms-card-summary">生活不只有代码，还有路上的风景和偶尔慢下来的片刻。</span>
+                  <span class="ms-card-bottom">
+                    <span class="ms-card-avatar">杜</span>
+                    <span class="ms-card-author">杜老师说</span>
+                    <span class="ms-card-time">◆ 2026-12-30</span>
+                  </span>
+                </span>
+              </span>
+              <span class="ms-pick">
+                <input type="radio" name="msStyle" value="minimal" />
+                <span class="ms-pick-name">极简列表</span>
+              </span>
+            </label>
           </div>
 
-          <p class="sgt-kwhint content-hint" style="padding:0 14px 14px">第一项「卡片三列（当前样式）」为默认样式：标题 + 描述 + 头像作者胶囊 + 时间；切换后点「保存样式」，打开 <a href="/moments" target="_blank" rel="noopener" style="color:#2563eb">在线朋友圈页面</a> 刷新即可看到效果。</p>
+          <p class="sgt-kwhint content-hint" style="padding:0 14px 14px">第一项「卡片三列（当前样式）」为默认样式：标题 + 描述 + 头像作者胶囊 + 时间；点选下方单选按钮后点「保存样式」，打开 <a href="/moments" target="_blank" rel="noopener" style="color:#2563eb">在线朋友圈页面</a> 刷新即可看到效果。</p>
         </div>
 
         <div class="sgt-card">
@@ -2325,7 +2396,7 @@
   </div>
 
   <script src="/assets/js/admin-shared.js"></script>
-  <script src="/assets/js/admin.js?v=20270102e"></script>
+  <script src="/assets/js/admin.js?v=20270102f"></script>
   <script src="/assets/js/traffic-admin.js"></script>
   <script src="/assets/js/content-admin.js"></script>
 </body>

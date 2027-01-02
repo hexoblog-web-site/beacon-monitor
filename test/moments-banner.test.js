@@ -276,10 +276,20 @@ test('后台倒数第一行上方有列表样式选择框，当前样式排第�
   const bannerPos = panel.indexOf('id="momentsBannerCard"');
   assert.ok(stylePos > bannerPos, '列表样式卡片应位于 Banner 卡片之后');
   assert.ok(descPos > stylePos, '列表样式卡片应位于说明卡片之前（倒数第一行上方）');
-  assert.ok(panel.includes('id="msStyle"') && panel.includes('id="msSaveBtn"'), '缺少列表样式选择框或保存按钮');
-  const opts = [...panel.matchAll(/<option value="([a-z]+)">([^<]+)<\/option>/g)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(opts.map((o) => o[0]), ['card', 'split', 'compact', 'minimal']);
-  assert.ok(opts[0][1].includes('当前样式'), '第一项应为当前默认样式');
+  assert.ok(panel.includes('id="msGrid"') && panel.includes('id="msSaveBtn"'), '缺少列表样式选择区或保存按钮');
+  assert.ok(!panel.includes('<select id="msStyle"'), '列表样式应改为预览 + 单选按钮，不再使用下拉框');
+  const radios = [...panel.matchAll(/<input type="radio" name="msStyle" value="([a-z]+)"( checked)?/g)];
+  assert.deepEqual(radios.map((r) => r[1]), ['card', 'split', 'compact', 'minimal']);
+  assert.ok(radios[0][2] === ' checked', '第一项（当前卡片样式）的单选按钮应默认选中');
+  assert.ok(radios.slice(1).every((r) => !r[2]), '其余单选项默认不选中');
+  ['ms-card-title', 'ms-card-summary', 'ms-card-bottom', 'ms-card-avatar', 'ms-card-author', 'ms-card-time'].forEach((cls) =>
+    assert.ok(panel.includes(cls), '预览卡片缺少 ' + cls)
+  );
+  assert.ok(/<input type="radio" name="msStyle" value="card" checked \/>[\s\S]{0,80}卡片三列（当前样式）/.test(panel), '默认样式文字应排第一并在单选下方');
+  const adminCss = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'style', 'admin.css'), 'utf8');
+  ['.ms-grid', '.ms-opt', '.ms-stage', '.ms-pick', '.ms-opt[data-ms-style="split"]', '.ms-opt[data-ms-style="minimal"]'].forEach((sel) =>
+    assert.ok(adminCss.includes(sel), '后台样式缺少 ' + sel)
+  );
   const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'style', 'moments-page.css'), 'utf8');
   ['body[data-mp-style="split"]', 'body[data-mp-style="compact"]', 'body[data-mp-style="minimal"]'].forEach((sel) =>
     assert.ok(css.includes(sel), '缺少样式变体 ' + sel)

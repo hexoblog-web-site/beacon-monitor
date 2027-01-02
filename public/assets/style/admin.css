@@ -1301,6 +1301,126 @@ html[data-theme="dark"] .snippet-code code .tk-p { color: #64748b; }
 .moment-url a:hover { color: var(--brand); text-decoration: underline; }
 .moment-url-empty { color: var(--muted-2); }
 
+/* ---------- 朋友圈列表样式选择：预览卡片 + 下方单选按钮 ---------- */
+.ms-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+  padding: 4px 14px 14px;
+}
+.ms-opt {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  cursor: pointer;
+}
+.ms-stage {
+  display: block;
+  flex: 1;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-soft);
+  transition: border-color .2s, box-shadow .2s;
+}
+.ms-opt:hover .ms-stage { border-color: var(--brand); }
+.ms-opt:has(input:checked) .ms-stage {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-soft);
+}
+.ms-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 122px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+}
+.ms-card-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ms-card-summary {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.ms-card-bottom { display: flex; align-items: center; gap: 8px; margin-top: auto; }
+.ms-card-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--bg-soft);
+  color: var(--muted);
+  font-size: 11px;
+  flex: none;
+}
+.ms-card-author {
+  padding: 4px 8px;
+  border-radius: 20px;
+  background: var(--brand-soft);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ms-card-time {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+/* split：双列卡片 */
+.ms-opt[data-ms-style="split"] .ms-cols { display: flex; gap: 8px; }
+.ms-opt[data-ms-style="split"] .ms-card { flex: 1; min-width: 0; padding: 9px; }
+/* compact：单列紧凑 */
+.ms-opt[data-ms-style="compact"] .ms-card { min-height: 0; gap: 6px; padding: 9px 10px; }
+.ms-opt[data-ms-style="compact"] .ms-card-summary { -webkit-line-clamp: 1; }
+/* minimal：极简列表 */
+.ms-opt[data-ms-style="minimal"] .ms-stage { padding-bottom: 0; }
+.ms-opt[data-ms-style="minimal"] .ms-card {
+  min-height: 0;
+  padding: 8px 2px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.ms-opt[data-ms-style="minimal"] .ms-card-summary { -webkit-line-clamp: 1; }
+
+.ms-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+}
+.ms-pick input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+.ms-opt:has(input:checked) .ms-pick-name { color: var(--brand); font-weight: 600; }
+
 .friend-note {
   font-size: 11.5px;
   color: var(--muted-2);
