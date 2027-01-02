@@ -264,12 +264,17 @@
 
   // ---------- 运营周报 ----------
 
+  let repSeq = 0;
+
   async function loadRep() {
+    const seq = ++repSeq;
     try {
-      state.rep = await api('/api/admin/report');
+      const data = await api('/api/admin/report');
+      if (seq !== repSeq) return;
+      state.rep = data;
       renderRep();
     } catch (err) {
-      toast(err.message, true);
+      if (seq === repSeq) toast(err.message, true);
     }
   }
 
@@ -465,6 +470,7 @@
 
   $('#repSaveBtn').addEventListener('click', async () => {
     try {
+      repSeq += 1;
       state.rep = await api('/api/admin/report/config', {
         method: 'PUT',
         body: {
@@ -493,6 +499,7 @@
       if (r.ok) toast(`周报已发送到 ${r.sent} 个通知渠道`);
       else toast(r.busy ? '正在发送中，请稍候' : r.error || '发送失败', true);
       if (res.overview) {
+        repSeq += 1;
         state.rep = res.overview;
         renderRep();
       }
