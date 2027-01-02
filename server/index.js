@@ -142,8 +142,20 @@ app.use(require('./routes/traffic'));
 app.use(require('./routes/content'));
 
 // ---------- static ----------
-app.use(express.static(PUBLIC_DIR, { extensions: ['html'], maxAge: '5m' }));
-app.get('/admin', (req, res) => res.sendFile(path.join(PUBLIC_DIR, 'admin.html')));
+app.use(
+  express.static(PUBLIC_DIR, {
+    extensions: ['html'],
+    maxAge: '5m',
+    // 后台页面是带登录态的入口，禁止共享缓存（CDN / 代理）缓存页面本身
+    setHeaders(res, filePath) {
+      if (path.basename(filePath) === 'admin.html') res.setHeader('Cache-Control', 'no-store');
+    },
+  })
+);
+app.get('/admin', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.sendFile(path.join(PUBLIC_DIR, 'admin.html'));
+});
 app.get('/healthz', (req, res) => res.json({ ok: true, uptime: process.uptime() }));
 
 app.use((req, res) => {

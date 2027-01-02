@@ -1,6 +1,6 @@
 {
   "name": "beacon-monitor",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Self-hosted uptime monitor & status page with zero-config service discovery",
   "main": "server/index.js",
   "scripts": {
@@ -36,6 +36,6 @@
   "dependencies": {
     "better-sqlite3": "^11.7.0",
     "express": "^4.21.2",
-    "nodemailer": "^6.10.1"
+    "nodemailer": "^11.4.1"
   }
 }
