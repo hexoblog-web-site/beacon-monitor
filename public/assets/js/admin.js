@@ -914,6 +914,10 @@
     button_icon: '',
     button_url: '/apply',
     bg: '',
+    fishing_title: '🎣 钓鱼',
+    fishing_more_text: '全部友链',
+    fishing_more_url: '/apply',
+    pond_title: '🐟 鱼塘',
   };
   let mbBgDraft = '';
   const MOMENTS_BG_DEFAULT_SRC = '/assets/images/moments-banner.jpg';
@@ -951,6 +955,10 @@
     if ($('#mbBtnText')) $('#mbBtnText').value = src.button_text == null ? MOMENTS_BANNER_DEFAULT.button_text : src.button_text;
     if ($('#mbBtnIcon')) $('#mbBtnIcon').value = src.button_icon == null ? '' : src.button_icon;
     if ($('#mbBtnUrl')) $('#mbBtnUrl').value = src.button_url == null ? MOMENTS_BANNER_DEFAULT.button_url : src.button_url;
+    if ($('#mbFishingTitle')) $('#mbFishingTitle').value = src.fishing_title == null ? MOMENTS_BANNER_DEFAULT.fishing_title : src.fishing_title;
+    if ($('#mbFishingMoreText')) $('#mbFishingMoreText').value = src.fishing_more_text == null ? MOMENTS_BANNER_DEFAULT.fishing_more_text : src.fishing_more_text;
+    if ($('#mbFishingMoreUrl')) $('#mbFishingMoreUrl').value = src.fishing_more_url == null ? MOMENTS_BANNER_DEFAULT.fishing_more_url : src.fishing_more_url;
+    if ($('#mbPondTitle')) $('#mbPondTitle').value = src.pond_title == null ? MOMENTS_BANNER_DEFAULT.pond_title : src.pond_title;
     mbBgDraft = src.bg == null ? '' : String(src.bg).trim();
     updateMbBgRow();
   }
@@ -963,6 +971,10 @@
       button_text: String($('#mbBtnText') ? $('#mbBtnText').value : '').trim(),
       button_icon: String($('#mbBtnIcon') ? $('#mbBtnIcon').value : '').trim(),
       button_url: String($('#mbBtnUrl') ? $('#mbBtnUrl').value : '').trim(),
+      fishing_title: String($('#mbFishingTitle') ? $('#mbFishingTitle').value : '').trim(),
+      fishing_more_text: String($('#mbFishingMoreText') ? $('#mbFishingMoreText').value : '').trim(),
+      fishing_more_url: String($('#mbFishingMoreUrl') ? $('#mbFishingMoreUrl').value : '').trim(),
+      pond_title: String($('#mbPondTitle') ? $('#mbPondTitle').value : '').trim(),
       bg: mbBgDraft,
     };
   }

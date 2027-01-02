@@ -1122,6 +1122,13 @@ const MOMENTS_BANNER_DEFAULT = Object.freeze({
   button_url: '/apply',
   /** 背景图：'' 用内置默认图，'none' 不用背景图，其余为 http(s) 链接或站内 / 路径 */
   bg: '',
+  /** 钓鱼区标题（含 emoji）：留空回退默认 */
+  fishing_title: '🎣 钓鱼',
+  /** 钓鱼标题行右侧「全部友链」链接文字与地址 */
+  fishing_more_text: '全部友链',
+  fishing_more_url: '/apply',
+  /** 鱼塘区标题（含 emoji）：留空回退默认 */
+  pond_title: '🐟 鱼塘',
 });
 const MB_KICKER_MAX = 16;
 const MB_TITLE_MAX = 30;
@@ -1129,6 +1136,9 @@ const MB_DESC_MAX = 60;
 const MB_BTN_MAX = 10;
 const MB_URL_MAX = 300;
 const MB_BG_MAX = 600;
+const MB_FISH_TITLE_MAX = 20;
+const MB_FISH_MORE_MAX = 10;
+const MB_POND_TITLE_MAX = 20;
 
 function defaultMomentsBannerConfig() {
   return { ...MOMENTS_BANNER_DEFAULT };
@@ -1168,7 +1178,32 @@ function cleanMomentsBannerConfig(input) {
     }
     bg = bgRaw;
   }
-  return { kicker, title, desc: descRaw, button_text: buttonText, button_icon: buttonIconRaw, button_url: buttonUrl, bg };
+  const linkUrl = (raw, fallback, label) => {
+    const value = raw == null ? fallback : String(raw).trim();
+    if (!value) return fallback;
+    if (value.length > MB_URL_MAX) throw new Error(`${label}不能超过 ${MB_URL_MAX} 个字符`);
+    if (/[\s"'<>\\]/.test(value) || !/^(https?:\/\/[^\s]+|\/[^\s]*|#[^\s]+)$/i.test(value)) {
+      throw new Error(`${label}需为 http(s) 链接、站内 / 开头的路径，或 # 开头的锚点`);
+    }
+    return value;
+  };
+  const fishingTitle = text(src.fishing_title, MB_FISH_TITLE_MAX, MOMENTS_BANNER_DEFAULT.fishing_title, '钓鱼标题');
+  const fishingMoreText = text(src.fishing_more_text, MB_FISH_MORE_MAX, MOMENTS_BANNER_DEFAULT.fishing_more_text, '「全部友链」按钮文字');
+  const fishingMoreUrl = linkUrl(src.fishing_more_url, MOMENTS_BANNER_DEFAULT.fishing_more_url, '「全部友链」链接');
+  const pondTitle = text(src.pond_title, MB_POND_TITLE_MAX, MOMENTS_BANNER_DEFAULT.pond_title, '鱼塘标题');
+  return {
+    kicker,
+    title,
+    desc: descRaw,
+    button_text: buttonText,
+    button_icon: buttonIconRaw,
+    button_url: buttonUrl,
+    bg,
+    fishing_title: fishingTitle,
+    fishing_more_text: fishingMoreText,
+    fishing_more_url: fishingMoreUrl,
+    pond_title: pondTitle,
+  };
 }
 
 function momentsBannerConfig() {

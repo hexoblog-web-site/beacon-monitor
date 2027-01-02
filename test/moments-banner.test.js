@@ -29,6 +29,10 @@ test('momentsBannerConfig: 默认值与参考图一致', () => {
     button_icon: '',
     button_url: '/apply',
     bg: '',
+    fishing_title: '🎣 钓鱼',
+    fishing_more_text: '全部友链',
+    fishing_more_url: '/apply',
+    pond_title: '🐟 鱼塘',
   });
 });
 
@@ -41,10 +45,18 @@ test('saveMomentsBannerConfig: 可自定义并持久化', () => {
     button_icon: '✈',
     button_url: 'https://blog.example.com/friends',
     bg: '/uploads/hero-1234567890abcdef.jpg',
+    fishing_title: '🎣 摸鱼',
+    fishing_more_text: '所有朋友',
+    fishing_more_url: 'https://blog.example.com/friends',
+    pond_title: '🐟 鱼塘群',
   });
   assert.equal(saved.title, '我的朋友圈');
   assert.equal(saved.button_icon, '✈');
   assert.ok(!('avatars' in saved), '朋友圈 Banner 不再有头像走马灯设置');
+  assert.equal(saved.fishing_title, '🎣 摸鱼');
+  assert.equal(saved.fishing_more_text, '所有朋友');
+  assert.equal(saved.fishing_more_url, 'https://blog.example.com/friends');
+  assert.equal(saved.pond_title, '🐟 鱼塘群');
   assert.deepEqual(friends.momentsBannerConfig(), saved);
   assert.notDeepEqual(friends.momentsBannerConfig(), friends.wallConfig());
 });
@@ -58,6 +70,10 @@ test('saveMomentsBannerConfig: 留空回退默认，背景支持 none 与地址�
     button_icon: '',
     button_url: '',
     bg: 'none',
+    fishing_title: '',
+    fishing_more_text: '',
+    fishing_more_url: '',
+    pond_title: '',
   });
   assert.equal(cfg.kicker, '友链');
   assert.equal(cfg.title, '朋友圈');
@@ -66,6 +82,10 @@ test('saveMomentsBannerConfig: 留空回退默认，背景支持 none 与地址�
   assert.equal(cfg.button_url, '/apply');
   assert.equal(cfg.bg, 'none');
   assert.ok(!('avatars' in cfg), '旧数据的 avatars 字段应被忽略');
+  assert.equal(cfg.fishing_title, '🎣 钓鱼');
+  assert.equal(cfg.fishing_more_text, '全部友链');
+  assert.equal(cfg.fishing_more_url, '/apply');
+  assert.equal(cfg.pond_title, '🐟 鱼塘');
 });
 
 test('saveMomentsBannerConfig: 非法输入返回可读错误', () => {
@@ -73,6 +93,10 @@ test('saveMomentsBannerConfig: 非法输入返回可读错误', () => {
   assert.throws(() => friends.saveMomentsBannerConfig({ button_url: 'javascript:alert(1)' }), /按钮链接/);
   assert.throws(() => friends.saveMomentsBannerConfig({ bg: 'javascript:alert(1)' }), /背景图/);
   assert.throws(() => friends.saveMomentsBannerConfig({ button_icon: '12345' }), /按钮图标/);
+  assert.throws(() => friends.saveMomentsBannerConfig({ fishing_more_url: 'javascript:alert(1)' }), /全部友链/);
+  assert.throws(() => friends.saveMomentsBannerConfig({ fishing_title: 'x'.repeat(21) }), /钓鱼标题/);
+  assert.throws(() => friends.saveMomentsBannerConfig({ pond_title: 'x'.repeat(21) }), /鱼塘标题/);
+  assert.throws(() => friends.saveMomentsBannerConfig({ fishing_more_text: 'x'.repeat(11) }), /全部友链/);
 });
 
 test('后台朋友动态页倒数第二行含 Banner 设置卡片，在线朋友圈页面已就位', () => {
@@ -82,7 +106,7 @@ test('后台朋友动态页倒数第二行含 Banner 设置卡片，在线朋友
   const descPos = panel.indexOf('>说明</div>');
   assert.ok(bannerPos > 0, '朋友动态面板缺少 Banner 设置卡片');
   assert.ok(descPos > bannerPos, 'Banner 设置卡片应位于说明卡片之前（倒数第二行）');
-  ['mbBgThumb', 'mbBgEditBtn', 'mbKicker', 'mbTitle', 'mbDesc', 'mbBtnText', 'mbBtnIcon', 'mbBtnUrl', 'mbSaveBtn', 'mbResetBtn'].forEach(
+  ['mbBgThumb', 'mbBgEditBtn', 'mbKicker', 'mbTitle', 'mbDesc', 'mbBtnText', 'mbBtnIcon', 'mbBtnUrl', 'mbFishingTitle', 'mbPondTitle', 'mbFishingMoreText', 'mbFishingMoreUrl', 'mbSaveBtn', 'mbResetBtn'].forEach(
     (id) => assert.ok(panel.includes('id="' + id + '"'), '缺少控件 ' + id)
   );
   const bannerCard = panel.slice(panel.indexOf('id="momentsBannerCard"'), panel.indexOf('id="momentsBannerCard"') + 6000);
@@ -91,6 +115,13 @@ test('后台朋友动态页倒数第二行含 Banner 设置卡片，在线朋友
   const pubJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'js', 'moments-page.js'), 'utf8');
   assert.ok(!pubJs.includes('使用 友链朋友圈 订阅友链最新文章'), '预览演示文案应与默认配置一致，避免出现设置里找不到的文案');
   assert.ok(/desc: '订阅友链最新文章'/.test(pubJs), '演示 Banner 副文案应与后台默认值一致');
+  assert.ok(!pubJs.includes('关于本人'), '演示按钮文案应与后台默认值一致');
+  ['fishingTitle', 'fishingMore', 'pondTitle'].forEach((id) =>
+    assert.ok(fs.readFileSync(path.join(__dirname, '..', 'public', 'moments.html'), 'utf8').includes('id="' + id + '"'), '页面缺少 ' + id)
+  );
+  ['fishing_title', 'fishing_more_text', 'fishing_more_url', 'pond_title'].forEach((k) => {
+    assert.ok(pubJs.includes(k), '页面脚本缺少字段 ' + k);
+  });
 
   const pub = path.join(__dirname, '..', 'public');
   assert.ok(fs.existsSync(path.join(pub, 'moments.html')));

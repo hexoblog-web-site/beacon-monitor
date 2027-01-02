@@ -42,6 +42,10 @@
     button_icon: '',
     button_url: '/apply',
     bg: '',
+    fishing_title: '🎣 钓鱼',
+    fishing_more_text: '全部友链',
+    fishing_more_url: '/apply',
+    pond_title: '🐟 鱼塘',
   };
 
   // 钓鱼文案（取自安知鱼主题 random_friends_post.js）
@@ -187,6 +191,25 @@
       if (!src) src = DEFAULT_BG;
       hero.classList.remove('is-gradient');
       hero.style.background = 'url("' + src.replace(/["\\]/g, '\\$&') + '") left 28% / cover no-repeat';
+    }
+
+    // 钓鱼 / 鱼塘标题与「全部友链」链接
+    var fTitle = $('fishingTitle');
+    if (fTitle) fTitle.textContent = b.fishing_title || DEFAULT_BANNER.fishing_title;
+    var pTitle = $('pondTitle');
+    if (pTitle) pTitle.textContent = b.pond_title || DEFAULT_BANNER.pond_title;
+    var more = $('fishingMore');
+    if (more) {
+      more.textContent = b.fishing_more_text || DEFAULT_BANNER.fishing_more_text;
+      var moreUrl = safeUrl(b.fishing_more_url, DEFAULT_BANNER.fishing_more_url);
+      more.setAttribute('href', moreUrl);
+      if (/^https?:\/\//i.test(moreUrl)) {
+        more.setAttribute('target', '_blank');
+        more.setAttribute('rel', 'noopener');
+      } else {
+        more.removeAttribute('target');
+        more.removeAttribute('rel');
+      }
     }
 
     document.title = (b.title || DEFAULT_BANNER.title) + ' · ' + (b.desc || '订阅友链最新文章');
@@ -799,10 +822,14 @@
         kicker: '友链',
         title: '朋友圈',
         desc: '订阅友链最新文章',
-        button_text: '关于本人',
+        button_text: '友情链接',
         button_icon: '',
         button_url: '/apply',
         bg: '',
+        fishing_title: '🎣 钓鱼',
+        fishing_more_text: '全部友链',
+        fishing_more_url: '/apply',
+        pond_title: '🐟 鱼塘',
       },
       friends: friends,
       posts: posts,
