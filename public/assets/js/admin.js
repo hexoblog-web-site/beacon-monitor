@@ -11,7 +11,7 @@
     monitors: { title: '项目监控', desc: '添加、分组并查看各项服务的实时可用性' },
     stats: { title: '点赞互动', desc: '只负责点赞互动统计：赞、收藏、有用、没用与文章互动明细' },
     traffic: { title: '流量概览', desc: '负责全站流量统计：站点浏览与访客、搜索词监控、关键词词库、会话与访问明细' },
-    friends: { title: '友情链接', desc: '添加、检测友情链接，并对外输出友链数据' },
+    friends: { title: '友链巡检', desc: '添加、检测友情链接，并对外输出友链数据' },
     moments: { title: '朋友动态', desc: '只负责调用友情链接博客的网站内容，聚合成朋友动态' },
     maintenance: { title: '计划维护', desc: '维护期内照常检测，但不再告警，也不计入可用率' },
     notify: { title: '邮件通知', desc: '设置收件邮箱与 SMTP，站点异常、恢复、证书到期和每日流量日报都会发到这个邮箱' },
@@ -61,7 +61,7 @@
       name = 'indexpush';
       if (location.hash === '#content') history.replaceState(null, '', '#indexpush');
     }
-    // 兼容旧书签 #friendinspect：友链巡检已并入「友情链接」
+    // 兼容旧书签 #friendinspect：统一落到「友链巡检」（friends）面板
     if (name === 'friendinspect') {
       name = 'friends';
       if (location.hash === '#friendinspect') history.replaceState(null, '', '#friends');
