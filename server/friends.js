@@ -33,6 +33,7 @@ const WALL_DEFAULT = Object.freeze({
   roam: '周游列国中',
   roam_emoji: '🌍',
   roam_desc: '暂时取不到 RSS，去向成谜',
+  hole_emoji: '👻',
   hole_days: 7,
   hero_kicker: '友情链接',
   hero_title: '与数百名博主无限进步',
@@ -940,6 +941,7 @@ function defaultWallConfig() {
     roam: WALL_DEFAULT.roam,
     roam_emoji: WALL_DEFAULT.roam_emoji,
     roam_desc: WALL_DEFAULT.roam_desc,
+    hole_emoji: WALL_DEFAULT.hole_emoji,
     hole_days: WALL_DEFAULT.hole_days,
     hero_kicker: WALL_DEFAULT.hero_kicker,
     hero_title: WALL_DEFAULT.hero_title,
@@ -996,6 +998,7 @@ function cleanWallConfig(input) {
   if (names.has(roam)) throw new Error('「拿不到 RSS」组名不能和前面的档位重名');
   const roamEmoji = cleanEmoji(src.roam_emoji, WALL_DEFAULT.roam_emoji, '「拿不到 RSS」组');
   const roamDesc = cleanWallDesc(src.roam_desc, WALL_DEFAULT.roam_desc, '「拿不到 RSS」组');
+  const holeEmoji = cleanEmoji(src.hole_emoji, WALL_DEFAULT.hole_emoji, '小黑屋');
   const holeDays = Math.round(Number(src.hole_days));
   if (!Number.isFinite(holeDays) || holeDays < 1 || holeDays > 90) {
     throw new Error('小黑屋天数需在 1–90 之间');
@@ -1042,6 +1045,7 @@ function cleanWallConfig(input) {
     roam,
     roam_emoji: roamEmoji,
     roam_desc: roamDesc,
+    hole_emoji: holeEmoji,
     hole_days: holeDays,
     hero_kicker: heroKicker,
     hero_title: heroTitle,

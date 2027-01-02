@@ -876,77 +876,78 @@
           <div class="wall-block">
             <div class="wall-block-head">
               <div class="wall-block-title">分组阶梯</div>
-              <div class="wall-block-hint">门槛、图标、组名、副文案都可以改成自己的叫法；第 5 档是兜底，门槛固定 0 不可改</div>
+              <div class="wall-block-hint">门槛、图标、组名、副文案都可以改成自己的叫法；第 5 档是兜底，门槛固定 0 不可改；第 6、7 档按状态分：拿不到 RSS 的归第 6 档，连续失联超天数的归第 7 档</div>
             </div>
             <div class="wall-table">
               <div class="wall-row wall-row-head">
                 <span class="wall-c-tier">档次</span>
-                <span class="wall-c-min">近一年发文 ≥</span>
+                <span class="wall-c-min">门槛 / 条件</span>
                 <span class="wall-c-emoji">图标</span>
                 <span class="wall-c-name">组名</span>
                 <span class="wall-c-desc">组标题下副文案（留空不显示）</span>
               </div>
               <div class="wall-tiers" id="wallTiers"></div>
+              <div class="wall-row wall-tier-extra">
+                <span class="wall-c-tier">第 6 档</span>
+                <span class="wall-c-min wall-c-na" title="不按发文数，在线但拿不到 RSS 的站点归入此组">不按发文</span>
+                <input type="text" id="wallRoamEmoji" maxlength="16" class="wall-emoji" placeholder="图标" aria-label="第 6 档图标" />
+                <input type="text" id="wallRoam" maxlength="20" placeholder="组名，如 周游列国中" aria-label="第 6 档组名" />
+                <input type="text" id="wallRoamDesc" maxlength="40" class="wall-desc" placeholder="副文案（留空不显示）" aria-label="第 6 档副文案" />
+              </div>
+              <div class="wall-row wall-tier-extra">
+                <span class="wall-c-tier">第 7 档</span>
+                <span class="wall-hole-inline" title="范围 1–90 天">失联 ≥ <input type="number" id="wallHoleDays" min="1" max="90" step="1" aria-label="连续失联进小黑屋天数" /> 天</span>
+                <input type="text" id="wallHoleEmoji" maxlength="16" class="wall-emoji" placeholder="图标" aria-label="第 7 档图标" />
+                <input type="text" id="wallHoleName" value="小黑屋" readonly title="小黑屋组名固定" aria-label="第 7 档组名" />
+                <input type="text" id="wallHoleDesc" value="未满天数留在原组并标「失联 N 天」" readonly title="连续失联超过设定天数自动移入小黑屋；未满天数留在原组并标「失联 N 天」" aria-label="第 7 档说明" />
+              </div>
             </div>
           </div>
 
-          <div class="wall-panels">
-            <div class="wall-panel">
-              <div class="wall-panel-title">其他分组与小黑屋</div>
-              <div class="wall-field">
-                <label class="wall-label" for="wallRoam">在线但拿不到 RSS</label>
-                <div class="wall-roam-row">
-                  <input type="text" id="wallRoamEmoji" maxlength="16" class="wall-emoji" placeholder="图标" aria-label="拿不到 RSS 组图标" />
-                  <input type="text" id="wallRoam" maxlength="20" class="wall-roam-name" placeholder="组名，如 周游列国中" aria-label="拿不到 RSS 组名" />
-                  <input type="text" id="wallRoamDesc" maxlength="40" class="wall-roam-desc" placeholder="副文案（留空不显示）" aria-label="拿不到 RSS 组副文案" />
+          <div class="wall-panel wall-hero-panel">
+            <div class="wall-panel-title">头图</div>
+            <div class="wall-hero-layout">
+              <div class="wall-hero-side">
+                <div class="wall-bg-row">
+                  <div class="wall-bg-thumb" id="wallBgThumb" aria-hidden="true"></div>
+                  <div class="wall-bg-meta">
+                    <div class="wall-bg-name">背景图片</div>
+                    <div class="wall-bg-now" id="wallBgNow">内置默认背景</div>
+                  </div>
+                  <button class="sgt-btn sgt-btn-sm" id="wallBgEditBtn" type="button">修改图片</button>
+                </div>
+                <label class="wall-switch">
+                  <input type="checkbox" id="wallHeroAvatars" />
+                  <span>显示头像走马灯</span>
+                  <span class="wall-switch-hint">关掉后头图只保留标题和两个按钮</span>
+                </label>
+              </div>
+              <div class="wall-hero-main">
+                <div class="wall-hero-fields">
+                  <div class="wall-field">
+                    <label class="wall-label" for="wallHeroKicker">小字</label>
+                    <input type="text" id="wallHeroKicker" maxlength="16" placeholder="友情链接" aria-label="头图小字" />
+                  </div>
+                  <div class="wall-field">
+                    <label class="wall-label" for="wallHeroTitle">大标题</label>
+                    <input type="text" id="wallHeroTitle" maxlength="30" placeholder="与数百名博主无限进步" aria-label="头图大标题" />
+                  </div>
+                </div>
+                <div class="wall-hero-btns">
+                  <div class="wall-field">
+                    <label class="wall-label" for="wallHeroRandomText">「随机访问」按钮文字</label>
+                    <input type="text" id="wallHeroRandomText" maxlength="10" placeholder="随机访问" aria-label="随机访问按钮文字" />
+                  </div>
+                  <div class="wall-field">
+                    <label class="wall-label" for="wallHeroApplyText">「申请友链」按钮文字</label>
+                    <input type="text" id="wallHeroApplyText" maxlength="10" placeholder="申请友链" aria-label="申请友链按钮文字" />
+                  </div>
+                </div>
+                <div class="wall-field wall-hero-url">
+                  <label class="wall-label" for="wallHeroApplyUrl">申请友链按钮链接</label>
+                  <input type="text" id="wallHeroApplyUrl" maxlength="300" placeholder="留空 = 页内申请表单 / 独立申请页" aria-label="申请友链按钮链接" />
                 </div>
               </div>
-              <div class="wall-hole-row">
-                <label class="wall-label" for="wallHoleDays">连续失联进小黑屋</label>
-                <span class="wall-hole-input"><input type="number" id="wallHoleDays" min="1" max="90" step="1" /> 天</span>
-                <span class="wall-hole-hint">范围 1–90 天；未满天数的站点留在原组并标「失联 N 天」</span>
-              </div>
-            </div>
-
-            <div class="wall-panel">
-              <div class="wall-panel-title">头图</div>
-              <div class="wall-bg-row">
-                <div class="wall-bg-thumb" id="wallBgThumb" aria-hidden="true"></div>
-                <div class="wall-bg-meta">
-                  <div class="wall-bg-name">背景图片</div>
-                  <div class="wall-bg-now" id="wallBgNow">内置默认背景</div>
-                </div>
-                <button class="sgt-btn sgt-btn-sm" id="wallBgEditBtn" type="button">修改图片</button>
-              </div>
-              <div class="wall-hero-fields">
-                <div class="wall-field">
-                  <label class="wall-label" for="wallHeroKicker">小字</label>
-                  <input type="text" id="wallHeroKicker" maxlength="16" placeholder="友情链接" aria-label="头图小字" />
-                </div>
-                <div class="wall-field">
-                  <label class="wall-label" for="wallHeroTitle">大标题</label>
-                  <input type="text" id="wallHeroTitle" maxlength="30" placeholder="与数百名博主无限进步" aria-label="头图大标题" />
-                </div>
-              </div>
-              <div class="wall-hero-btns">
-                <div class="wall-field">
-                  <label class="wall-label" for="wallHeroRandomText">「随机访问」按钮文字</label>
-                  <input type="text" id="wallHeroRandomText" maxlength="10" placeholder="随机访问" aria-label="随机访问按钮文字" />
-                </div>
-                <div class="wall-field">
-                  <label class="wall-label" for="wallHeroApplyText">「申请友链」按钮文字</label>
-                  <input type="text" id="wallHeroApplyText" maxlength="10" placeholder="申请友链" aria-label="申请友链按钮文字" />
-                </div>
-              </div>
-              <div class="wall-field wall-hero-url">
-                <label class="wall-label" for="wallHeroApplyUrl">申请友链按钮链接</label>
-                <input type="text" id="wallHeroApplyUrl" maxlength="300" placeholder="留空 = 页内申请表单 / 独立申请页" aria-label="申请友链按钮链接" />
-              </div>
-              <label class="wall-switch">
-                <input type="checkbox" id="wallHeroAvatars" />
-                <span>显示头像走马灯</span>
-                <span class="wall-switch-hint">关掉后头图只保留标题和两个按钮</span>
-              </label>
             </div>
           </div>
 

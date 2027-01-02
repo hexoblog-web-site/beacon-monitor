@@ -770,6 +770,7 @@
     roam: '周游列国中',
     roam_emoji: '🌍',
     roam_desc: '暂时取不到 RSS，去向成谜',
+    hole_emoji: '👻',
     hole_days: 7,
     hero_kicker: '友情链接',
     hero_title: '与数百名博主无限进步',
@@ -855,6 +856,7 @@
     if ($('#wallRoam')) $('#wallRoam').value = src.roam || FRIEND_WALL_DEFAULT.roam;
     if ($('#wallRoamEmoji')) $('#wallRoamEmoji').value = roamEmoji;
     if ($('#wallRoamDesc')) $('#wallRoamDesc').value = roamDesc;
+    if ($('#wallHoleEmoji')) $('#wallHoleEmoji').value = String(src.hole_emoji == null ? '' : src.hole_emoji).trim() || FRIEND_WALL_DEFAULT.hole_emoji;
     if ($('#wallHoleDays')) $('#wallHoleDays').value = Number(src.hole_days) || FRIEND_WALL_DEFAULT.hole_days;
     if ($('#wallHeroKicker')) $('#wallHeroKicker').value = src.hero_kicker == null ? FRIEND_WALL_DEFAULT.hero_kicker : src.hero_kicker;
     if ($('#wallHeroTitle')) $('#wallHeroTitle').value = src.hero_title == null ? FRIEND_WALL_DEFAULT.hero_title : src.hero_title;
@@ -881,6 +883,7 @@
       roam: String($('#wallRoam') ? $('#wallRoam').value : '').trim(),
       roam_emoji: String($('#wallRoamEmoji') ? $('#wallRoamEmoji').value : '').trim(),
       roam_desc: String($('#wallRoamDesc') ? $('#wallRoamDesc').value : '').trim(),
+      hole_emoji: String($('#wallHoleEmoji') ? $('#wallHoleEmoji').value : '').trim(),
       hole_days: Number($('#wallHoleDays') ? $('#wallHoleDays').value : 7) || 7,
       hero_kicker: String($('#wallHeroKicker') ? $('#wallHeroKicker').value : '').trim(),
       hero_title: String($('#wallHeroTitle') ? $('#wallHeroTitle').value : '').trim(),

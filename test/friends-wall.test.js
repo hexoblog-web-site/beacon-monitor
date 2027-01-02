@@ -38,6 +38,7 @@ test('wallConfig: 默认阶梯', () => {
   assert.equal(cfg.roam, '周游列国中');
   assert.equal(cfg.roam_emoji, '🌍');
   assert.equal(cfg.roam_desc, '暂时取不到 RSS，去向成谜');
+  assert.equal(cfg.hole_emoji, '👻');
   assert.equal(cfg.hole_days, 7);
   assert.equal(cfg.hero_kicker, '友情链接');
   assert.equal(cfg.hero_title, '与数百名博主无限进步');
@@ -60,6 +61,7 @@ test('wallConfig: 可自定义并校验（门槛递减、组名不重复、最�
     roam: '云游四方',
     roam_emoji: '🧳',
     roam_desc: '在外云游中',
+    hole_emoji: '🚪',
     hole_days: 14,
     hero_kicker: '朋友',
     hero_title: '和朋友们一起进步',
@@ -112,12 +114,18 @@ test('wallConfig: 可自定义并校验（门槛递减、组名不重复、最�
   const noEmoji = JSON.parse(JSON.stringify(custom));
   noEmoji.tiers.forEach((t) => delete t.emoji);
   delete noEmoji.roam_emoji;
+  delete noEmoji.hole_emoji;
   const filled = friends.saveWallConfig(noEmoji);
   assert.equal(filled.tiers[0].emoji, '🐴');
   assert.equal(filled.roam_emoji, '🌍');
+  assert.equal(filled.hole_emoji, '👻');
   assert.throws(
     () => friends.saveWallConfig({ ...custom, tiers: [{ ...custom.tiers[0], emoji: '🐴🐴🐴🐴🐴' }, ...custom.tiers.slice(1)] }),
     /最多 4 个字符/
+  );
+  assert.throws(
+    () => friends.saveWallConfig({ ...custom, hole_emoji: '🐴🐴🐴🐴🐴' }),
+    /小黑屋的图标最多 4 个字符/
   );
   // 旧配置没有 desc 字段时回退默认副文案；显式留空则保留空串（不显示）；超 40 字报错
   const noDesc = JSON.parse(JSON.stringify(custom));

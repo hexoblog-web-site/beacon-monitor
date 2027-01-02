@@ -782,16 +782,17 @@ flink_url: https://status.你的域名/api/e/link.json
 
 **全自动分组（按近 365 天发文数）**：不再手填分组，容器也不再需要 `data-group` / `data-order`（旧写法会被忽略）。后端用朋友圈抓取的 RSS 文章按 `published_at` 实数近一年发文量，`/api/e/friends.json` 的 `wall` 下发分组标准，渲染器据此自动分组、排序：
 
-| 组（默认 emoji） | 组标题下的默认副文案 | 默认门槛（近 365 天发文数） |
+| 档位（默认 emoji） | 组标题下的默认副文案 | 默认门槛（近 365 天发文数） |
 | --- | --- | --- |
-| 🐴 生产队的驴 | 劳模级更新，值得常来 | ≥ 20 篇 |
-| ⚙️ 稳定输出中 | 稳定产出，内容常新 | 10–19 篇 |
-| ⚡ 间歇性发作 | 灵感来了就更一篇 | 5–9 篇 |
-| 🧟 诈尸式更新 | 常年潜水，偶尔冒泡 | 1–4 篇 |
-| 🧼 已金盆洗手 | 已经封笔，江湖再见 | 0 篇 |
-| 🌍 周游列国中 | 暂时取不到 RSS，去向成谜 | 站点在线但拿不到 RSS（或 RSS 超过 7 天没抓成功，不能按数据判档） |
+| 第 1 档 🐴 生产队的驴 | 劳模级更新，值得常来 | ≥ 20 篇 |
+| 第 2 档 ⚙️ 稳定输出中 | 稳定产出，内容常新 | 10–19 篇 |
+| 第 3 档 ⚡ 间歇性发作 | 灵感来了就更一篇 | 5–9 篇 |
+| 第 4 档 🧟 诈尸式更新 | 常年潜水，偶尔冒泡 | 1–4 篇 |
+| 第 5 档 🧼 已金盆洗手 | 已经封笔，江湖再见 | 0 篇 |
+| 第 6 档 🌍 周游列国中 | 暂时取不到 RSS，去向成谜 | 不按发文：站点在线但拿不到 RSS（或 RSS 超过 7 天没抓成功） |
+| 第 7 档 👻 小黑屋 | 未满天数留在原组并标「失联 N 天」 | 失联 ≥ 7 天（天数可改 1–90） |
 
-- 门槛、组名、每组 emoji 图标与副文案都在后台「友链巡检 → 友链墙分组标准」里改，默认就是上表这套阶梯，改完博客刷新即生效，不用重新部署。emoji 留空会回退默认图标，单个图标最多 4 个字符；副文案最多 40 个字，留空则只显示组名不显示副文案。
+- 门槛、组名、每组 emoji 图标与副文案都在后台「友链巡检 → 友链墙分组标准」里改，第 6 档（周游列国中）和第 7 档（小黑屋）也按同一张表排列，默认就是上表这套阶梯，改完博客刷新即生效，不用重新部署。emoji 留空会回退默认图标，单个图标最多 4 个字符；副文案最多 40 个字，留空则只显示组名不显示副文案。
 - 组内按发文数从多到少排，同数按最近发文时间从新到旧，再按中文名（中文拼音顺序，英文站名排在中文之后）。
 - **卡片右上角**：可访问的显示测速结果（`<500ms` 绿、`<1500ms` 橙、更慢 红），证明是活链接不是死链；在线但没测过速、还没检测过的不显示角标。
 - **失联**：连续失联未满「小黑屋天数」（默认 7 天）留在原组，角标改成 `失联 N 天`、不再显示旧测速值；**超过 7 天**收进页底折叠的「小黑屋（N）」（只列站名与已失联天数，不放链接），不再占正常分组；恢复后下一轮巡检 `down_since` 清零，自动按发文数回原组重排。
@@ -876,7 +877,7 @@ https://status.你的域名/apply
 
 | 接口 | 内容 |
 | --- | --- |
-| `GET /api/e/friends.json` | 已通过的友链列表（名称、地址、头像、描述，另带 `site_state / speed_ms / down_days / posts_365 / last_post_at / rss_ok` 供前端分组与角标），`wall` 字段是分组标准与头图配置（`tiers[{min,name,emoji,desc}]`、`roam`、`roam_emoji`、`roam_desc`、`hole_days`、`hero_kicker`、`hero_title`、`hero_random_text`、`hero_apply_text`、`hero_apply_url`、`hero_avatars`、`hero_bg`），`fishing` 字段是随机取的友链文章（`[{name,title,url,avatar}]`，最多 40 条，供「🎣 钓鱼」区块用） |
+| `GET /api/e/friends.json` | 已通过的友链列表（名称、地址、头像、描述，另带 `site_state / speed_ms / down_days / posts_365 / last_post_at / rss_ok` 供前端分组与角标），`wall` 字段是分组标准与头图配置（`tiers[{min,name,emoji,desc}]`、`roam`、`roam_emoji`、`roam_desc`、`hole_emoji`、`hole_days`、`hero_kicker`、`hero_title`、`hero_random_text`、`hero_apply_text`、`hero_apply_url`、`hero_avatars`、`hero_bg`），`fishing` 字段是随机取的友链文章（`[{name,title,url,avatar}]`，最多 40 条，供「🎣 钓鱼」区块用） |
 | `GET /api/e/link.json` | 同上，但输出 Butterfly `link.yml` 结构，给主题的 `flink_url` 用；`?random=1` 随机排序 |
 | `GET /api/admin/friends/export?format=yml` | 导出已通过友链为 `link.yml`（需登录；`format=json` 为 JSON） |
 | `GET /api/e/moments.json?per=3&limit=30` | `friends`（卡片数据）+ `posts`（时间流，按时间倒序） |
@@ -1259,7 +1260,7 @@ beacon-monitor/
 | PUT/DELETE | `/api/admin/friends/:id` | 修改 / 删除（连带删文章） |
 | POST | `/api/admin/friends/:id/review` | 审核通过 / 拒绝 |
 | POST | `/api/admin/friends/:id/check` | 互链检测 + 自动发现 RSS（同时记录首页耗时与 HTTP 状态） |
-| GET/PUT | `/api/admin/friends/wall` | 友链墙分组标准（门槛 / 组名 / emoji / 各组副文案 / 周游列国中 / 小黑屋天数）与头图配置（小字 `hero_kicker` ≤16 字、大标题 `hero_title` ≤30 字、「随机访问」按钮文字 `hero_random_text` ≤10 字、「申请友链」按钮文字 `hero_apply_text` ≤10 字、申请链接 `hero_apply_url`（http(s) / `/路径` / `#锚点`，留空跟随页面）、头像走马灯开关 `hero_avatars`、背景图 `hero_bg`），GET 带默认，PUT 校验后保存到 `settings.friend_wall_config` 并经 `/api/e/friends.json` 的 `wall` 下发 |
+| GET/PUT | `/api/admin/friends/wall` | 友链墙分组标准（门槛 / 组名 / emoji / 各组副文案 / 第 6 档周游列国中 / 第 7 档小黑屋图标 `hole_emoji` 与天数 `hole_days`）与头图配置（小字 `hero_kicker` ≤16 字、大标题 `hero_title` ≤30 字、「随机访问」按钮文字 `hero_random_text` ≤10 字、「申请友链」按钮文字 `hero_apply_text` ≤10 字、申请链接 `hero_apply_url`（http(s) / `/路径` / `#锚点`，留空跟随页面）、头像走马灯开关 `hero_avatars`、背景图 `hero_bg`），GET 带默认，PUT 校验后保存到 `settings.friend_wall_config` 并经 `/api/e/friends.json` 的 `wall` 下发 |
 | POST | `/api/admin/friends/wall/hero-bg` | 上传头图背景图（需登录；请求体为 `image/jpeg` / `image/png` / `image/webp` 原始二进制，≤8MB，校验文件头），存到 `DATA_DIR/uploads/hero-<内容哈希>.<ext>`，返回 `{ ok, url, bytes }`（需登录） |
 | GET | `/uploads/hero-<hash>.<jpg\|png\|webp>` | 已上传的头图背景图（公开访问，`Cache-Control: immutable`，按内容哈希天然防缓存） |
 | POST | `/api/admin/friends/speed` | 全部已通过友链测速（只测首页耗时，不改可达 / 互链 / 证书） |

@@ -1,5 +1,5 @@
 /*!
- * Beacon 友链墙 0.12.0 — 渲染后台里的友链，按「近一年发文数」自动分组；
+ * Beacon 友链墙 0.13.0 — 渲染后台里的友链，按「近一年发文数」自动分组；
  * 头图文案（小字 / 大标题 / 两个按钮的文字与申请链接）、头像走马灯开关与头图背景图读后台友链墙配置
  * （wall.hero_kicker / hero_title / hero_random_text / hero_apply_text / hero_apply_url / hero_avatars / hero_bg）；
  * 顶部是安知鱼风头图（背景图 + 渐变遮罩 + 标题 + 随机访问 / 申请友链 + 两排头像滚动墙），下面是「🎣 钓鱼」随机友链文章
@@ -70,6 +70,7 @@
     roam: '周游列国中',
     roam_emoji: '🌍',
     roam_desc: '暂时取不到 RSS，去向成谜',
+    hole_emoji: '👻',
     hole_days: 7,
     hero_kicker: '友情链接',
     hero_title: '与数百名博主无限进步',
@@ -145,6 +146,7 @@
       roam: WALL_DEFAULT.roam,
       roam_emoji: WALL_DEFAULT.roam_emoji,
       roam_desc: WALL_DEFAULT.roam_desc,
+      hole_emoji: WALL_DEFAULT.hole_emoji,
       hole_days: WALL_DEFAULT.hole_days,
       hero_kicker: WALL_DEFAULT.hero_kicker,
       hero_title: WALL_DEFAULT.hero_title,
@@ -175,6 +177,7 @@
     var roamEmoji = String(raw.roam_emoji == null ? '' : raw.roam_emoji).trim() || WALL_DEFAULT.roam_emoji;
     var roamDesc = raw.roam_desc == null ? WALL_DEFAULT.roam_desc : String(raw.roam_desc).replace(/\s+/g, ' ').trim();
     if (roamDesc.length > 40) roamDesc = roamDesc.slice(0, 40);
+    var holeEmoji = String(raw.hole_emoji == null ? '' : raw.hole_emoji).trim() || WALL_DEFAULT.hole_emoji;
     var hole = Math.round(Number(raw.hole_days));
     if (!isFinite(hole) || hole < 1) hole = WALL_DEFAULT.hole_days;
     var heroKicker = raw.hero_kicker == null ? WALL_DEFAULT.hero_kicker : String(raw.hero_kicker).replace(/\s+/g, ' ').trim() || WALL_DEFAULT.hero_kicker;
@@ -196,6 +199,7 @@
       roam: roam,
       roam_emoji: roamEmoji,
       roam_desc: roamDesc,
+      hole_emoji: holeEmoji,
       hole_days: hole,
       hero_kicker: heroKicker,
       hero_title: heroTitle,
@@ -870,7 +874,7 @@
       });
       html +=
         '<details class="flink-hole">' +
-        '<summary>小黑屋<span class="flink-group-count">' + hole.length + '</span></summary>' +
+        '<summary>' + esc(wall.hole_emoji || WALL_DEFAULT.hole_emoji) + '小黑屋<span class="flink-group-count">' + hole.length + '</span></summary>' +
         '<ul class="flink-hole-list">' +
         hole
           .map(function (l) {
@@ -1009,7 +1013,7 @@
   }
 
   window.BeaconFriends = {
-    version: '0.12.0',
+    version: '0.13.0',
     server: SERVER,
     style: detectTheme(),
     defaultWall: WALL_DEFAULT,

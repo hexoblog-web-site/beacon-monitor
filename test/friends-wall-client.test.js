@@ -168,7 +168,7 @@ test('小黑屋：失联超过 hole_days 天的只出现在底部折叠区，不
     ['生产队的驴', 1],
     ['稳定输出中', 1],
   ]);
-  assert.match(html, /<details class="flink-hole"><summary>小黑屋<span class="flink-group-count">1<\/span><\/summary>/);
+  assert.match(html, /<details class="flink-hole"><summary>👻小黑屋<span class="flink-group-count">1<\/span><\/summary>/);
   assert.match(html, /长眠站/);
   assert.match(html, /已失联 9 天/);
   // 长眠站不在正常卡片里
@@ -249,6 +249,7 @@ test('顶部头图：渐变标题、随机访问/申请按钮、两排头像墙�
         tiers: w.defaultWall.tiers.map((t, i) => ({ ...t, emoji: ['①', '②', '③', '④', '⑤'][i] })),
         roam: w.defaultWall.roam,
         roam_emoji: '✈️',
+        hole_emoji: '🔒',
         hole_days: 7,
       },
       links: [...links, link({ name: '洞底', posts_365: 9, site_state: 'down', down_days: 20 })],
@@ -258,6 +259,7 @@ test('顶部头图：渐变标题、随机访问/申请按钮、两排头像墙�
   assert.match(withHole, /<h2 class="flink-group-title">① 生产队的驴/);
   assert.equal((withHole.match(/class="bf-avatar"/g) || []).length, 6);
   assert.ok(withHole.indexOf('洞底') > withHole.indexOf('flink-hole'));
+  assert.match(withHole, /<summary>🔒小黑屋/);
 });
 
 test('「🎣 钓鱼」：随机友链文章与刷新按钮，可按容器参数关掉', () => {

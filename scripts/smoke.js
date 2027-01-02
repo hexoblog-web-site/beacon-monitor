@@ -374,6 +374,7 @@ async function main() {
         wallGetJson.tiers[4]?.min === 0 &&
         wallGetJson.roam_emoji === '🌍' &&
         wallGetJson.roam === '周游列国中' &&
+        wallGetJson.hole_emoji === '👻' &&
         wallGetJson.hole_days === 7,
       `HTTP ${wallGet.status}`
     );
@@ -409,6 +410,7 @@ async function main() {
         pubFriends.wall?.roam === '己' &&
         typeof pubFriends.wall?.tiers?.[0]?.desc === 'string' &&
         typeof pubFriends.wall?.roam_desc === 'string' &&
+        typeof pubFriends.wall?.hole_emoji === 'string' &&
         typeof pubFriends.wall?.hero_bg === 'string' &&
         Array.isArray(pubFriends.fishing) &&
         Array.isArray(pubFriends.links),
