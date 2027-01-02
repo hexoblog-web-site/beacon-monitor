@@ -130,6 +130,12 @@ test('后台朋友动态页倒数第二行含 Banner 设置卡片，在线朋友
   assert.ok(fs.existsSync(path.join(pub, 'moments.html')));
   const adminJs = fs.readFileSync(path.join(pub, 'assets', 'js', 'admin.js'), 'utf8');
   assert.ok(/const MOMENT_PREVIEW_COUNT = 5;/.test(adminJs), '后台友圈文章列表只保留最新 5 条预览');
+  ['<th style="width:52px">头像</th>', '<th>标题</th>', '<th>URL</th>', '<th>站长名称</th>', '<th>时间</th>'].forEach((th) =>
+    assert.ok(panel.includes(th), '友圈文章表格缺少列 ' + th)
+  );
+  ['moment-ava-wrap', 'moment-ava', 'moment-ava-fallback', 'moment-url'].forEach((cls) => {
+    assert.ok(adminJs.includes(cls), '友圈文章行渲染缺少 ' + cls);
+  });
   assert.ok(fs.existsSync(path.join(pub, 'assets', 'js', 'moments-page.js')));
   assert.ok(fs.existsSync(path.join(pub, 'assets', 'style', 'moments-page.css')));
 });
