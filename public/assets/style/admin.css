@@ -1251,7 +1251,17 @@ html[data-theme="dark"] .snippet-code code .tk-p { color: #64748b; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.moment-table { min-width: 860px; }
+.moment-table { min-width: 1000px; }
+
+.moment-desc {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+.moment-desc span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .moment-ava-wrap {
   position: relative;

@@ -2169,16 +2169,24 @@
   function renderMoments(posts) {
     const tbody = $('#momentRows');
     if (!posts.length) {
-      tbody.innerHTML = '<tr><td colspan="6" class="table-empty">还没有抓到文章</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="7" class="table-empty">还没有抓到文章</td></tr>';
       return;
     }
 
     const safeHttp = (raw) => (/^https?:\/\//i.test(String(raw || '').trim()) ? String(raw).trim() : '');
+    const briefDesc = (raw) => {
+      const text = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
+      if (!text) return '';
+      const chars = Array.from(text);
+      return chars.length > 12 ? chars.slice(0, 12).join('') + '…' : text;
+    };
     tbody.innerHTML = posts
       .map((p) => {
         const name = (p.friend && p.friend.name) || '';
         const avatar = safeHttp(p.friend && p.friend.avatar);
         const url = safeHttp(p.url);
+        const descFull = String(p.summary == null ? '' : p.summary).replace(/\s+/g, ' ').trim();
+        const desc = briefDesc(p.summary);
         const initial = esc(name ? Array.from(name)[0] : '?');
         return `
         <tr data-mid="${p.id}">
@@ -2186,6 +2194,7 @@
             avatar ? `<img class="moment-ava" src="${esc(avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''
           }</span></td>
           <td><a class="sgt-kw-link moment-title" href="${esc(url || '#')}" target="_blank" rel="noopener nofollow" title="${esc(p.title)}">${esc(p.title)}</a></td>
+          <td class="moment-desc">${desc ? `<span title="${esc(descFull)}">${esc(desc)}</span>` : '<span class="moment-url-empty">—</span>'}</td>
           <td class="moment-url">${
             url ? `<a href="${esc(url)}" target="_blank" rel="noopener nofollow" title="${esc(url)}">${esc(url)}</a>` : '<span class="moment-url-empty">—</span>'
           }</td>
