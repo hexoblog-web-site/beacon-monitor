@@ -227,12 +227,27 @@ router.put('/api/admin/moments/banner', requireAdmin, (req, res) => {
   }
 });
 
+router.get('/api/admin/moments/style', requireAdmin, (req, res) => {
+  res.set('cache-control', 'no-store');
+  res.json({ style: friends.momentsListStyle() });
+});
+
+router.put('/api/admin/moments/style', requireAdmin, (req, res) => {
+  try {
+    res.set('cache-control', 'no-store');
+    res.json({ style: friends.saveMomentsListStyle((req.body || {}).style) });
+  } catch (err) {
+    res.status(400).json({ error: err.message || '保存失败' });
+  }
+});
+
 router.get('/api/e/moments.json', (req, res) => {
   const perFriend = Math.min(10, Math.max(1, Number(req.query.per) || 3));
   const limit = Math.min(60, Math.max(1, Number(req.query.limit) || 30));
   res.set('cache-control', 'public, max-age=300');
   res.json({
     banner: friends.momentsBannerConfig(),
+    listStyle: friends.momentsListStyle(),
     friends: friends.momentCards({ perFriend, limit }),
     posts: friends.latestPosts(Math.min(100, Math.max(1, Number(req.query.posts) || 40))),
     updatedAt: Date.now(),

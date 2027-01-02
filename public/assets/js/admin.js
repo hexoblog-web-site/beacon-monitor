@@ -135,6 +135,7 @@
       loadFriends(),
       loadMoments(),
       loadMomentsBanner(),
+      loadMomentsStyle(),
       loadMaintenance(),
       loadChannels(),
       loadCert(),
@@ -2151,6 +2152,33 @@
     } catch (err) {
       toast(err.message, true);
     }
+  }
+
+  // 列表样式（在线朋友圈页面「鱼塘」卡片流样式；第一项 card 为当前默认样式）
+  const MOMENTS_LIST_STYLES = ['card', 'split', 'compact', 'minimal'];
+
+  async function loadMomentsStyle() {
+    try {
+      const data = await api('/api/admin/moments/style');
+      const sel = $('#msStyle');
+      if (sel) sel.value = MOMENTS_LIST_STYLES.includes(data && data.style) ? data.style : 'card';
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+
+  if ($('#msSaveBtn')) {
+    $('#msSaveBtn').addEventListener('click', async () => {
+      const sel = $('#msStyle');
+      const style = sel ? sel.value : 'card';
+      try {
+        const saved = await api('/api/admin/moments/style', { method: 'PUT', body: { style } });
+        if (sel) sel.value = MOMENTS_LIST_STYLES.includes(saved && saved.style) ? saved.style : 'card';
+        toast('列表样式已保存');
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
   }
 
   async function loadMoments() {

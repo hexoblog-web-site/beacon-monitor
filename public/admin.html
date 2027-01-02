@@ -1068,6 +1068,31 @@
           <p class="sgt-kwhint content-hint" style="padding:0 14px 14px">文案与按钮留空时自动使用默认值；背景图默认使用内置横图，点「修改图片」可上传自己的图片或填图片链接。保存后打开 <a href="/moments" target="_blank" rel="noopener" style="color:#2563eb">在线朋友圈页面</a> 即可查看效果。</p>
         </div>
 
+        <div class="sgt-card" id="momentsStyleCard">
+          <div class="sgt-card-title">列表样式
+            <small>在线朋友动态页面「鱼塘」卡片流样式</small>
+            <div class="sgt-head-act">
+              <button class="sgt-btn sgt-btn-primary sgt-btn-sm" id="msSaveBtn" type="button">保存样式</button>
+            </div>
+          </div>
+
+          <div class="wall-panel wall-hero-panel" style="margin-bottom:0">
+            <div class="wall-hero-grid">
+              <div class="wall-field wall-hero-c6">
+                <label class="wall-label" for="msStyle">选择框</label>
+                <select id="msStyle" class="sgt-select" aria-label="朋友圈列表样式">
+                  <option value="card">卡片三列（当前样式）</option>
+                  <option value="split">双列卡片</option>
+                  <option value="compact">单列紧凑</option>
+                  <option value="minimal">极简列表</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <p class="sgt-kwhint content-hint" style="padding:0 14px 14px">第一项「卡片三列（当前样式）」为默认样式：标题 + 描述 + 头像作者胶囊 + 时间；切换后点「保存样式」，打开 <a href="/moments" target="_blank" rel="noopener" style="color:#2563eb">在线朋友圈页面</a> 刷新即可看到效果。</p>
+        </div>
+
         <div class="sgt-card">
           <div class="sgt-card-title">说明</div>
           <div class="sgt-kwhint" style="margin:0">全站引入脚本与朋友动态页面容器的接入代码统一在侧边栏「博客接入 → 点赞互动 / 朋友动态」中复制；没提供 RSS 的站点会标灰，不会反复重试，抓取失败会标红并写明原因。在线朋友圈页面地址为 <code>/moments</code>，顶部 Banner 与动态流均从本页设置和已抓取的友链文章实时读取。</div>
@@ -2300,7 +2325,7 @@
   </div>
 
   <script src="/assets/js/admin-shared.js"></script>
-  <script src="/assets/js/admin.js?v=20270102d"></script>
+  <script src="/assets/js/admin.js?v=20270102e"></script>
   <script src="/assets/js/traffic-admin.js"></script>
   <script src="/assets/js/content-admin.js"></script>
 </body>

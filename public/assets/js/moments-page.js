@@ -9,6 +9,8 @@
   var API = '/api/e/moments.json';
   var API_ARTICLES = '/api/e/moments/articles';
   var PREVIEW = /\/static-html\//.test(location.pathname) || location.protocol === 'file:';
+  // 列表样式：第一项为默认卡片样式（与后台「列表样式」选择框保持一致）
+  var LIST_STYLES = ['card', 'split', 'compact', 'minimal'];
   var PAGE_SIZE = 12;
   var SCROLL_AHEAD = 320;
   var SCROLL_AHEAD_FAST = 900;
@@ -746,6 +748,9 @@
     state.friends.forEach(function (f) {
       if (f && f.name) state.friendUrls[f.name] = safeUrl(f.url, '');
     });
+    var style = String(data.listStyle || '').trim();
+    if (LIST_STYLES.indexOf(style) < 0) style = LIST_STYLES[0];
+    document.body.setAttribute('data-mp-style', style);
     renderBanner();
   }
 
@@ -834,6 +839,7 @@
       friends: friends,
       posts: posts,
       updatedAt: now,
+      listStyle: 'card',
     };
   }
 

@@ -484,6 +484,50 @@ body.mp-show-overlay { overflow: hidden; }
   padding-right: 6px;
   font-size: 12px;
 }
+/* ---------- 列表样式：后台「列表样式」选择框，body[data-mp-style] ---------- */
+/* split：双列卡片 */
+body[data-mp-style="split"] .moment-item { width: 50%; }
+@media (max-width: 768px) {
+  body[data-mp-style="split"] .moment-item { width: 100%; }
+}
+/* compact：单列紧凑 */
+body[data-mp-style="compact"] .moment-item { width: 100%; }
+body[data-mp-style="compact"] .moment-item .moment-card {
+  min-height: 0;
+  padding: .8rem 1rem;
+}
+body[data-mp-style="compact"] .moment-item .moment-card .moment-summary {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+  margin-bottom: 8px;
+}
+body[data-mp-style="compact"] .moment-item .moment-card .moment-bottom .moment-avatar {
+  width: 20px;
+  height: 20px;
+}
+/* minimal：极简列表 */
+body[data-mp-style="minimal"] .moment-item { width: 100%; }
+body[data-mp-style="minimal"] .moment-item .moment-card {
+  min-height: 0;
+  margin: 0 8px;
+  padding: 12px 4px;
+  border: 0;
+  border-bottom: var(--style-border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+body[data-mp-style="minimal"] .moment-item .moment-card:hover {
+  transform: none;
+  box-shadow: none;
+  border-bottom-color: var(--anzhiyu-main);
+}
+body[data-mp-style="minimal"] .moment-item .moment-card .moment-summary {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+  margin-bottom: 8px;
+}
+
 @keyframes moment-card-enter {
   0% { opacity: 0; transform: translate3d(0, 18px, 0) scale(.985); filter: blur(6px); }
   55% { filter: blur(0); }

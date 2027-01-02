@@ -257,6 +257,38 @@ test('滚动加载特效升级：骨架屏、错峰入场、空闲预取、进�
   assert.ok(prefersReducedMotion(css), '应声明减少动态效果时禁用新动效');
 });
 
+test('列表样式：默认卡片样式，可保存切换，非法值报错', () => {
+  assert.equal(friends.momentsListStyle(), 'card');
+  assert.equal(friends.saveMomentsListStyle('minimal'), 'minimal');
+  assert.equal(friends.momentsListStyle(), 'minimal');
+  assert.equal(friends.saveMomentsListStyle('card'), 'card');
+  assert.equal(friends.momentsListStyle(), 'card');
+  assert.throws(() => friends.saveMomentsListStyle('unknown'), /列表样式/);
+  assert.throws(() => friends.saveMomentsListStyle(''), /列表样式/);
+  assert.equal(friends.momentsListStyle(), 'card');
+});
+
+test('后台倒数第一行上方有列表样式选择框，当前样式排第一', () => {
+  const admin = fs.readFileSync(path.join(__dirname, '..', 'public', 'admin.html'), 'utf8');
+  const panel = admin.slice(admin.indexOf('id="panel-moments"'), admin.indexOf('id="panel-settings"'));
+  const stylePos = panel.indexOf('id="momentsStyleCard"');
+  const descPos = panel.indexOf('>说明</div>');
+  const bannerPos = panel.indexOf('id="momentsBannerCard"');
+  assert.ok(stylePos > bannerPos, '列表样式卡片应位于 Banner 卡片之后');
+  assert.ok(descPos > stylePos, '列表样式卡片应位于说明卡片之前（倒数第一行上方）');
+  assert.ok(panel.includes('id="msStyle"') && panel.includes('id="msSaveBtn"'), '缺少列表样式选择框或保存按钮');
+  const opts = [...panel.matchAll(/<option value="([a-z]+)">([^<]+)<\/option>/g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(opts.map((o) => o[0]), ['card', 'split', 'compact', 'minimal']);
+  assert.ok(opts[0][1].includes('当前样式'), '第一项应为当前默认样式');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'style', 'moments-page.css'), 'utf8');
+  ['body[data-mp-style="split"]', 'body[data-mp-style="compact"]', 'body[data-mp-style="minimal"]'].forEach((sel) =>
+    assert.ok(css.includes(sel), '缺少样式变体 ' + sel)
+  );
+  const pageJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'js', 'moments-page.js'), 'utf8');
+  assert.ok(pageJs.includes("setAttribute('data-mp-style'"), '页面应按接口 listStyle 切换样式');
+  assert.ok(pageJs.includes("var LIST_STYLES = ['card', 'split', 'compact', 'minimal']"), '页面样式白名单应与后台一致');
+});
+
 function prefersReducedMotion(css) {
   const i = css.indexOf('@media (prefers-reduced-motion: reduce)');
   if (i < 0) return false;

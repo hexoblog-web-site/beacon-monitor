@@ -1222,6 +1222,24 @@ function saveMomentsBannerConfig(input) {
   return cfg;
 }
 
+// 在线朋友圈页面「鱼塘」列表样式：第一项为当前默认卡片样式
+const MOMENTS_LIST_STYLES = Object.freeze(['card', 'split', 'compact', 'minimal']);
+const MOMENTS_LIST_STYLE_DEFAULT = 'card';
+
+function momentsListStyle() {
+  const raw = String(getSetting('friend_moments_list_style') || '').trim();
+  return MOMENTS_LIST_STYLES.includes(raw) ? raw : MOMENTS_LIST_STYLE_DEFAULT;
+}
+
+function saveMomentsListStyle(style) {
+  const value = String(style == null ? '' : style).trim();
+  if (!MOMENTS_LIST_STYLES.includes(value)) {
+    throw new Error('列表样式只能为 ' + MOMENTS_LIST_STYLES.join(' / '));
+  }
+  setSetting('friend_moments_list_style', value);
+  return value;
+}
+
 /** 分组标题 / 描述：未分组（或留空）时用站点设置里的默认分组标题与描述 */
 function groupMeta(group) {
   const customName = String(getSetting('friend_group_name') || '').trim();
@@ -1534,6 +1552,8 @@ module.exports = {
   saveWallConfig,
   momentsBannerConfig,
   saveMomentsBannerConfig,
+  momentsListStyle,
+  saveMomentsListStyle,
   exportLinks,
   downDays,
   latestPosts,
