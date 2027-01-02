@@ -11,7 +11,7 @@
   var API_COVER = '/api/e/moments/cover';
   var PREVIEW = /\/static-html\//.test(location.pathname) || location.protocol === 'file:';
   // 列表样式：第一项为默认卡片样式，第二项 list 为 thyuu.com 风格图文列表（与后台「列表样式」单选一致）
-  var LIST_STYLES = ['card', 'list', 'split', 'compact', 'minimal'];
+  var LIST_STYLES = ['card', 'list'];
   var PAGE_SIZE = 12;
   var SCROLL_AHEAD = 320;
   var SCROLL_AHEAD_FAST = 900;

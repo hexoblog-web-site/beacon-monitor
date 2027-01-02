@@ -259,8 +259,8 @@ test('滚动加载特效升级：骨架屏、错峰入场、空闲预取、进�
 
 test('列表样式：默认卡片样式，可保存切换，非法值报错', () => {
   assert.equal(friends.momentsListStyle(), 'card');
-  assert.equal(friends.saveMomentsListStyle('minimal'), 'minimal');
-  assert.equal(friends.momentsListStyle(), 'minimal');
+  assert.equal(friends.saveMomentsListStyle('list'), 'list');
+  assert.equal(friends.momentsListStyle(), 'list');
   assert.equal(friends.saveMomentsListStyle('card'), 'card');
   assert.equal(friends.momentsListStyle(), 'card');
   assert.throws(() => friends.saveMomentsListStyle('unknown'), /列表样式/);
@@ -279,7 +279,7 @@ test('后台倒数第一行上方有列表样式选择框，当前样式排第�
   assert.ok(panel.includes('id="msGrid"') && panel.includes('id="msSaveBtn"'), '缺少列表样式选择区或保存按钮');
   assert.ok(!panel.includes('<select id="msStyle"'), '列表样式应改为预览 + 单选按钮，不再使用下拉框');
   const radios = [...panel.matchAll(/<input type="radio" name="msStyle" value="([a-z]+)"( checked)?/g)];
-  assert.deepEqual(radios.map((r) => r[1]), ['card', 'list', 'split', 'compact', 'minimal']);
+  assert.deepEqual(radios.map((r) => r[1]), ['card', 'list']);
   assert.ok(radios[0][2] === ' checked', '第一项（当前卡片样式）的单选按钮应默认选中');
   assert.ok(radios.slice(1).every((r) => !r[2]), '其余单选项默认不选中');
   ['ms-card-title', 'ms-card-summary', 'ms-card-bottom', 'ms-card-avatar', 'ms-card-author', 'ms-card-time'].forEach((cls) =>
@@ -287,16 +287,20 @@ test('后台倒数第一行上方有列表样式选择框，当前样式排第�
   );
   assert.ok(/<input type="radio" name="msStyle" value="card" checked \/>[\s\S]{0,80}卡片三列（当前样式）/.test(panel), '默认样式文字应排第一并在单选下方');
   const adminCss = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'style', 'admin.css'), 'utf8');
-  ['.ms-grid', '.ms-opt', '.ms-stage', '.ms-pick', '.ms-opt[data-ms-style="split"]', '.ms-opt[data-ms-style="minimal"]'].forEach((sel) =>
+  ['.ms-grid', '.ms-opt', '.ms-stage', '.ms-pick'].forEach((sel) =>
     assert.ok(adminCss.includes(sel), '后台样式缺少 ' + sel)
   );
+  ['split', 'compact', 'minimal'].forEach((old) => {
+    assert.ok(!panel.includes('data-ms-style="' + old + '"'), '后台应删除旧样式选项 ' + old);
+    assert.ok(!adminCss.includes('data-ms-style="' + old + '"'), '后台应删除旧样式预览 CSS ' + old);
+  });
   const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'style', 'moments-page.css'), 'utf8');
-  ['body[data-mp-style="split"]', 'body[data-mp-style="compact"]', 'body[data-mp-style="minimal"]'].forEach((sel) =>
-    assert.ok(css.includes(sel), '缺少样式变体 ' + sel)
-  );
+  ['split', 'compact', 'minimal'].forEach((old) => {
+    assert.ok(!css.includes('body[data-mp-style="' + old + '"]'), '页面应删除旧样式 CSS ' + old);
+  });
   const pageJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'js', 'moments-page.js'), 'utf8');
   assert.ok(pageJs.includes("setAttribute('data-mp-style'"), '页面应按接口 listStyle 切换样式');
-  assert.ok(pageJs.includes("var LIST_STYLES = ['card', 'list', 'split', 'compact', 'minimal']"), '页面样式白名单应与后台一致');
+  assert.ok(pageJs.includes("var LIST_STYLES = ['card', 'list']"), '页面样式白名单应与后台一致');
 });
 
 test('feed 封面解析：enclosure / media:content / 正文 img 都能取出封面图', () => {
@@ -369,13 +373,13 @@ test('列表样式第二项：thyuu 风格图文列表（后台预览、页面�
 
   // 后台：图文列表排在第二项，带对应预览卡片
   const radios = [...admin.matchAll(/<input type="radio" name="msStyle" value="([a-z]+)"( checked)?/g)];
-  assert.deepEqual(radios.map((r) => r[1]), ['card', 'list', 'split', 'compact', 'minimal']);
+  assert.deepEqual(radios.map((r) => r[1]), ['card', 'list']);
   assert.ok(radios[1][2] !== ' checked', '第二项默认不选中');
   assert.ok(admin.includes('data-ms-style="list"'), '后台缺少图文列表预览卡片');
   ['class="ms-ty"', 'ms-ty-head', 'ms-ty-title', 'ms-ty-desc', 'ms-ty-thumb', 'ms-ty-go', '图文列表（thyuu 风格）'].forEach((cls) =>
     assert.ok(admin.includes(cls), '后台图文列表预览缺少 ' + cls)
   );
-  assert.ok(adminJs.includes("['card', 'list', 'split', 'compact', 'minimal']"), '后台样式白名单应按顺序包含 list');
+  assert.ok(adminJs.includes("MOMENTS_LIST_STYLES = ['card', 'list']"), '后台样式白名单应按顺序包含 list');
   assert.ok(adminCss.includes('.ms-opt[data-ms-style="list"] .ms-ty'), '缺少图文列表预览样式');
 
   // 服务端白名单
@@ -384,7 +388,7 @@ test('列表样式第二项：thyuu 风格图文列表（后台预览、页面�
   assert.equal(friends.saveMomentsListStyle('card'), 'card');
 
   // 页面脚本模板与样式
-  assert.ok(js.includes("var LIST_STYLES = ['card', 'list', 'split', 'compact', 'minimal']"), '页面样式白名单应与后台一致');
+  assert.ok(js.includes("var LIST_STYLES = ['card', 'list']"), '页面样式白名单应与后台一致');
   ['ml-head', 'ml-author', 'ml-date', 'ml-go', 'moment-main', 'ml-thumb', 'ml-thumb-ph', 'is-empty', 'API_COVER', '/api/e/moments/cover', 'sk-thumb'].forEach((m) =>
     assert.ok(js.includes(m), '列表卡片脚本缺少 ' + m)
   );

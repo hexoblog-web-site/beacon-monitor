@@ -1239,7 +1239,7 @@ function saveMomentsBannerConfig(input) {
 }
 
 // 在线朋友圈页面「鱼塘」列表样式：第一项为当前默认卡片样式，第二项为 thyuu 风格图文列表
-const MOMENTS_LIST_STYLES = Object.freeze(['card', 'list', 'split', 'compact', 'minimal']);
+const MOMENTS_LIST_STYLES = Object.freeze(['card', 'list']);
 const MOMENTS_LIST_STYLE_DEFAULT = 'card';
 
 function momentsListStyle() {

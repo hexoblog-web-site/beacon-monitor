@@ -2155,7 +2155,7 @@
   }
 
   // 列表样式（在线朋友圈页面「鱼塘」卡片流样式；第一项 card 为当前默认样式，第二项 list 为 thyuu 风格图文列表）
-  const MOMENTS_LIST_STYLES = ['card', 'list', 'split', 'compact', 'minimal'];
+  const MOMENTS_LIST_STYLES = ['card', 'list'];
 
   function currentMomentsStyle() {
     const picked = document.querySelector('input[name="msStyle"]:checked');

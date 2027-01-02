@@ -1470,25 +1470,6 @@ html[data-theme="dark"] .snippet-code code .tk-p { color: #64748b; }
     radial-gradient(circle at 72% 26%, rgba(255, 255, 255, .55) 0 18%, transparent 19%),
     linear-gradient(140deg, #f3e6da 0%, #d8bfa8 55%, #a98f7d 100%);
 }
-/* split：双列卡片 */
-.ms-opt[data-ms-style="split"] .ms-cols { display: flex; gap: 8px; }
-.ms-opt[data-ms-style="split"] .ms-card { flex: 1; min-width: 0; padding: 9px; }
-/* compact：单列紧凑 */
-.ms-opt[data-ms-style="compact"] .ms-card { min-height: 0; gap: 6px; padding: 9px 10px; }
-.ms-opt[data-ms-style="compact"] .ms-card-summary { -webkit-line-clamp: 1; }
-/* minimal：极简列表 */
-.ms-opt[data-ms-style="minimal"] .ms-stage { padding-bottom: 0; }
-.ms-opt[data-ms-style="minimal"] .ms-card {
-  min-height: 0;
-  padding: 8px 2px 10px;
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-.ms-opt[data-ms-style="minimal"] .ms-card-summary { -webkit-line-clamp: 1; }
-
 .ms-pick {
   display: flex;
   align-items: center;
