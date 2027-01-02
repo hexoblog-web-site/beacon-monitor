@@ -318,7 +318,8 @@ function parseIndexNowResponse(res) {
 }
 
 async function submitBaidu(urls, site, token) {
-  const endpoint = `${BAIDU_ENDPOINT()}?site=${encodeURIComponent(site.origin)}&token=${encodeURIComponent(token)}`;
+  // 百度要求 site 原样传站点地址，做 URL 编码会返回 400 site init fail
+  const endpoint = `${BAIDU_ENDPOINT()}?site=${site.origin}&token=${encodeURIComponent(token)}`;
   const markOk = db.prepare("UPDATE index_url SET baidu_state = 'ok', baidu_at = ?, baidu_error = ? WHERE url = ?");
   const markFail = db.prepare("UPDATE index_url SET baidu_state = 'fail', baidu_at = ?, baidu_error = ? WHERE url = ?");
   const now = Date.now();

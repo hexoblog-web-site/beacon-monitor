@@ -124,7 +124,7 @@ test('首次扫描记为 baseline 不提交；新 URL 自动提交到百度与 I
 
   assert.equal(calls.baidu.length, 1);
   assert.deepEqual(calls.baidu[0].urls, [`http://127.0.0.1:${port}/2027/01/post-3/`]);
-  assert.match(calls.baidu[0].query, /site=http%3A%2F%2F127\.0\.0\.1/);
+  assert.match(calls.baidu[0].query, /site=http:\/\/127\.0\.0\.1/);
   assert.equal(calls.indexnow.length, 1);
   assert.deepEqual(calls.indexnow[0].urlList, [`http://127.0.0.1:${port}/2027/01/post-3/`]);
   assert.equal(calls.indexnow[0].host, '127.0.0.1');
@@ -248,6 +248,6 @@ test('多站点隔离：只统计并提交当前站点的记录，切换站点�
   assert.deepEqual(calls.baidu[calls.baidu.length - 1].urls, [`${localOrigin}/local-2/`]);
   assert.deepEqual(calls.indexnow[calls.indexnow.length - 1].urlList, [`${localOrigin}/local-2/`]);
   assert.equal(calls.indexnow[calls.indexnow.length - 1].host, 'localhost');
-  assert.match(calls.baidu[calls.baidu.length - 1].query, /site=http%3A%2F%2Flocalhost/);
+  assert.match(calls.baidu[calls.baidu.length - 1].query, /site=http:\/\/localhost/);
   assert.equal(indexPush.overview().counts.total, 2);
 });
