@@ -147,6 +147,24 @@ CREATE INDEX IF NOT EXISTS idx_friend_post_link ON friend_post (link_id);
   if (!cols.includes('final_url')) {
     db.exec('ALTER TABLE friend_link ADD COLUMN final_url TEXT');
   }
+  // 行业标准 33 字段补齐：排序权重、来源标记、最后更新时间
+  // 老数据回填：weight=0（不改变原有排序），source=manual（历史数据无法区分来源），
+  // updated_at 取 reviewed_at，没有审核记录则取 created_at。
+  if (!cols.includes('weight')) {
+    db.exec('ALTER TABLE friend_link ADD COLUMN weight INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!cols.includes('source')) {
+    db.exec("ALTER TABLE friend_link ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'");
+  }
+  if (!cols.includes('updated_at')) {
+    db.exec('ALTER TABLE friend_link ADD COLUMN updated_at INTEGER');
+    db.exec(
+      'UPDATE friend_link SET updated_at = COALESCE(reviewed_at, created_at) WHERE updated_at IS NULL'
+    );
+  }
+  db.exec(
+    'CREATE INDEX IF NOT EXISTS idx_friend_link_weight ON friend_link (weight DESC, created_at DESC)'
+  );
   // 历史数据：从 note 里的「分组:X」回填（仅处理仍是默认分组的行，幂等可重复执行）
   const rows = db
     .prepare(
@@ -204,6 +222,20 @@ if (!postCols.includes('cover_checked_at')) {
 }
 
 const STATUSES = ['pending', 'approved', 'rejected'];
+/** 友链来源：后台手动新增 / 公开申请 / link.yml 批量导入 */
+const LINK_SOURCES = ['manual', 'apply', 'import'];
+const WEIGHT_LIMIT = 1000000;
+
+function normalizeWeight(raw) {
+  const n = typeof raw === 'string' ? Number(raw.trim()) : Number(raw);
+  if (!Number.isFinite(n)) throw new Error('排序权重需为数字');
+  return Math.max(-WEIGHT_LIMIT, Math.min(WEIGHT_LIMIT, Math.round(n)));
+}
+
+function normalizeSource(raw, fallback = 'manual') {
+  const v = String(raw == null ? '' : raw).trim().toLowerCase();
+  return LINK_SOURCES.includes(v) ? v : LINK_SOURCES.includes(fallback) ? fallback : 'manual';
+}
 
 // ---------- 通用 ----------
 
@@ -241,15 +273,21 @@ function myHost() {
 
 let listByStatusStmt, listAllStmt, getStmt, getByUrlStmt, insertLinkStmt;
 function prepareFriendStmts() {
-  listByStatusStmt = db.prepare('SELECT * FROM friend_link WHERE status = ? ORDER BY created_at DESC');
-  listAllStmt = db.prepare('SELECT * FROM friend_link ORDER BY created_at DESC');
+  listByStatusStmt = db.prepare(
+    'SELECT * FROM friend_link WHERE status = ? ORDER BY weight DESC, created_at DESC, id DESC'
+  );
+  listAllStmt = db.prepare(
+    'SELECT * FROM friend_link ORDER BY weight DESC, created_at DESC, id DESC'
+  );
   getStmt = db.prepare('SELECT * FROM friend_link WHERE id = ?');
   getByUrlStmt = db.prepare('SELECT * FROM friend_link WHERE url = ?');
   insertLinkStmt = db.prepare(
     `INSERT INTO friend_link
-       (name, url, avatar, desc, email, rss, group_name, siteshot, tag, color, status, note, created_at, reviewed_at)
+       (name, url, avatar, desc, email, rss, group_name, siteshot, tag, color, status, note,
+        weight, source, created_at, reviewed_at, updated_at)
      VALUES
-       (@name, @url, @avatar, @desc, @email, @rss, @group_name, @siteshot, @tag, @color, @status, @note, @created_at, @reviewed_at)`
+       (@name, @url, @avatar, @desc, @email, @rss, @group_name, @siteshot, @tag, @color, @status, @note,
+        @weight, @source, @created_at, @reviewed_at, @updated_at)`
   );
 }
 
@@ -286,6 +324,10 @@ function normalizeProvided(input) {
     tag: cleanStr(input.tag, 30),
     color: normalizeColor(input.color),
     note: cleanStr(input.note, 200),
+    weight:
+      input.weight === undefined || input.weight === null || input.weight === ''
+        ? null
+        : normalizeWeight(input.weight),
   };
 }
 
@@ -306,18 +348,21 @@ function mergeIntoLink(id, input) {
     tag: v.tag || cur.tag || null,
     color: v.color || cur.color || null,
     note: v.note || cur.note || null,
+    weight: v.weight == null ? cur.weight || 0 : v.weight,
+    updated_at: Date.now(),
   };
   db.prepare(
     `UPDATE friend_link
         SET name = @name, avatar = @avatar, desc = @desc,
             email = @email, rss = @rss, group_name = @group_name,
-            siteshot = @siteshot, tag = @tag, color = @color, note = @note
+            siteshot = @siteshot, tag = @tag, color = @color, note = @note,
+            weight = @weight, updated_at = @updated_at
       WHERE id = @id`
   ).run(merged);
   return getLink(id);
 }
 
-function createLink(input, { overwrite = false } = {}) {
+function createLink(input, { overwrite = false, source = 'manual' } = {}) {
   const url = normalizeSiteUrl(input.url);
   const existing = getByUrlStmt.get(url);
   if (existing) {
@@ -325,6 +370,7 @@ function createLink(input, { overwrite = false } = {}) {
     return mergeIntoLink(existing.id, input);
   }
 
+  const now = Date.now();
   const row = {
     name: cleanStr(input.name, 40) || new URL(url).host,
     url,
@@ -338,8 +384,14 @@ function createLink(input, { overwrite = false } = {}) {
     color: normalizeColor(input.color) || null,
     status: STATUSES.includes(input.status) ? input.status : 'pending',
     note: cleanStr(input.note, 200) || null,
-    created_at: Date.now(),
-    reviewed_at: input.status === 'approved' ? Date.now() : null,
+    weight:
+      input.weight === undefined || input.weight === null || input.weight === ''
+        ? 0
+        : normalizeWeight(input.weight),
+    source: normalizeSource(source, input.source),
+    created_at: now,
+    reviewed_at: input.status === 'approved' ? now : null,
+    updated_at: now,
   };
 
   const info = insertLinkStmt.run(row);
@@ -393,12 +445,12 @@ function importLinks(text, { approve = false } = {}) {
             desc: item.desc,
             group_name: item.group,
             siteshot: item.siteshot,
-            tag: item.tag,
-            color: item.color,
-            status,
-          },
-          { overwrite: false }
-        );
+          tag: item.tag,
+          color: item.color,
+          status,
+        },
+        { overwrite: false, source: 'import' }
+      );
         result.imported += 1;
       } catch (err) {
         if (err && err.code === 'DUPLICATE') {
@@ -440,13 +492,20 @@ function updateLink(id, input) {
     tag: cleanStr(input.tag ?? current.tag, 30) || null,
     color: normalizeColor(input.color ?? current.color) || null,
     note: cleanStr(input.note ?? current.note, 200) || null,
+    // 0 是合法的「取消置顶权重」，只有未传 / 空串才沿用原值
+    weight:
+      input.weight === undefined || input.weight === null || input.weight === ''
+        ? current.weight || 0
+        : normalizeWeight(input.weight),
+    updated_at: Date.now(),
   };
 
   db.prepare(
     `UPDATE friend_link
         SET name = @name, url = @url, avatar = @avatar, desc = @desc,
             email = @email, rss = @rss, group_name = @group_name,
-            siteshot = @siteshot, tag = @tag, color = @color, note = @note
+            siteshot = @siteshot, tag = @tag, color = @color, note = @note,
+            weight = @weight, updated_at = @updated_at
       WHERE id = @id`
   ).run(merged);
 
@@ -535,10 +594,12 @@ function apply(input, { ipHash, overwrite = false } = {}) {
     : 0;
   if (recent >= 3) throw new Error('提交太频繁，请一小时后再试');
 
+  const now = Date.now();
   const info = db
     .prepare(
-      `INSERT INTO friend_link (name, url, avatar, desc, email, rss, ip_hash, status, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
+      `INSERT INTO friend_link
+         (name, url, avatar, desc, email, rss, ip_hash, status, weight, source, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0, 'apply', ?, ?)`
     )
     .run(
       name,
@@ -548,7 +609,8 @@ function apply(input, { ipHash, overwrite = false } = {}) {
       email || null,
       rss,
       ipHash || null,
-      Date.now()
+      now,
+      now
     );
 
   return { kind: 'new', link: getLink(info.lastInsertRowid) };
@@ -605,13 +667,15 @@ function applyUpdate(id) {
     rss: keep(u.rss, target.rss) || null,
     group_name: target.group_name || '未分组',
     note: target.note || null,
+    updated_at: Date.now(),
   };
 
   db.transaction(() => {
     db.prepare(
       `UPDATE friend_link
           SET name = @name, avatar = @avatar, desc = @desc,
-              email = @email, rss = @rss, group_name = @group_name, note = @note
+              email = @email, rss = @rss, group_name = @group_name, note = @note,
+              updated_at = @updated_at
         WHERE id = @id`
     ).run(merged);
     db.prepare('DELETE FROM friend_link_update WHERE id = ?').run(Number(id));
@@ -636,9 +700,10 @@ function review(id, status, note) {
 
   // 不传 note（undefined / null）时保留原备注；传空字符串表示清空
   const nextNote = note == null ? link.note || null : cleanStr(note, 200) || null;
+  const now = Date.now();
   db.prepare(
-    'UPDATE friend_link SET status = ?, note = ?, reviewed_at = ? WHERE id = ?'
-  ).run(status, nextNote, Date.now(), Number(id));
+    'UPDATE friend_link SET status = ?, note = ?, reviewed_at = ?, updated_at = ? WHERE id = ?'
+  ).run(status, nextNote, now, now, Number(id));
 
   return getLink(id);
 }
@@ -957,7 +1022,7 @@ function publicLinks() {
   const since = now - WALL_YEAR_MS;
   const rows = db
     .prepare(
-      `SELECT l.name, l.url, l.avatar, l.desc, l.group_name, l.siteshot, l.tag, l.color,
+      `SELECT l.name, l.url, l.avatar, l.desc, l.group_name, l.siteshot, l.tag, l.color, l.weight,
               l.site_state, l.speed_ms, l.speed_at, l.down_since,
               l.feed_state, l.feed_fetched_at,
               COALESCE(p.n, 0) AS posts_365, p.last_post_at
@@ -969,7 +1034,7 @@ function publicLinks() {
             GROUP BY link_id
          ) p ON p.link_id = l.id
         WHERE l.status = 'approved'
-        ORDER BY l.created_at ASC, l.id ASC`
+        ORDER BY l.weight DESC, l.created_at ASC, l.id ASC`
     )
     .all(since);
   return rows.map((l) => {
@@ -985,6 +1050,7 @@ function publicLinks() {
       siteshot: l.siteshot,
       tag: l.tag,
       color: l.color,
+      weight: Number(l.weight) || 0,
       site_state: down ? 'down' : ok ? 'ok' : '',
       speed_ms: ok && l.speed_at ? l.speed_ms ?? null : null,
       down_days: down ? downDays(l.down_since, now) : 0,

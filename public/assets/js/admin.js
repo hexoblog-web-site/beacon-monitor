@@ -673,6 +673,7 @@
     approved: '已通过',
     rejected: '已拒绝',
   };
+  const FRIEND_SOURCE_LABELS = { manual: '手动添加', apply: '公开申请', import: '批量导入' };
   const FRIEND_ABN_ORDER = ['无法访问', '未互链', '证书临期', 'RSS 抓取失败'];
   let friendFilter = 'all';
   let friendListTotal = 0;
@@ -1276,7 +1277,10 @@
     const tbody = $('#friendRows');
     const order = { pending: 0, approved: 1, rejected: 2 };
     const allList = [...friends].sort(
-      (a, b) => (order[a.status] ?? 3) - (order[b.status] ?? 3) || b.created_at - a.created_at
+      (a, b) =>
+        (order[a.status] ?? 3) - (order[b.status] ?? 3) ||
+        (Number(b.weight) || 0) - (Number(a.weight) || 0) ||
+        b.created_at - a.created_at
     );
 
     // 统计各筛选数量 + 已通过友情链接的异常原因
@@ -1373,7 +1377,11 @@
                 Math.ceil((Date.now() - Number(f.down_since)) / 86400000)
               )} 天</div>`
             : '';
-        const metaLine = [f.group_name && f.group_name !== '未分组' ? f.group_name : '', f.tag || '']
+        const metaLine = [
+          f.group_name && f.group_name !== '未分组' ? f.group_name : '',
+          f.tag || '',
+          FRIEND_SOURCE_LABELS[f.source] || '',
+        ]
           .filter(Boolean)
           .join(' · ');
         const issues = friendIssues(f);
@@ -1900,6 +1908,7 @@
     $('#friendTag').value = link ? link.tag || '' : '';
     $('#friendShot').value = link ? link.siteshot || '' : '';
     $('#friendColor').value = link ? link.color || '' : '';
+    if ($('#friendWeight')) $('#friendWeight').value = link && link.weight != null ? link.weight : 0;
     const groupList = $('#friendGroupList');
     if (groupList) {
       const groups = [...new Set(friends.map((f) => f.group_name).filter((g) => g && g !== '未分组'))];
@@ -1945,6 +1954,7 @@
       tag: $('#friendTag').value.trim(),
       siteshot: $('#friendShot').value.trim(),
       color: $('#friendColor').value.trim(),
+      weight: $('#friendWeight') ? $('#friendWeight').value.trim() : '',
     };
 
     const btn = $('#friendSaveBtn');

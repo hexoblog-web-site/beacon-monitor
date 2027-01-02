@@ -2196,6 +2196,10 @@
             <span>品牌色（可选）</span>
             <input type="text" id="friendColor" maxlength="9" placeholder="#425AEF" />
           </label>
+          <label class="field">
+            <span>排序权重（越大越靠前，默认 0）</span>
+            <input type="number" id="friendWeight" step="1" min="-1000000" max="1000000" placeholder="0" />
+          </label>
         </div>
         <div class="editor-actions">
           <button class="btn" type="button" data-fclose>取消</button>
@@ -2356,7 +2360,7 @@
 
   <script src="/assets/js/admin-shared.js"></script>
   <script src="/assets/js/image-tools.js?v=20270102a"></script>
-  <script src="/assets/js/admin.js?v=20270102k"></script>
+  <script src="/assets/js/admin.js?v=20270102l"></script>
   <script src="/assets/js/traffic-admin.js"></script>
   <script src="/assets/js/content-admin.js"></script>
 </body>
