@@ -8,7 +8,7 @@
  */
 
 const crypto = require('crypto');
-const { db, getSetting } = require('./db');
+const { db, getSetting, setSetting } = require('./db');
 const feed = require('./feed');
 const probe = require('./link-probe');
 const { parseLinkYml } = require('./link-yml');
@@ -16,6 +16,23 @@ const { parseLinkYml } = require('./link-yml');
 const POST_PER_FRIEND = 20;
 const POST_TOTAL = 500;
 const FETCH_CONCURRENCY = 3;
+/** 公开友链墙分档用的时间窗口：近 365 天发文数 */
+const WALL_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
+/** RSS 数据超过 7 天没抓成功：不算活跃度，归「拿不到 RSS」组 */
+const FEED_FRESH_MS = 7 * 24 * 60 * 60 * 1000;
+const WALL_TIER_COUNT = 5;
+/** 友链墙分档默认值（后台「友链巡检 → 友链墙分组标准」可改） */
+const WALL_DEFAULT = Object.freeze({
+  tiers: Object.freeze([
+    Object.freeze({ min: 20, name: '生产队的驴' }),
+    Object.freeze({ min: 10, name: '稳定输出中' }),
+    Object.freeze({ min: 5, name: '间歇性发作' }),
+    Object.freeze({ min: 1, name: '诈尸式更新' }),
+    Object.freeze({ min: 0, name: '已金盆洗手' }),
+  ]),
+  roam: '周游列国中',
+  hole_days: 7,
+});
 /** 巡检并发：站点探测会连带翻友链页，并发太高容易触发对方限流反被判不可达 */
 const CHECK_CONCURRENCY = 2;
 
@@ -810,11 +827,15 @@ function trimPosts() {
       ) WHERE rn > ${POST_PER_FRIEND}
     );
   `);
+  // 全局上限跟随已通过友链数量放宽：每个站都留得下 POST_PER_FRIEND 篇，
+  // 否则全局裁剪会把低频站的文章挤没，导致友链墙「近 365 天发文数」被低估、误分档
+  const approved = db.prepare("SELECT COUNT(*) AS n FROM friend_link WHERE status = 'approved'").get().n;
+  const totalCap = Math.max(POST_TOTAL, approved * POST_PER_FRIEND);
   db.exec(`
     DELETE FROM friend_post WHERE id NOT IN (
       SELECT id FROM friend_post
       ORDER BY COALESCE(published_at, fetched_at) DESC
-      LIMIT ${POST_TOTAL}
+      LIMIT ${totalCap}
     );
   `);
 }
@@ -822,20 +843,110 @@ function trimPosts() {
 // ---------- 对外读 ----------
 
 /**
- * 对外友链（申请页站点墙用）。
- * 只暴露「在线 / 失联 / 未检测」三元状态，不外泄 site_error、互链、证书等站长运维信息。
+ * 对外友链（申请页站点墙、博客友链墙用）。
+ * 不暴露 site_error、互链、证书等站长运维信息；速度、连续失联天数、近一年发文数
+ * 是友链墙分组/角标要用的公开可见信息，以派生字段形式给出（下划线原字段不外泄）。
  */
 function publicLinks() {
-  return db
+  const now = Date.now();
+  const since = now - WALL_YEAR_MS;
+  const rows = db
     .prepare(
-      `SELECT name, url, avatar, desc, group_name, siteshot, tag, color, site_state FROM friend_link
-        WHERE status = 'approved' ORDER BY created_at ASC`
+      `SELECT l.name, l.url, l.avatar, l.desc, l.group_name, l.siteshot, l.tag, l.color,
+              l.site_state, l.speed_ms, l.speed_at, l.down_since,
+              l.feed_state, l.feed_fetched_at,
+              COALESCE(p.n, 0) AS posts_365, p.last_post_at
+         FROM friend_link l
+         LEFT JOIN (
+           SELECT link_id, COUNT(*) AS n, MAX(published_at) AS last_post_at
+             FROM friend_post
+            WHERE published_at IS NOT NULL AND published_at >= ?
+            GROUP BY link_id
+         ) p ON p.link_id = l.id
+        WHERE l.status = 'approved'
+        ORDER BY l.created_at ASC, l.id ASC`
     )
-    .all()
-    .map((l) => ({
-      ...l,
-      site_state: l.site_state === 'down' ? 'down' : l.site_state === 'ok' ? 'ok' : '',
-    }));
+    .all(since);
+  return rows.map((l) => {
+    const down = l.site_state === 'down';
+    const ok = l.site_state === 'ok';
+    const fresh = Boolean(l.feed_fetched_at) && now - l.feed_fetched_at <= FEED_FRESH_MS;
+    return {
+      name: l.name,
+      url: l.url,
+      avatar: l.avatar,
+      desc: l.desc,
+      group_name: l.group_name,
+      siteshot: l.siteshot,
+      tag: l.tag,
+      color: l.color,
+      site_state: down ? 'down' : ok ? 'ok' : '',
+      speed_ms: ok && l.speed_at ? l.speed_ms ?? null : null,
+      down_days: down ? downDays(l.down_since, now) : 0,
+      posts_365: Number(l.posts_365) || 0,
+      last_post_at: l.last_post_at || null,
+      rss_ok: l.feed_state !== 'none' && fresh,
+    };
+  });
+}
+
+// ---------- 友链墙分组标准（后台可改，博客友链墙按此分组） ----------
+
+function defaultWallConfig() {
+  return {
+    tiers: WALL_DEFAULT.tiers.map((t) => ({ ...t })),
+    roam: WALL_DEFAULT.roam,
+    hole_days: WALL_DEFAULT.hole_days,
+  };
+}
+
+function cleanWallConfig(input) {
+  const src = input && typeof input === 'object' ? input : {};
+  const tiersIn = Array.isArray(src.tiers) ? src.tiers : [];
+  if (tiersIn.length !== WALL_TIER_COUNT) throw new Error(`分组标准需要正好 ${WALL_TIER_COUNT} 档`);
+  const tiers = [];
+  const names = new Set();
+  for (let i = 0; i < WALL_TIER_COUNT; i += 1) {
+    const t = tiersIn[i] && typeof tiersIn[i] === 'object' ? tiersIn[i] : {};
+    const name = String(t.name == null ? '' : t.name).trim();
+    if (!name) throw new Error(`第 ${i + 1} 档的组名不能为空`);
+    if (name.length > 20) throw new Error(`第 ${i + 1} 档的组名不能超过 20 个字`);
+    if (names.has(name)) throw new Error(`组名重复：${name}`);
+    names.add(name);
+    const min = Math.round(Number(t.min));
+    if (!Number.isFinite(min) || min < 0 || min > 9999) throw new Error(`第 ${i + 1} 档的门槛需在 0–9999 之间`);
+    if (i === WALL_TIER_COUNT - 1 && min !== 0) throw new Error('最后一档的门槛固定为 0 篇（兜底档）');
+    tiers.push({ min, name });
+  }
+  for (let i = 0; i < WALL_TIER_COUNT - 1; i += 1) {
+    if (tiers[i].min <= tiers[i + 1].min) {
+      throw new Error('门槛要从上到下依次变小（第 1 档 > 第 2 档 > … > 最后一档 = 0）');
+    }
+  }
+  const roam = String(src.roam == null ? '' : src.roam).trim() || WALL_DEFAULT.roam;
+  if (roam.length > 20) throw new Error('「拿不到 RSS」组名不能超过 20 个字');
+  if (names.has(roam)) throw new Error('「拿不到 RSS」组名不能和前面的档位重名');
+  const holeDays = Math.round(Number(src.hole_days));
+  if (!Number.isFinite(holeDays) || holeDays < 1 || holeDays > 90) {
+    throw new Error('小黑屋天数需在 1–90 之间');
+  }
+  return { tiers, roam, hole_days: holeDays };
+}
+
+function wallConfig() {
+  const raw = getSetting('friend_wall_config');
+  if (!raw) return defaultWallConfig();
+  try {
+    return cleanWallConfig(JSON.parse(raw));
+  } catch {
+    return defaultWallConfig();
+  }
+}
+
+function saveWallConfig(input) {
+  const cfg = cleanWallConfig(input);
+  setSetting('friend_wall_config', JSON.stringify(cfg));
+  return cfg;
 }
 
 /** 分组标题 / 描述：未分组（或留空）时用站点设置里的默认分组标题与描述 */
@@ -1090,6 +1201,8 @@ module.exports = {
   fetchAll,
   publicLinks,
   linkGroups,
+  wallConfig,
+  saveWallConfig,
   exportLinks,
   downDays,
   latestPosts,

@@ -736,9 +736,10 @@
 
   async function loadFriends() {
     try {
-      const [data, ins] = await Promise.all([
+      const [data, ins, wall] = await Promise.all([
         api('/api/admin/friends'),
         api('/api/admin/friend-inspect').catch(() => null),
+        api('/api/admin/friends/wall').catch(() => null),
       ]);
       friends = data.links || [];
       pendingUpdates = data.updates || [];
@@ -750,10 +751,68 @@
       if (siteHint) siteHint.hidden = !!friendSiteUrl;
       renderFriendStats(data.stats || {});
       renderInspectCard(ins);
+      renderWallCard(wall);
       renderFriends();
     } catch (err) {
       toast(err.message, true);
     }
+  }
+
+  // 友链墙分组标准（后台可改，默认阶梯与 server/friends.js 的 WALL_DEFAULT 保持一致）
+  const FRIEND_WALL_DEFAULT = {
+    tiers: [
+      { min: 20, name: '生产队的驴' },
+      { min: 10, name: '稳定输出中' },
+      { min: 5, name: '间歇性发作' },
+      { min: 1, name: '诈尸式更新' },
+      { min: 0, name: '已金盆洗手' },
+    ],
+    roam: '周游列国中',
+    hole_days: 7,
+  };
+
+  function renderWallCard(cfg) {
+    const box = $('#wallTiers');
+    if (!box) return;
+    const src =
+      cfg && Array.isArray(cfg.tiers) && cfg.tiers.length === FRIEND_WALL_DEFAULT.tiers.length
+        ? cfg
+        : FRIEND_WALL_DEFAULT;
+    box.innerHTML = src.tiers
+      .map((t, i) => {
+        const last = i === src.tiers.length - 1;
+        return (
+          `<label class="wall-tier"><span class="wall-tier-lead">第 ${i + 1} 档 · 近一年 ≥</span>` +
+          `<input type="number" id="wallMin${i}" min="0" max="9999" step="1" value="${Math.max(0, Math.round(Number(t.min) || 0))}"${last ? ' readonly' : ''}>` +
+          `<span class="wall-tier-unit">篇</span><span class="wall-tier-arrow">→</span>` +
+          `<input type="text" id="wallName${i}" maxlength="20" value="${esc(String(t.name || ''))}" placeholder="组名">` +
+          `</label>`
+        );
+      })
+      .join('');
+    if ($('#wallRoam')) $('#wallRoam').value = src.roam || FRIEND_WALL_DEFAULT.roam;
+    if ($('#wallHoleDays')) $('#wallHoleDays').value = Number(src.hole_days) || FRIEND_WALL_DEFAULT.hole_days;
+  }
+
+  function collectWallForm() {
+    const tiers = [];
+    for (let i = 0; i < FRIEND_WALL_DEFAULT.tiers.length; i += 1) {
+      tiers.push({
+        min: Number($(`#wallMin${i}`) ? $(`#wallMin${i}`).value : 0),
+        name: String($(`#wallName${i}`) ? $(`#wallName${i}`).value : '').trim(),
+      });
+    }
+    return {
+      tiers,
+      roam: String($('#wallRoam') ? $('#wallRoam').value : '').trim(),
+      hole_days: Number($('#wallHoleDays') ? $('#wallHoleDays').value : 7) || 7,
+    };
+  }
+
+  async function saveWallConfig(cfg, okMsg) {
+    const saved = await api('/api/admin/friends/wall', { method: 'PUT', body: cfg });
+    renderWallCard(saved);
+    toast(okMsg);
   }
 
   function fmtTime(ts) {
@@ -1272,6 +1331,34 @@
       btn.disabled = false;
     }
   });
+
+  if ($('#wallSaveBtn')) {
+    $('#wallSaveBtn').addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        await saveWallConfig(collectWallForm(), '友链墙分组标准已保存');
+      } catch (err) {
+        toast(err.message, true);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
+
+  if ($('#wallResetBtn')) {
+    $('#wallResetBtn').addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        await saveWallConfig(FRIEND_WALL_DEFAULT, '已恢复默认分组标准');
+      } catch (err) {
+        toast(err.message, true);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
 
   // 即时抓取：流式读取每个站点的抓取进度与结果
   const fetchLog = $('#fetchLog');

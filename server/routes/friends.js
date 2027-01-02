@@ -90,9 +90,25 @@ router.get('/api/e/friends.json', (req, res) => {
     desc: db.getSetting('owner_desc') || '',
     rss: db.getSetting('owner_rss') || '',
     cover: db.getSetting('owner_cover') || '',
+    wall: friends.wallConfig(),
     links: friends.publicLinks(),
     updatedAt: Date.now(),
   });
+});
+
+// 友链墙分组标准：后台「友链巡检 → 友链墙分组标准」读写（与 /api/e/friends.json 的 wall 同构）
+router.get('/api/admin/friends/wall', requireAdmin, (req, res) => {
+  res.set('cache-control', 'no-store');
+  res.json(friends.wallConfig());
+});
+
+router.put('/api/admin/friends/wall', requireAdmin, (req, res) => {
+  try {
+    res.set('cache-control', 'no-store');
+    res.json(friends.saveWallConfig(req.body || {}));
+  } catch (err) {
+    res.status(400).json({ error: err.message || '保存失败' });
+  }
 });
 
 /**

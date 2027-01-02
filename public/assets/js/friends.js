@@ -1,23 +1,26 @@
 /*!
- * Beacon 友链墙 0.4.0 — 渲染后台里的友链，不用再维护 link.yml
+ * Beacon 友链墙 0.5.0 — 渲染后台里的友链，按「近一年发文数」自动分组
  *
  * 设计原则：DOM 与主题的友链模板逐字对齐（mint / Butterfly 5.7.2 的 flink.ejs），
  * 所以样式、hover、暗色、响应式全部由主题的 flink.css 接管，这里一行样式都不重复写。
- * 只有确认页面上没有任何 flink 样式时，才注入一份等价兜底。
+ * 只有确认页面上没有任何 flink 样式时，才注入一份等价兜底；角标/小黑屋/申请按钮的样式单独注入。
  *
  * 用法（放在友情链接页正文里）：
  *   <div data-friends data-apply></div>
- * 上面那一行 e.js 会自动发现并渲染。
+ * 上面那一行 beacon.js 会自动发现并渲染。
  *
  * 可选参数：
  *   data-apply              底部「申请友链」按钮，指向 /apply
- *   data-group="推荐"        分组标题
- *   data-group-desc="..."   分组描述
- *   data-limit="60"         最多显示几个
- *   data-order="name"       按名称排，默认保持后台顺序
+ *   data-limit="60"         最多显示几个（不含小黑屋）
  *   data-layout="card"      16:9 封面卡版式（默认 list 横条卡）
  *   data-theme-css="/css/layout/flink.css"  强制引入某份主题样式表
  *   data-palette="#E6F1FB,#FBEAF0|#E1F5EE,#E6F1FB"  覆盖首字渐变配色
+ *
+ * 分组规则（默认值，后台「友链巡检 → 友链墙分组标准」可改，接口 /api/e/friends.json 的 wall 下发）：
+ *   近 365 天发文数 ≥ 20 / ≥ 10 / ≥ 5 / ≥ 1 / = 0 → 五档组名（默认 生产队的驴 / 稳定输出中 / 间歇性发作 / 诈尸式更新 / 已金盆洗手）
+ *   在线但拿不到 RSS（或 RSS 超过 7 天没抓成功）→ 周游列国中
+ *   连续失联超过 hole_days（默认 7 天）→ 进小黑屋（页底折叠区）；未满的小黑屋天数留在原组，角标显示「失联 N 天」
+ *   卡片右上角：可访问的显示测速结果（<500ms 绿 / <1500ms 橙 / 更慢 红）
  */
 (function () {
   'use strict';
@@ -43,6 +46,20 @@
 
   var TARGET = (script && script.getAttribute('data-target')) || '[data-friends]';
   var STYLE_ID = 'beacon-friends-style';
+  var EXTRA_STYLE_ID = 'beacon-friends-extra-style';
+
+  /* 默认分组标准，与 server/friends.js 的 WALL_DEFAULT 保持一致（接口未下发时兜底） */
+  var WALL_DEFAULT = {
+    tiers: [
+      { min: 20, name: '生产队的驴' },
+      { min: 10, name: '稳定输出中' },
+      { min: 5, name: '间歇性发作' },
+      { min: 1, name: '诈尸式更新' },
+      { min: 0, name: '已金盆洗手' },
+    ],
+    roam: '周游列国中',
+    hole_days: 7,
+  };
 
   /* 主题 cover.palette 的默认值（低饱和双色，按站名哈希取一组） */
   var PALETTE = [
@@ -58,6 +75,35 @@
     return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
+  }
+
+  /** 校验接口下发的分组标准；任何一项不合格就整体退回默认 */
+  function normalizeWall(raw) {
+    var fallback = {
+      tiers: WALL_DEFAULT.tiers.map(function (t) {
+        return { min: t.min, name: t.name };
+      }),
+      roam: WALL_DEFAULT.roam,
+      hole_days: WALL_DEFAULT.hole_days,
+    };
+    if (!raw || typeof raw !== 'object' || !Array.isArray(raw.tiers) || raw.tiers.length !== WALL_DEFAULT.tiers.length) {
+      return fallback;
+    }
+    var tiers = [];
+    for (var i = 0; i < raw.tiers.length; i += 1) {
+      var t = raw.tiers[i] || {};
+      var name = String(t.name == null ? '' : t.name).trim();
+      var min = Math.round(Number(t.min));
+      if (!name || !isFinite(min) || min < 0) return fallback;
+      tiers.push({ min: min, name: name });
+    }
+    for (var j = 0; j < tiers.length - 1; j += 1) {
+      if (tiers[j].min <= tiers[j + 1].min) return fallback;
+    }
+    var roam = String(raw.roam == null ? '' : raw.roam).trim() || WALL_DEFAULT.roam;
+    var hole = Math.round(Number(raw.hole_days));
+    if (!isFinite(hole) || hole < 1) hole = WALL_DEFAULT.hole_days;
+    return { tiers: tiers, roam: roam, hole_days: hole };
   }
 
   /** 与 mint_cover_colors 完全一致：hash * 31 + code，>>> 0 后取模 */
@@ -177,12 +223,58 @@
     document.head.appendChild(link);
   }
 
+  // ---------- 角标 / 小黑屋 / 申请按钮样式（始终注入，不依赖主题） ----------
+
+  function injectExtraStyle() {
+    if (document.getElementById(EXTRA_STYLE_ID)) return;
+    var css =
+      '.beacon-flink .flink-item{position:relative}' +
+      '.beacon-flink .flink-item-name{padding-right:62px}' +
+      '.beacon-flink .flink-badge{position:absolute;top:8px;right:10px;z-index:1;display:inline-flex;' +
+      'align-items:center;padding:1px 6px;border-radius:999px;font-size:10.5px;font-weight:600;' +
+      'line-height:1.65;white-space:nowrap;font-variant-numeric:tabular-nums;letter-spacing:.2px;' +
+      'background:var(--bg-card,#fff);border:1px solid currentColor;pointer-events:none}' +
+      '.beacon-flink .flink-badge.is-fast{color:#16a34a}' +
+      '.beacon-flink .flink-badge.is-mid{color:#d97706}' +
+      '.beacon-flink .flink-badge.is-slow{color:#dc2626}' +
+      '.beacon-flink .flink-badge.is-down{color:#64748b;background:var(--bg-subtle,#f1f5f9)}' +
+      '.beacon-flink .flink-list--card .flink-badge{top:6px;right:6px;background:rgba(255,255,255,.92)}' +
+      '.beacon-flink .flink-list--card .flink-item-name{padding-right:0}' +
+      '.beacon-flink .flink-apply{margin:26px 0 0;font-size:13px;' +
+      'color:var(--text-muted,rgba(128,128,128,.9))}' +
+      '.beacon-flink .flink-apply a{display:inline-flex;align-items:center;gap:6px;padding:8px 18px;' +
+      'border-radius:8px;border:1px solid var(--line,rgba(128,128,128,.34));' +
+      'color:inherit;text-decoration:none;transition:border-color .2s,color .2s}' +
+      '.beacon-flink .flink-apply a:hover{border-color:var(--brand,rgba(128,128,128,.7));color:var(--brand,inherit)}' +
+      '.beacon-flink .flink-hole{margin-top:34px;border:1px dashed var(--line,rgba(128,128,128,.32));' +
+      'border-radius:var(--radius-card,12px);background:var(--bg-subtle,rgba(128,128,128,.06));padding:11px 14px}' +
+      '.beacon-flink .flink-hole summary{cursor:pointer;display:flex;align-items:center;gap:8px;list-style:none;' +
+      'font-size:13.5px;font-weight:600;color:var(--text-muted,rgba(128,128,128,.95));user-select:none}' +
+      '.beacon-flink .flink-hole summary::-webkit-details-marker{display:none}' +
+      '.beacon-flink .flink-hole summary::after{content:"展开";margin-left:auto;font-weight:400;font-size:12px;opacity:.7}' +
+      '.beacon-flink .flink-hole[open] summary::after{content:"收起"}' +
+      '.beacon-flink .flink-hole .flink-group-count{padding:1px 8px;border-radius:999px;' +
+      'background:var(--brand-tint,rgba(128,128,128,.14));color:var(--brand,inherit);' +
+      'font-size:12px;font-weight:500;line-height:1.7}' +
+      '.beacon-flink .flink-hole-list{list-style:none;margin:12px 0 0;padding:0;display:grid;' +
+      'grid-template-columns:repeat(auto-fill,minmax(min(100%,190px),1fr));gap:6px 18px}' +
+      '.beacon-flink .flink-hole-item{display:flex;align-items:baseline;justify-content:space-between;gap:10px;' +
+      'font-size:12.5px;color:var(--text-muted,rgba(128,128,128,.9));min-width:0}' +
+      '.beacon-flink .flink-hole-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+      '.beacon-flink .flink-hole-days{flex:none;color:var(--text-faint,rgba(128,128,128,.7));font-variant-numeric:tabular-nums}';
+    var tag = document.createElement('style');
+    tag.id = EXTRA_STYLE_ID;
+    tag.textContent = css;
+    document.head.appendChild(tag);
+  }
+
   // ---------- 兜底样式 ----------
 
   /**
    * 只在确认页面上没有 flink 样式时才注入。
    * 数值与颜色尽量走主题 token（--bg-subtle / --radius-card / --line），
    * 所以即便主题没有 flink.css，观感也和站点其余卡片一致。
+   * 网格列数完全交给容器宽度（auto-fill + minmax），不写死每行几个。
    */
   function injectFallbackStyle() {
     if (document.getElementById(STYLE_ID)) return;
@@ -195,12 +287,7 @@
       '.beacon-flink .flink-group-count{padding:1px 8px;border-radius:999px;' +
       'background:var(--brand-tint,rgba(128,128,128,.14));color:var(--brand,inherit);' +
       'font-size:12px;font-weight:500;line-height:1.7}' +
-      '.beacon-flink .flink-anchor{color:var(--text-faint,rgba(128,128,128,.6));font-size:13px;' +
-      'opacity:0;transition:opacity .2s}' +
-      '.beacon-flink .flink-group-title:hover .flink-anchor{opacity:1}' +
-      '.beacon-flink .flink-desc{margin:-4px 0 16px;font-size:13px;line-height:1.6;' +
-      'color:var(--text-muted,rgba(128,128,128,.9))}' +
-      '.beacon-flink .flink-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}' +
+      '.beacon-flink .flink-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:12px}' +
       '.beacon-flink .flink-item{position:relative;display:flex;align-items:center;gap:12px;' +
       'padding:12px 14px;border:1px solid transparent;border-radius:var(--radius-card,12px);' +
       'background:var(--bg-subtle,rgba(128,128,128,.07));color:inherit;text-decoration:none;' +
@@ -225,7 +312,7 @@
       '.beacon-flink .flink-item-mark{display:grid;place-items:center;width:100%;height:100%;' +
       'background-image:linear-gradient(135deg,var(--gen-a,#E9E6FF),var(--gen-b,#DCF5FA));' +
       'color:rgba(42,45,74,.45);font-size:16px;font-weight:700;line-height:1;user-select:none}' +
-      '.beacon-flink .flink-list--card{grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}' +
+      '.beacon-flink .flink-list--card{grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr))}' +
       '.beacon-flink .flink-list--card .flink-item{flex-direction:column;align-items:stretch;' +
       'gap:0;padding:0;background:var(--bg-card,#fff);border-color:var(--line,rgba(128,128,128,.18))}' +
       '.beacon-flink .flink-list--card .flink-item-cover{display:block;position:relative;' +
@@ -237,27 +324,75 @@
       '.beacon-flink .flink-list--card .flink-item-body{padding:10px 12px;gap:10px}' +
       '.beacon-flink .flink-list--card .flink-item-avatar{flex-basis:32px;width:32px;height:32px}' +
       '.beacon-flink .flink-list--card .flink-item-desc{display:none}' +
-      '.beacon-flink .flink-apply{margin:26px 0 0;font-size:13px;' +
-      'color:var(--text-muted,rgba(128,128,128,.9))}' +
-      '.beacon-flink .flink-apply a{display:inline-flex;align-items:center;gap:6px;padding:8px 18px;' +
-      'border-radius:8px;border:1px solid var(--line,rgba(128,128,128,.34));' +
-      'color:inherit;text-decoration:none;transition:border-color .2s}' +
-      '.beacon-flink .flink-apply a:hover{border-color:var(--brand,rgba(128,128,128,.7))}' +
       '.beacon-flink .flink-empty{padding:22px 24px;border:1px dashed var(--line,rgba(128,128,128,.3));' +
       'border-radius:var(--radius-card,12px);background:var(--bg-subtle,rgba(128,128,128,.06));' +
       'color:var(--text-muted,rgba(128,128,128,.9));font-size:13.5px;line-height:1.9}' +
-      '@media (max-width:689px){.beacon-flink .flink-list,' +
-      '.beacon-flink .flink-list--card{grid-template-columns:minmax(0,1fr)}' +
-      '.beacon-flink .flink-group-title{font-size:18px}}';
+      '@media (max-width:689px){.beacon-flink .flink-group-title{font-size:18px}}';
     var tag = document.createElement('style');
     tag.id = STYLE_ID;
     tag.textContent = css;
     document.head.appendChild(tag);
   }
 
+  // ---------- 分组与排序 ----------
+
+  /** 连续失联超过 hole_days 天 → 进小黑屋 */
+  function isHole(link, wall) {
+    return link.site_state === 'down' && (Number(link.down_days) || 0) > wall.hole_days;
+  }
+
+  /** 正常组的归属：拿不到 RSS 归「周游列国中」，否则按近一年发文数落档 */
+  function groupNameOf(link, wall) {
+    if (link.rss_ok === false) return wall.roam;
+    var n = Number(link.posts_365) || 0;
+    for (var i = 0; i < wall.tiers.length; i += 1) {
+      if (n >= wall.tiers[i].min) return wall.tiers[i].name;
+    }
+    return wall.tiers[wall.tiers.length - 1].name;
+  }
+
+  /** 组内排序：发文多的在前 → 最近发文新的在前 → 中文名 */
+  function byActivity(a, b) {
+    return (
+      (Number(b.posts_365) || 0) - (Number(a.posts_365) || 0) ||
+      (Number(b.last_post_at) || 0) - (Number(a.last_post_at) || 0) ||
+      String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hans-CN')
+    );
+  }
+
+  function byName(a, b) {
+    return String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hans-CN');
+  }
+
+  // ---------- 角标 ----------
+
+  function fmtMs(ms) {
+    var n = Math.max(0, Math.round(Number(ms)));
+    return n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + ' s' : n + ' ms';
+  }
+
+  /** 卡片右上角：可访问显示测速结果；失联（未满小黑屋天数）显示「失联 N 天」；未测过不显示 */
+  function badgeHtml(link) {
+    if (link.site_state === 'down') {
+      var days = Math.max(1, Number(link.down_days) || 1);
+      return '<span class="flink-badge is-down" title="已失联 ' + days + ' 天">失联 ' + days + ' 天</span>';
+    }
+    if (link.site_state === 'ok' && link.speed_ms != null && isFinite(Number(link.speed_ms))) {
+      var ms = Math.max(0, Math.round(Number(link.speed_ms)));
+      var lv = ms < 500 ? 'fast' : ms < 1500 ? 'mid' : 'slow';
+      var label = ms < 500 ? '快' : ms < 1500 ? '一般' : '慢';
+      return (
+        '<span class="flink-badge is-' + lv + '" title="首页响应 ' + ms + ' ms（' + label + '）">' +
+        fmtMs(ms) +
+        '</span>'
+      );
+    }
+    return '';
+  }
+
   // ---------- 渲染 ----------
 
-  /** 与 flink.ejs 逐字对齐：a.flink-item > cover / body / tag */
+  /** 与 flink.ejs 逐字对齐：a.flink-item > cover / body */
   function itemHtml(link, palette, withCover) {
     var href = String(link.url || '').trim();
     var name = String(link.name || '').trim() || href;
@@ -284,6 +419,7 @@
             : '<span class="flink-item-mark">' + mark + '</span>') +
           '</span>'
         : '') +
+      badgeHtml(link) +
       '<span class="flink-item-body">' +
       '<span class="flink-item-avatar">' + avatarHtml + '</span>' +
       '<span class="flink-item-text">' +
@@ -319,19 +455,113 @@
     }
   }
 
+  /** 生成整面友链墙 HTML（纯函数，方便调试） */
+  function buildHtml(payload, opts) {
+    var links = (payload && payload.links) || [];
+    var wall = normalizeWall(payload && payload.wall);
+    if (!links.length) {
+      return '<div class="flink beacon-flink"><p class="flink-empty">还没有添加友链</p></div>';
+    }
+
+    var visible = [];
+    var hole = [];
+    for (var i = 0; i < links.length; i += 1) {
+      if (isHole(links[i], wall)) hole.push(links[i]);
+      else visible.push(links[i]);
+    }
+
+    // 组顺序：后台配的阶梯从高到低，最后是「拿不到 RSS」
+    var order = [];
+    var buckets = {};
+    wall.tiers.forEach(function (t) {
+      if (buckets[t.name] === undefined) {
+        buckets[t.name] = [];
+        order.push(t.name);
+      }
+    });
+    if (buckets[wall.roam] === undefined) {
+      buckets[wall.roam] = [];
+      order.push(wall.roam);
+    }
+    visible.forEach(function (l) {
+      var g = groupNameOf(l, wall);
+      if (buckets[g] === undefined) {
+        buckets[g] = [];
+        order.push(g);
+      }
+      buckets[g].push(l);
+    });
+
+    var remaining = opts.limit > 0 ? opts.limit : Infinity;
+    var html = '<div class="flink beacon-flink">';
+    var groupIndex = 0;
+    order.forEach(function (name) {
+      var list = buckets[name] || [];
+      if (!list.length) return;
+      list.sort(name === wall.roam ? byName : byActivity);
+      if (remaining <= 0) return;
+      var shown = list.slice(0, remaining);
+      remaining -= shown.length;
+      groupIndex += 1;
+      html +=
+        '<section class="flink-group" id="flink-g' + groupIndex + '">' +
+        '<h2 class="flink-group-title">' +
+        esc(name) +
+        '<span class="flink-group-count">' + shown.length + '</span></h2>' +
+        '<div class="flink-list' + (opts.layout === 'card' ? ' flink-list--card' : '') + '">' +
+        shown
+          .map(function (l) {
+            return itemHtml(l, opts.palette, opts.layout === 'card');
+          })
+          .join('') +
+        '</div></section>';
+    });
+
+    if (hole.length) {
+      hole.sort(function (a, b) {
+        return (Number(b.down_days) || 0) - (Number(a.down_days) || 0) || byName(a, b);
+      });
+      html +=
+        '<details class="flink-hole">' +
+        '<summary>小黑屋<span class="flink-group-count">' + hole.length + '</span></summary>' +
+        '<ul class="flink-hole-list">' +
+        hole
+          .map(function (l) {
+            var days = Math.max(1, Number(l.down_days) || 1);
+            return (
+              '<li class="flink-hole-item">' +
+              '<span class="flink-hole-name">' + esc(String(l.name || l.url || '').trim()) + '</span>' +
+              '<span class="flink-hole-days">已失联 ' + days + ' 天</span>' +
+              '</li>'
+            );
+          })
+          .join('') +
+        '</ul></details>';
+    }
+
+    if (opts.apply) {
+      html +=
+        '<p class="flink-apply"><a href="' + esc(SERVER) + '/apply" target="_blank" rel="noopener">' +
+        '申请友链</a></p>';
+    }
+
+    html += '</div>';
+    return html;
+  }
+
   function mount(root) {
     if (root.getAttribute('data-beacon-ready')) return;
     root.setAttribute('data-beacon-ready', '1');
 
-    var limit = Number(root.getAttribute('data-limit')) || 0;
-    var byName = root.getAttribute('data-order') === 'name';
-    var wantsApply = root.hasAttribute('data-apply');
-    var layout = root.getAttribute('data-layout') === 'card' ? 'card' : 'list';
-    var groupName = root.getAttribute('data-group') || '';
-    var groupDesc = root.getAttribute('data-group-desc') || '';
-    var palette = parsePalette(root.getAttribute('data-palette'));
+    var opts = {
+      limit: Number(root.getAttribute('data-limit')) || 0,
+      apply: root.hasAttribute('data-apply'),
+      layout: root.getAttribute('data-layout') === 'card' ? 'card' : 'list',
+      palette: parsePalette(root.getAttribute('data-palette')),
+    };
 
     ensureThemeCss(root.getAttribute('data-theme-css'));
+    injectExtraStyle();
     if (detectTheme() !== 'theme') injectFallbackStyle();
 
     fetch(SERVER + '/api/e/friends.json', { mode: 'cors', credentials: 'omit' })
@@ -339,56 +569,7 @@
         return res.ok ? res.json() : null;
       })
       .then(function (payload) {
-        var links = (payload && payload.links) || [];
-
-        if (byName) {
-          links = links.slice().sort(function (a, b) {
-            return String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hans-CN');
-          });
-        }
-        if (limit > 0) links = links.slice(0, limit);
-
-        if (!links.length) {
-          root.innerHTML =
-            '<div class="flink beacon-flink"><p class="flink-empty">还没有添加友链</p></div>';
-          return;
-        }
-
-        var anchor = 'flink-' + (groupName ? groupName.replace(/[\p{P}\p{S}\s]+/gu, '-') : 'beacon');
-        var html = '<div class="flink beacon-flink">';
-
-        if (groupName || groupDesc) {
-          html += '<section class="flink-group" id="' + esc(anchor) + '">';
-          if (groupName) {
-            html +=
-              '<h2 class="flink-group-title">' +
-              '<a class="flink-anchor" href="#' + esc(anchor) + '" aria-label="锚点">' +
-              '<i class="ri-link" aria-hidden="true"></i></a>' +
-              esc(groupName) +
-              '<span class="flink-group-count">' + links.length + '</span></h2>';
-          }
-          if (groupDesc) html += '<p class="flink-desc">' + esc(groupDesc) + '</p>';
-        }
-
-        html +=
-          '<div class="flink-list' + (layout === 'card' ? ' flink-list--card' : '') + '">' +
-          links
-            .map(function (l) {
-              return itemHtml(l, palette, layout === 'card');
-            })
-            .join('') +
-          '</div>';
-
-        if (groupName || groupDesc) html += '</section>';
-        html += '</div>';
-
-        if (wantsApply) {
-          html +=
-            '<p class="flink-apply"><a href="' + esc(SERVER) + '/apply" target="_blank" rel="noopener">' +
-            '<i class="ri-link" aria-hidden="true"></i>申请友链</a></p>';
-        }
-
-        root.innerHTML = html;
+        root.innerHTML = buildHtml(payload, opts);
         guardAvatars(root);
         guardCovers(root);
         if (window.lazyLoadInstance && window.lazyLoadInstance.update) window.lazyLoadInstance.update();
@@ -406,9 +587,11 @@
   }
 
   window.BeaconFriends = {
-    version: '0.4.0',
+    version: '0.5.0',
     server: SERVER,
     style: detectTheme(),
+    defaultWall: WALL_DEFAULT,
+    buildHtml: buildHtml,
     reload: boot,
   };
 

@@ -363,6 +363,50 @@ async function main() {
     const insCfgJson = await insCfg.json();
     record('友链巡检配置保存', insCfg.status === 200 && insCfgJson.config?.hours === 12, `HTTP ${insCfg.status}`);
 
+    const wallGet = await req('GET', '/api/admin/friends/wall', { auth: true });
+    const wallGetJson = await wallGet.json();
+    record(
+      '友链墙分组标准默认阶梯',
+      wallGet.status === 200 &&
+        wallGetJson.tiers?.length === 5 &&
+        wallGetJson.tiers[0]?.name === '生产队的驴' &&
+        wallGetJson.tiers[4]?.min === 0 &&
+        wallGetJson.roam === '周游列国中' &&
+        wallGetJson.hole_days === 7,
+      `HTTP ${wallGet.status}`
+    );
+    const wallBad = await req('PUT', '/api/admin/friends/wall', {
+      auth: true,
+      body: { tiers: [{ min: 1, name: 'x' }], roam: 'y', hole_days: 7 },
+    });
+    record('友链墙分组标准校验（档位不足返回 400）', wallBad.status === 400, `HTTP ${wallBad.status}`);
+    const wallPut = await req('PUT', '/api/admin/friends/wall', {
+      auth: true,
+      body: {
+        tiers: [
+          { min: 30, name: '甲' },
+          { min: 12, name: '乙' },
+          { min: 6, name: '丙' },
+          { min: 1, name: '丁' },
+          { min: 0, name: '戊' },
+        ],
+        roam: '己',
+        hole_days: 10,
+      },
+    });
+    const wallPutJson = await wallPut.json();
+    record(
+      '友链墙分组标准保存并下发到公开接口',
+      wallPut.status === 200 && wallPutJson.hole_days === 10,
+      `HTTP ${wallPut.status}`
+    );
+    const pubFriends = await (await req('GET', '/api/e/friends.json')).json();
+    record(
+      '公开友链接口带分组标准',
+      pubFriends.wall?.tiers?.[0]?.name === '甲' && pubFriends.wall?.roam === '己' && Array.isArray(pubFriends.links),
+      `HTTP 200`
+    );
+
     const speedAll = await req('POST', '/api/admin/friends/speed', { auth: true });
     const speedAllJson = await speedAll.json();
     record(
