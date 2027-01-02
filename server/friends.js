@@ -432,7 +432,7 @@ function optionalHttpUrl(raw, max, field, label) {
 
 /**
  * 公开申请：
- *  - 字段规则：网址、名称必填；头像 / RSS / 简介 / 邮箱选填，留空直接忽略；
+ *  - 字段规则：网址、名称、头像必填；RSS / 简介 / 邮箱选填，留空直接忽略；
  *  - URL 不存在 → 落一个 pending 新单子；
  *  - URL 已存在但未确认覆盖 → 抛 DUPLICATE（前端弹「是否申请更新」）；
  *  - URL 已存在且确认覆盖 → 写入待确认更新队列，原友链保持在线，等站长确认。
@@ -447,7 +447,11 @@ function apply(input, { ipHash, overwrite = false } = {}) {
   const name = cleanStr(input.name, 40);
   if (name.length < 2) throw invalidField('name', '站点名称至少 2 个字（必填）');
 
-  const avatar = optionalHttpUrl(input.avatar, 300, 'avatar', '头像');
+  const avatar = cleanStr(input.avatar, 300);
+  if (!avatar) throw invalidField('avatar', '头像地址必填（填域名后自动检索会带出）');
+  if (!/^https?:\/\/[^\s]+$/i.test(avatar)) {
+    throw invalidField('avatar', '头像地址需以 http:// 或 https:// 开头');
+  }
   const rss = optionalHttpUrl(input.rss, 300, 'rss', 'RSS');
   const desc = cleanStr(input.desc, 120) || null;
   const email = cleanStr(input.email, 120);

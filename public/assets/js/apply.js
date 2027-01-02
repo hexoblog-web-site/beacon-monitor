@@ -1,5 +1,5 @@
 /*!
- * Beacon 友链申请 0.6.0 — 在博客里嵌一个申请表单
+ * Beacon 友链申请 0.7.0 — 在博客里嵌一个申请表单
  *
  * 两种用法，二选一：
  *   1) 嵌进现有页面：<div data-friend-apply></div>  然后，e.js 会自动加载本文件
@@ -11,7 +11,7 @@
  *   data-required-email            强制要求填邮箱
  * 网址栏填域名（或粘贴链接）后会自动检索站点信息（名称 / 头像 / RSS / 简介）并填表：
  * 输入停顿约 0.9 秒、失焦、回车，或点「自动检索」都会触发；用户自己填过的字段不覆盖。
- * 提交时的字段规则：网址、名称必填；头像、RSS、简介、邮箱选填，留空直接忽略（不随请求提交）。
+ * 提交时的字段规则：网址、名称、头像必填；RSS、简介、邮箱选填，留空直接忽略（不随请求提交）。
  * 样式全部带 bma- 前缀，颜色跟随主题，不污染博客样式
  */
 (function () {
@@ -57,8 +57,9 @@
     {
       name: 'avatar',
       label: '头像',
-      placeholder: '头像 / Logo 地址',
+      placeholder: '头像 / Logo 地址（自动检索会带出）',
       maxlength: 300,
+      required: true,
     },
     {
       name: 'rss',
@@ -629,7 +630,7 @@
       if (el && el.focus) el.focus();
     }
 
-    /** 字段规则：网址、名称必填；头像 / RSS / 简介 / 邮箱选填，留空忽略，填了才校验格式 */
+    /** 字段规则：网址、名称、头像必填；RSS / 简介 / 邮箱选填，留空忽略，填了才校验格式 */
     function validate(data) {
       if (!data.url) return { field: 'url', message: '请填写站点网址' };
       if (!/^https?:\/\/[^\s/]+\.[^\s/]+/.test(data.url)) {
@@ -637,8 +638,11 @@
       }
       if (!data.name) return { field: 'name', message: '请填写站点名称' };
       if (data.name.length < 2) return { field: 'name', message: '站点名称至少 2 个字' };
-      if (data.avatar && !/^https?:\/\/\S+$/i.test(data.avatar)) {
-        return { field: 'avatar', message: '头像地址需以 http:// 或 https:// 开头，留空则不填' };
+      if (!data.avatar) {
+        return { field: 'avatar', message: '请填写头像地址（填域名点自动检索会自动带出）' };
+      }
+      if (!/^https?:\/\/\S+$/i.test(data.avatar)) {
+        return { field: 'avatar', message: '头像地址需以 http:// 或 https:// 开头' };
       }
       if (data.rss && !/^https?:\/\/\S+$/i.test(data.rss)) {
         return { field: 'rss', message: 'RSS 地址需以 http:// 或 https:// 开头，留空则不填' };
@@ -666,7 +670,7 @@
         '</span></div>';
     }
 
-    var OPTIONAL_FIELDS = { avatar: 1, rss: 1, desc: 1, email: 1 };
+    var OPTIONAL_FIELDS = { rss: 1, desc: 1, email: 1 };
 
     function post(data, overwrite) {
       var payload = {};
@@ -759,7 +763,7 @@
   }
 
   window.BeaconApply = {
-    version: '0.6.0',
+    version: '0.7.0',
     server: SERVER,
     parsePaste: parsePaste,
     normalizeUrlText: normalizeUrlText,

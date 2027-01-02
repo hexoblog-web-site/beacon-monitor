@@ -85,5 +85,5 @@ test('domainLookupUrl: 域名自动检索的输入规整（补全协议、过滤
   assert.equal(f('javascript:alert(1)'), '');
   assert.equal(f('http://'), '');
   assert.equal(f('张三'), '');
-  assert.equal(ctx.BeaconApply.version, '0.6.0');
+  assert.equal(ctx.BeaconApply.version, '0.7.0');
 });

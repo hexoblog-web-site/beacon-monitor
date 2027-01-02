@@ -117,13 +117,14 @@ test('提交申请：域名打不开被拒，不落库', async () => {
   assert.equal(friends.listLinks('pending').length, before);
 });
 
-test('提交申请：真实站点通过，必填缺失 / 选填格式不对给出字段级错误', async () => {
-  const r = await postApply({ name: '本地测试站', url: site });
+test('提交申请：头像必填，真实站点通过，字段缺失 / 格式不对给出字段级错误', async () => {
+  const AVATAR = 'https://cdn.example.com/a.png';
+  const r = await postApply({ name: '本地测试站', url: site, avatar: AVATAR });
   assert.equal(r.status, 200);
   assert.equal(r.body.ok, true);
   const saved = friends.listLinks('pending').find((l) => l.url === site);
   assert.ok(saved);
-  assert.equal(saved.avatar, null);
+  assert.equal(saved.avatar, AVATAR);
   assert.equal(saved.rss, null);
   assert.equal(saved.desc, null);
   assert.equal(saved.email, null);
@@ -133,26 +134,47 @@ test('提交申请：真实站点通过，必填缺失 / 选填格式不对给�
   assert.equal(noName.status, 400);
   assert.equal(noName.body.field, 'name');
 
-  // 选填：填了非法地址才报错，留空则忽略
+  // 必填：头像为空 → 字段级错误，不落库
+  const before = friends.listLinks('pending').length;
+  const noAvatar = await postApply({ name: '无头像站', url: site + '/no-avatar' });
+  assert.equal(noAvatar.status, 400);
+  assert.equal(noAvatar.body.code, 'INVALID_FIELD');
+  assert.equal(noAvatar.body.field, 'avatar');
+  assert.match(noAvatar.body.error, /头像地址必填/);
+  assert.equal(friends.listLinks('pending').length, before);
+
+  // 头像格式不对同样落不到库里
   assert.throws(
     () => friends.apply({ name: '测试站', url: site + '/p', avatar: 'not-a-url' }),
     (err) => err.field === 'avatar' && err.code === 'INVALID_FIELD'
   );
+  assert.throws(
+    () => friends.apply({ name: '测试站', url: site + '/p1', avatar: '   ' }),
+    (err) => err.field === 'avatar' && err.code === 'INVALID_FIELD'
+  );
+
+  // 选填：RSS / 简介 / 邮箱留空则忽略，填了非法地址才报错
   const okOptional = friends.apply({
     name: '测试站2',
     url: site + '/p2',
-    avatar: 'https://cdn.example.com/a.png',
+    avatar: AVATAR,
     rss: '',
     desc: '  ',
     email: '',
   });
   assert.equal(okOptional.kind, 'new');
-  assert.equal(okOptional.link.avatar, 'https://cdn.example.com/a.png');
+  assert.equal(okOptional.link.avatar, AVATAR);
   assert.equal(okOptional.link.rss, null);
   assert.equal(okOptional.link.desc, null);
   assert.equal(okOptional.link.email, null);
+  assert.throws(
+    () => friends.apply({ name: '测试站4', url: site + '/p4', avatar: AVATAR, rss: 'not-a-url' }),
+    (err) => err.field === 'rss' && err.code === 'INVALID_FIELD'
+  );
 
-  const badEmail = await postApply({ name: '测试站3', url: site + '/p3', email: 'not-an-email' });
-  assert.equal(badEmail.status, 400);
-  assert.equal(badEmail.body.field, 'email');
+  // 同一 IP 十分钟限 5 次，邮箱校验直接走 apply 避免撞限流
+  assert.throws(
+    () => friends.apply({ name: '测试站3', url: site + '/p3', avatar: AVATAR, email: 'not-an-email' }),
+    (err) => err.field === 'email' && err.code === 'INVALID_FIELD'
+  );
 });
