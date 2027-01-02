@@ -176,6 +176,9 @@
   function sheetsHaveFlink() {
     var sheets = document.styleSheets;
     for (var i = 0; i < sheets.length; i += 1) {
+      // 别把自己注入的角标/小黑屋样式当成「主题已有 flink 样式」
+      var owner = sheets[i].ownerNode;
+      if (owner && owner.id && owner.id.indexOf('beacon-friends') === 0) continue;
       var rules = null;
       try {
         rules = sheets[i].cssRules;
@@ -561,8 +564,9 @@
     };
 
     ensureThemeCss(root.getAttribute('data-theme-css'));
+    var theme = detectTheme();
     injectExtraStyle();
-    if (detectTheme() !== 'theme') injectFallbackStyle();
+    if (theme !== 'theme') injectFallbackStyle();
 
     fetch(SERVER + '/api/e/friends.json', { mode: 'cors', credentials: 'omit' })
       .then(function (res) {
