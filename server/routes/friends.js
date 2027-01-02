@@ -481,7 +481,7 @@ router.get('/api/admin/moments', requireAdmin, (req, res) => {
         return { posts, total: posts.length, page: 1, pageSize: limit, totalPages: 1 };
       })()
     : friends.postsPage(Number(req.query.page) || 1, Number(req.query.pageSize) || 10);
-  res.json({ ...result, stats: friends.stats() });
+  res.json({ ...result, stats: friends.stats(), cover: friends.coverStatus() });
 });
 
 router.delete('/api/admin/moments/:id', requireAdmin, (req, res) => {

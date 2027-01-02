@@ -369,6 +369,9 @@ test('momentCover: 已存封面直接返回，确认无封面走缓存，非法 
   assert.equal(await friends.momentCover(checked), '');
   assert.equal(await friends.momentCover(0), '');
   assert.equal(await friends.momentCover('abc'), '');
+  const dirty = insPost.run(linkId, '脏封面', 'https://cover.example.com/c', '', 'javascript:alert(1)', now, now, now).lastInsertRowid;
+  assert.equal(await friends.momentCover(dirty), '', '数据库里的非法封面地址不应直接返回');
+  assert.equal(friends.coverStatus().requests > 0, true, '应提供封面解析运行状态');
   const listed = friends.momentArticles({ offset: 0, limit: 40 });
   assert.ok(listed.items.some((it) => it.image === 'https://cdn.cover.example.com/a.jpg'), '文章接口应下发 image 字段');
 });

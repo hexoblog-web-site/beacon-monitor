@@ -10,6 +10,7 @@
 const crypto = require('crypto');
 const { db, getSetting, setSetting } = require('./db');
 const feed = require('./feed');
+const cover = require('./cover');
 const probe = require('./link-probe');
 const { parseLinkYml } = require('./link-yml');
 
@@ -789,7 +790,7 @@ function savePosts(linkId, posts) {
   const now = Date.now();
   const tx = db.transaction(() => {
     for (const post of posts) {
-      const image = /^https?:\/\//i.test(String(post.image || '')) ? cleanStr(post.image, 600) : null;
+      const image = cover.cleanImageUrl(post.image, post.url) || null;
       insert.run(
         linkId,
         cleanStr(post.title, 200) || '(无标题)',
@@ -1356,7 +1357,7 @@ function latestPosts(limit = 40, linkId = null) {
     title: r.title,
     url: r.url,
     summary: r.summary,
-    image: r.image || '',
+    image: rowImage(r),
     publishedAt: r.published_at || r.fetched_at,
     friend: { name: r.friend_name, url: r.friend_url, avatar: r.friend_avatar },
   }));
@@ -1404,7 +1405,7 @@ function momentArticles({ offset = 0, limit = 12, q = '', friend = '' } = {}) {
     title: r.title,
     url: r.url,
     summary: r.summary,
-    image: r.image || '',
+    image: rowImage(r),
     publishedAt: r.published_at || r.fetched_at,
     friend: { name: r.friend_name, url: r.friend_url, avatar: r.friend_avatar },
   }));
@@ -1419,62 +1420,133 @@ function momentArticles({ offset = 0, limit = 12, q = '', friend = '' } = {}) {
 }
 
 // ---------- 文章封面：按需解析 + 缓存 ----------
-// 只有前台真的渲染到这篇（列表样式右侧缩略图）才会来取封面，避免一次把上千篇文章页全抓一遍。
-// 解析结果写回 friend_post.image；确认没有封面的记 cover_checked_at，7 天内不再重复抓。
+// 只有前台/后台真的渲染到这篇文章的封面时才会来取，避免一次把上千篇文章页全抓一遍。
+// 分层：cover.js 负责解析与抓取，这里只负责「什么时候抓 + 结果怎么缓存」。
+//   - 已存封面（DB image）：直接返回，不走网络
+//   - 确认无封面（DB cover_checked_at）：7 天内不再重复抓
+//   - 网络失败 / 超时：内存短期退避 10 分钟，不写 DB，下次可重试
+//   - 并发与排队由 coverQueue 控制：并发 4、队列上限 64、排队超时 8 秒
 const COVER_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const COVER_CONCURRENCY = 4;
-const coverWaiting = [];
+const COVER_FAIL_BACKOFF_MS = 10 * 60 * 1000;
+const COVER_TIMEOUT_MS = 6000;
+const COVER_FAIL_MAP_LIMIT = 5000;
+const coverQueue = cover.createCoverQueue({ concurrency: 4, maxQueue: 64, waitTimeoutMs: 8000 });
 const coverPending = new Map();
-let coverRunning = 0;
+const coverFailUntil = new Map();
+const coverCounters = {
+  requests: 0,
+  hitStored: 0,
+  hitNegative: 0,
+  hitBackoff: 0,
+  fetched: 0,
+  ok: 0,
+  empty: 0,
+  failed: 0,
+  skipped: 0,
+};
 
-function withCoverSlot(task) {
-  return new Promise((resolve) => {
-    const run = () => {
-      coverRunning += 1;
-      Promise.resolve()
-        .then(task)
-        .catch(() => '')
-        .then((value) => {
-          coverRunning -= 1;
-          const next = coverWaiting.shift();
-          if (next) next();
-          resolve(value);
-        });
-    };
-    if (coverRunning < COVER_CONCURRENCY) run();
-    else coverWaiting.push(run);
-  });
+function markCoverFail(id, until) {
+  if (coverFailUntil.size >= COVER_FAIL_MAP_LIMIT) {
+    const now = Date.now();
+    for (const [key, ts] of coverFailUntil) {
+      if (ts <= now) coverFailUntil.delete(key);
+    }
+    // 退避只是优化项，不能无限占内存
+    if (coverFailUntil.size >= COVER_FAIL_MAP_LIMIT) coverFailUntil.clear();
+  }
+  coverFailUntil.set(id, until);
 }
 
-/** 取文章封面：已存图直接返回；否则抓文章页 og:image / 首图并写回 */
+/** 取文章封面：已存图直接返回；否则按需抓文章页 og:image / 首图并写回（永不抛错） */
 async function momentCover(id) {
   const n = Math.floor(Number(id));
   if (!Number.isFinite(n) || n <= 0) return '';
-  const row = db.prepare('SELECT id, url, image, cover_checked_at FROM friend_post WHERE id = ?').get(n);
+  coverCounters.requests += 1;
+
+  let row;
+  try {
+    row = db.prepare('SELECT id, url, image, cover_checked_at FROM friend_post WHERE id = ?').get(n);
+  } catch {
+    return '';
+  }
   if (!row) return '';
-  const stored = String(row.image || '').trim();
-  if (/^https?:\/\//i.test(stored)) return stored;
-  if (row.cover_checked_at && Date.now() - row.cover_checked_at < COVER_TTL_MS) return '';
+
+  const stored = cover.cleanImageUrl(row.image, row.url);
+  if (stored) {
+    coverCounters.hitStored += 1;
+    return stored;
+  }
+
+  const now = Date.now();
+  if (row.cover_checked_at && now - row.cover_checked_at < COVER_TTL_MS) {
+    coverCounters.hitNegative += 1;
+    return '';
+  }
+  if ((coverFailUntil.get(n) || 0) > now) {
+    coverCounters.hitBackoff += 1;
+    return '';
+  }
+  if (!/^https?:\/\//i.test(String(row.url || '').trim())) {
+    coverCounters.skipped += 1;
+    return '';
+  }
   if (coverPending.has(n)) return coverPending.get(n);
 
-  const job = withCoverSlot(async () => {
-    const cover = await feed.fetchArticleCover(row.url, 6000);
-    const now = Date.now();
-    if (cover) {
-      db.prepare('UPDATE friend_post SET image = ?, cover_checked_at = ? WHERE id = ?').run(
-        cover.slice(0, 600),
-        now,
-        n
-      );
-      return cover;
+  const job = (async () => {
+    coverCounters.fetched += 1;
+    let result;
+    try {
+      result = await coverQueue.run(() => cover.fetchArticleCover(row.url, { timeoutMs: COVER_TIMEOUT_MS }));
+    } catch {
+      // 队列满 / 排队超时属于暂时忙，不记为该文章失败，也不写任何缓存
+      coverCounters.skipped += 1;
+      return '';
     }
-    // 只有「确认没有封面」才记负缓存；网络失败留给下次访问重试
-    if (cover === '') db.prepare('UPDATE friend_post SET cover_checked_at = ? WHERE id = ?').run(now, n);
+
+    if (result) {
+      const safe = cover.cleanImageUrl(result, row.url);
+      if (safe) {
+        try {
+          db.prepare('UPDATE friend_post SET image = ?, cover_checked_at = ? WHERE id = ?').run(
+            safe.slice(0, cover.MAX_URL_LENGTH),
+            Date.now(),
+            n
+          );
+        } catch {}
+        coverCounters.ok += 1;
+        return safe;
+      }
+    }
+
+    if (result === '') {
+      // 确认文章页没有可用封面：写 cover_checked_at 做 7 天负缓存
+      try {
+        db.prepare('UPDATE friend_post SET cover_checked_at = ? WHERE id = ?').run(Date.now(), n);
+      } catch {}
+      coverCounters.empty += 1;
+      return '';
+    }
+
+    // 网络失败 / 超时：短期退避后再重试，不写 DB 负缓存
+    markCoverFail(n, Date.now() + COVER_FAIL_BACKOFF_MS);
+    coverCounters.failed += 1;
     return '';
-  }).finally(() => coverPending.delete(n));
+  })().finally(() => {
+    coverPending.delete(n);
+  });
 
   coverPending.set(n, job);
   return job;
+}
+
+/** 封面解析运行状态（排查用，不对外暴露敏感信息） */
+function coverStatus() {
+  return { ...coverCounters, pending: coverPending.size, queue: coverQueue.snapshot() };
+}
+
+/** 统一清洗文章封面地址，避免脏数据进入接口 */
+function rowImage(row) {
+  return cover.cleanImageUrl(row && row.image, row && row.url) || '';
 }
 
 /** 后台友圈文章分页（按时间倒序，稳定排序带 id 兜底） */
@@ -1503,7 +1575,7 @@ function postsPage(page = 1, pageSize = 10) {
       title: r.title,
       url: r.url,
       summary: r.summary,
-      image: r.image || '',
+      image: rowImage(r),
       publishedAt: r.published_at || r.fetched_at,
       friend: { name: r.friend_name, url: r.friend_url, avatar: r.friend_avatar },
     })),
@@ -1637,6 +1709,7 @@ module.exports = {
   latestPosts,
   momentArticles,
   momentCover,
+  coverStatus,
   postsPage,
   deletePost,
   momentCards,
