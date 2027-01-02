@@ -370,7 +370,9 @@ async function main() {
       wallGet.status === 200 &&
         wallGetJson.tiers?.length === 5 &&
         wallGetJson.tiers[0]?.name === '生产队的驴' &&
+        wallGetJson.tiers[0]?.emoji === '🐴' &&
         wallGetJson.tiers[4]?.min === 0 &&
+        wallGetJson.roam_emoji === '🌍' &&
         wallGetJson.roam === '周游列国中' &&
         wallGetJson.hole_days === 7,
       `HTTP ${wallGet.status}`

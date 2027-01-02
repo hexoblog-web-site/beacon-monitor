@@ -44,7 +44,7 @@ function groupNames(html) {
   const out = [];
   const re = /<h2 class="flink-group-title">([^<]+)<span class="flink-group-count">(\d+)<\/span><\/h2>/g;
   let m;
-  while ((m = re.exec(html))) out.push([m[1], Number(m[2])]);
+  while ((m = re.exec(html))) out.push([m[1].replace(/^\S+\s+/, ''), Number(m[2])]);
   return out;
 }
 
@@ -73,9 +73,11 @@ test('默认阶梯：按近一年发文数自动分组，组顺序固定，组�
     ['周游列国中', 1],
   ]);
   // 组内排序：三篇（last 100）在两篇（last 50）前面
-  assert.ok(html.indexOf('三篇') < html.indexOf('两篇'));
-  // 无 RSS 即使 posts_365 很多也进「周游列国中」
-  assert.ok(html.indexOf('周游列国中') < html.indexOf('无RSS'));
+  const body = html.slice(html.indexOf('flink-group-title'));
+  assert.ok(body.indexOf('三篇') < body.indexOf('两篇'));
+  // 无 RSS 即使 posts_365 很多也进「周游列国中」，组标题带默认 emoji
+  assert.ok(body.indexOf('周游列国中') < body.indexOf('无RSS'));
+  assert.match(html, /<h2 class="flink-group-title">🌍 周游列国中/);
   // 申请友链按钮
   assert.match(html, /href="https:\/\/beacon\.example\.com\/apply"/);
 });
@@ -140,7 +142,8 @@ test('卡片右上角：测速结果三档着色，在线没测过不显示，�
   assert.match(html, /class="flink-badge is-slow" title="首页响应 2300 ms（慢）">2\.3 s<\/span>/);
   assert.match(html, /class="flink-badge is-down" title="已失联 3 天">失联 3 天<\/span>/);
   // 失联中的站不再显示旧测速结果，且未满 7 天仍在原组
-  assert.ok(html.indexOf('刚失联') > html.indexOf('间歇性发作'));
+  const body = html.slice(html.indexOf('flink-group-title'));
+  assert.ok(body.indexOf('刚失联') > body.indexOf('间歇性发作'));
   assert.ok(!/111 ms/.test(html));
   // 没测过的不挂角标：一共 4 个角标（快 / 一般 / 慢 / 失联）
   assert.equal((html.match(/class="flink-badge /g) || []).length, 4);
@@ -190,4 +193,57 @@ test('data-limit 只限制正常卡片总数，小黑屋不受影响；站点名
   assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;'));
   // 小黑屋照常输出
   assert.ok(html.includes('洞底站'));
+});
+
+test('顶部头图：渐变标题、随机访问/申请按钮、两排头像墙，分组标题带 emoji', () => {
+  const w = loadWall();
+  const links = [
+    link({ name: '甲站', url: 'https://a.example.com', avatar: 'https://a.example.com/a.png', posts_365: 25 }),
+    link({ name: '乙站', url: 'https://b.example.com', posts_365: 12 }),
+    link({ name: '丙站', url: 'https://c.example.com', posts_365: 0 }),
+  ];
+  const html = w.buildHtml({ links }, OPTS);
+  // 头图在分组前面
+  assert.ok(html.indexOf('bf-hero') > -1 && html.indexOf('bf-hero') < html.indexOf('flink-group-title'));
+  assert.match(html, /<p class="bf-hero-kicker">友情链接<\/p>/);
+  assert.match(html, /<h2 class="bf-hero-title">与数百名博主无限进步<\/h2>/);
+  assert.match(html, /data-bf-random/);
+  assert.match(html, /随机访问/);
+  assert.ok(html.indexOf('class="bf-hero-btn is-primary"') > -1);
+  assert.ok(html.indexOf('href="https://beacon.example.com/apply"') > -1);
+  assert.ok(html.indexOf('申请友链') > -1);
+  // 两排头像墙：3 个站 × 每排两份无缝复制
+  assert.equal((html.match(/class="bf-avatars-row"/g) || []).length, 2);
+  assert.equal((html.match(/class="bf-avatar"/g) || []).length, 6);
+  // 每个分组标题前有默认 emoji
+  assert.match(html, /<h2 class="flink-group-title">🐴 生产队的驴<span class="flink-group-count">1<\/span><\/h2>/);
+  assert.match(html, /<h2 class="flink-group-title">⚙️ 稳定输出中<span class="flink-group-count">1<\/span><\/h2>/);
+  assert.match(html, /<h2 class="flink-group-title">🧼 已金盆洗手<span class="flink-group-count">1<\/span><\/h2>/);
+  // 头图里已有申请按钮，底部不再重复
+  assert.ok(!html.includes('flink-apply'));
+
+  // 容器参数覆盖头图文案 / 关掉头图
+  const custom = w.buildHtml({ links }, { ...OPTS, title: '我的友链们', kicker: 'FRIENDS' });
+  assert.match(custom, /<h2 class="bf-hero-title">我的友链们<\/h2>/);
+  assert.match(custom, /<p class="bf-hero-kicker">FRIENDS<\/p>/);
+  const plain = w.buildHtml({ links }, { ...OPTS, noHero: true });
+  assert.ok(!plain.includes('bf-hero'));
+  assert.ok(plain.includes('flink-apply'));
+
+  // 自定义 emoji 跟着分组标准走；小黑屋里的站不进头像墙和随机访问
+  const withHole = w.buildHtml(
+    {
+      wall: {
+        tiers: w.defaultWall.tiers.map((t, i) => ({ ...t, emoji: ['①', '②', '③', '④', '⑤'][i] })),
+        roam: w.defaultWall.roam,
+        roam_emoji: '✈️',
+        hole_days: 7,
+      },
+      links: [...links, link({ name: '洞底', posts_365: 9, site_state: 'down', down_days: 20 })],
+    },
+    OPTS
+  );
+  assert.match(withHole, /<h2 class="flink-group-title">① 生产队的驴/);
+  assert.equal((withHole.match(/class="bf-avatar"/g) || []).length, 6);
+  assert.ok(withHole.indexOf('洞底') > withHole.indexOf('flink-hole'));
 });

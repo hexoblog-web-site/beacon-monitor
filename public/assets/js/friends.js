@@ -1,5 +1,6 @@
 /*!
- * Beacon 友链墙 0.5.0 — 渲染后台里的友链，按「近一年发文数」自动分组
+ * Beacon 友链墙 0.6.0 — 渲染后台里的友链，按「近一年发文数」自动分组；
+ * 顶部是安知鱼风头图（渐变标题 + 随机访问 / 申请友链 + 两排头像滚动墙），每个分组带 emoji 图标
  *
  * 设计原则：DOM 与主题的友链模板逐字对齐（mint / Butterfly 5.7.2 的 flink.ejs），
  * 所以样式、hover、暗色、响应式全部由主题的 flink.css 接管，这里一行样式都不重复写。
@@ -10,15 +11,18 @@
  * 上面那一行 beacon.js 会自动发现并渲染。
  *
  * 可选参数：
- *   data-apply              底部「申请友链」按钮，指向 /apply
+ *   data-apply              （头图右上角多一个「申请友链」按钮，指向 /apply；关掉头图时退回底部一行）
+ *   data-title="..."        头图大标题，默认「与数百名博主无限进步」
+ *   data-kicker="..."       头图小字，默认「友情链接」；写 data-kicker=" " 可隐藏
+ *   data-no-hero            不要顶部头图（只渲染分组卡片，恢复旧版朴素样式）
  *   data-limit="60"         最多显示几个（不含小黑屋）
  *   data-layout="card"      16:9 封面卡版式（默认 list 横条卡）
  *   data-theme-css="/css/layout/flink.css"  强制引入某份主题样式表
  *   data-palette="#E6F1FB,#FBEAF0|#E1F5EE,#E6F1FB"  覆盖首字渐变配色
  *
  * 分组规则（默认值，后台「友链巡检 → 友链墙分组标准」可改，接口 /api/e/friends.json 的 wall 下发）：
- *   近 365 天发文数 ≥ 20 / ≥ 10 / ≥ 5 / ≥ 1 / = 0 → 五档组名（默认 生产队的驴 / 稳定输出中 / 间歇性发作 / 诈尸式更新 / 已金盆洗手）
- *   在线但拿不到 RSS（或 RSS 超过 7 天没抓成功）→ 周游列国中
+ *   近 365 天发文数 ≥ 20 / ≥ 10 / ≥ 5 / ≥ 1 / = 0 → 五档组名 + emoji（默认 生产队的驴 🐴 / 稳定输出中 ⚙️ / 间歇性发作 ⚡ / 诈尸式更新 🧟 / 已金盆洗手 🧼）
+ *   在线但拿不到 RSS（或 RSS 超过 7 天没抓成功）→ 周游列国中 🌍
  *   连续失联超过 hole_days（默认 7 天）→ 进小黑屋（页底折叠区）；未满的小黑屋天数留在原组，角标显示「失联 N 天」
  *   卡片右上角：可访问的显示测速结果（<500ms 绿 / <1500ms 橙 / 更慢 红）
  */
@@ -51,15 +55,22 @@
   /* 默认分组标准，与 server/friends.js 的 WALL_DEFAULT 保持一致（接口未下发时兜底） */
   var WALL_DEFAULT = {
     tiers: [
-      { min: 20, name: '生产队的驴' },
-      { min: 10, name: '稳定输出中' },
-      { min: 5, name: '间歇性发作' },
-      { min: 1, name: '诈尸式更新' },
-      { min: 0, name: '已金盆洗手' },
+      { min: 20, name: '生产队的驴', emoji: '🐴' },
+      { min: 10, name: '稳定输出中', emoji: '⚙️' },
+      { min: 5, name: '间歇性发作', emoji: '⚡' },
+      { min: 1, name: '诈尸式更新', emoji: '🧟' },
+      { min: 0, name: '已金盆洗手', emoji: '🧼' },
     ],
     roam: '周游列国中',
+    roam_emoji: '🌍',
     hole_days: 7,
   };
+
+  /* 顶部头图文案默认值（可用容器上的 data-title / data-kicker 覆盖，data-no-hero 关掉整个头图） */
+  var HERO_TITLE_DEFAULT = '与数百名博主无限进步';
+  var HERO_KICKER_DEFAULT = '友情链接';
+  var PLANE_ICON =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 20.4l17.45-7.48a1 1 0 0 0 0-1.84L3.4 3.6a.993.993 0 0 0-1.39.91L2 9.12c0 .5.37.93.87.99L17 12 2.87 13.88c-.5.07-.87.5-.87 1l.01 4.61c0 .71.73 1.2 1.39.91z"/></svg>';
 
   /* 主题 cover.palette 的默认值（低饱和双色，按站名哈希取一组） */
   var PALETTE = [
@@ -81,9 +92,10 @@
   function normalizeWall(raw) {
     var fallback = {
       tiers: WALL_DEFAULT.tiers.map(function (t) {
-        return { min: t.min, name: t.name };
+        return { min: t.min, name: t.name, emoji: t.emoji };
       }),
       roam: WALL_DEFAULT.roam,
+      roam_emoji: WALL_DEFAULT.roam_emoji,
       hole_days: WALL_DEFAULT.hole_days,
     };
     if (!raw || typeof raw !== 'object' || !Array.isArray(raw.tiers) || raw.tiers.length !== WALL_DEFAULT.tiers.length) {
@@ -95,15 +107,17 @@
       var name = String(t.name == null ? '' : t.name).trim();
       var min = Math.round(Number(t.min));
       if (!name || !isFinite(min) || min < 0) return fallback;
-      tiers.push({ min: min, name: name });
+      var emoji = String(t.emoji == null ? '' : t.emoji).trim() || WALL_DEFAULT.tiers[i].emoji;
+      tiers.push({ min: min, name: name, emoji: emoji });
     }
     for (var j = 0; j < tiers.length - 1; j += 1) {
       if (tiers[j].min <= tiers[j + 1].min) return fallback;
     }
     var roam = String(raw.roam == null ? '' : raw.roam).trim() || WALL_DEFAULT.roam;
+    var roamEmoji = String(raw.roam_emoji == null ? '' : raw.roam_emoji).trim() || WALL_DEFAULT.roam_emoji;
     var hole = Math.round(Number(raw.hole_days));
     if (!isFinite(hole) || hole < 1) hole = WALL_DEFAULT.hole_days;
-    return { tiers: tiers, roam: roam, hole_days: hole };
+    return { tiers: tiers, roam: roam, roam_emoji: roamEmoji, hole_days: hole };
   }
 
   /** 与 mint_cover_colors 完全一致：hash * 31 + code，>>> 0 后取模 */
@@ -264,7 +278,40 @@
       '.beacon-flink .flink-hole-item{display:flex;align-items:baseline;justify-content:space-between;gap:10px;' +
       'font-size:12.5px;color:var(--text-muted,rgba(128,128,128,.9));min-width:0}' +
       '.beacon-flink .flink-hole-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
-      '.beacon-flink .flink-hole-days{flex:none;color:var(--text-faint,rgba(128,128,128,.7));font-variant-numeric:tabular-nums}';
+      '.beacon-flink .flink-hole-days{flex:none;color:var(--text-faint,rgba(128,128,128,.7));font-variant-numeric:tabular-nums}' +
+      '.beacon-flink .bf-hero{position:relative;margin:0 0 26px;padding:26px 26px 18px;border-radius:var(--radius-card,16px);' +
+      'background:var(--bg-card,#fff);border:1px solid var(--line,rgba(128,128,128,.14));' +
+      'box-shadow:0 10px 30px rgba(31,41,55,.06);overflow:hidden}' +
+      '.beacon-flink .bf-hero-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px 18px;flex-wrap:wrap}' +
+      '.beacon-flink .bf-hero-kicker{margin:0 0 6px;font-size:12.5px;line-height:1.6;letter-spacing:.08em;color:var(--text-faint,rgba(128,128,128,.85))}' +
+      '.beacon-flink .bf-hero-title{margin:0;font-size:clamp(23px,3.2vw,32px);line-height:1.25;font-weight:800;letter-spacing:.01em;' +
+      'background:linear-gradient(90deg,#3b82f6 0%,#8b5cf6 48%,#ec4899 100%);-webkit-background-clip:text;background-clip:text;' +
+      '-webkit-text-fill-color:transparent;color:transparent}' +
+      '.beacon-flink .bf-hero-actions{display:flex;align-items:center;gap:10px;flex:none;padding-top:2px}' +
+      '.beacon-flink .bf-hero-btn{display:inline-flex;align-items:center;gap:6px;padding:9px 15px;border-radius:11px;border:1px solid transparent;' +
+      'font-size:13.5px;font-weight:600;line-height:1.4;cursor:pointer;text-decoration:none;white-space:nowrap;font-family:inherit;' +
+      'background:var(--bg-subtle,#f1f3f8);color:var(--text-heading,inherit);transition:transform .2s,box-shadow .2s,opacity .2s}' +
+      '.beacon-flink .bf-hero-btn:hover{transform:translateY(-1px);box-shadow:0 4px 12px rgba(31,41,55,.1)}' +
+      '.beacon-flink .bf-hero-btn svg{width:14px;height:14px;fill:currentColor;flex:none}' +
+      '.beacon-flink .bf-hero-btn.is-primary{background:#1f2937;color:#fff}' +
+      '.beacon-flink .bf-avatars{margin:20px -26px 0;display:flex;flex-direction:column;gap:12px;overflow:hidden}' +
+      '.beacon-flink .bf-avatars-row{overflow:hidden}' +
+      '.beacon-flink .bf-avatars-track{display:flex;width:max-content;animation:bf-marquee 46s linear infinite;will-change:transform}' +
+      '.beacon-flink .bf-avatars-track.is-reverse{animation-direction:reverse;animation-duration:54s}' +
+      '.beacon-flink .bf-avatars:hover .bf-avatars-track{animation-play-state:paused}' +
+      '.beacon-flink .bf-half{display:flex;gap:12px;padding-right:12px}' +
+      '.beacon-flink .bf-avatar{flex:none;display:block;width:54px;height:54px;border-radius:50%;overflow:hidden;' +
+      'background:var(--bg-subtle,#f1f3f8);box-shadow:0 0 0 1px rgba(128,128,128,.12),0 4px 10px rgba(31,41,55,.08);' +
+      'transition:transform .25s,box-shadow .25s}' +
+      '.beacon-flink .bf-avatar:hover{transform:scale(1.08);box-shadow:0 0 0 1px rgba(128,128,128,.2),0 6px 14px rgba(31,41,55,.14)}' +
+      '.beacon-flink .bf-avatar img{display:block;width:100%;height:100%;object-fit:cover}' +
+      '.beacon-flink .bf-avatar-mark{display:grid;place-items:center;width:100%;height:100%;font-size:20px;font-weight:700;color:rgba(42,45,74,.55);' +
+      'background-image:linear-gradient(135deg,var(--gen-a,#E9E6FF),var(--gen-b,#DCF5FA))}' +
+      '@keyframes bf-marquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}' +
+      '@media (max-width:689px){.beacon-flink .bf-hero{padding:20px 18px 14px;margin-bottom:22px}' +
+      '.beacon-flink .bf-avatars{margin:16px -18px 0;gap:10px}.beacon-flink .bf-avatar{width:46px;height:46px}' +
+      '.beacon-flink .bf-half{gap:10px;padding-right:10px}}' +
+      '@media (prefers-reduced-motion:reduce){.beacon-flink .bf-avatars-track{animation:none}}';
     var tag = document.createElement('style');
     tag.id = EXTRA_STYLE_ID;
     tag.textContent = css;
@@ -433,12 +480,20 @@
   }
 
   function guardAvatars(root) {
-    var imgs = root.querySelectorAll('.flink-item-avatar img');
+    var imgs = root.querySelectorAll('.flink-item-avatar img, .bf-avatar img');
     for (var i = 0; i < imgs.length; i += 1) {
       imgs[i].addEventListener('error', function () {
         if (this.getAttribute('data-failed')) return;
         this.setAttribute('data-failed', '1');
         var gen = String(this.getAttribute('data-gen') || '').split(',');
+        // 顶部头像墙里的头像挂了就换首字色块，保持圆形
+        if (this.parentNode && this.parentNode.classList && this.parentNode.classList.contains('bf-avatar')) {
+          var mark = document.createElement('span');
+          mark.className = 'bf-avatar-mark';
+          mark.textContent = String(this.getAttribute('data-name') || '?').trim().charAt(0);
+          this.parentNode.replaceChild(mark, this);
+          return;
+        }
         this.src = initialImage(this.getAttribute('data-name'), [gen[0] || '#E6F1FB', gen[1] || '#FBEAF0']);
       });
     }
@@ -456,6 +511,76 @@
         if (this.parentNode) this.parentNode.replaceChild(span, this);
       });
     }
+  }
+
+  // ---------- 顶部头图（安知鱼风）：渐变标题 + 随机访问 / 申请友链 + 两排头像滚动墙 ----------
+
+  /** 顶部头像墙的一枚圆头像 */
+  function avatarHtml(link, palette) {
+    var href = String(link.url || '').trim();
+    var name = String(link.name || '').trim() || href;
+    var avatar = absUrl(link.avatar, href);
+    var colors = coverColors(name, palette);
+    var style = '--gen-a:' + esc(colors[0]) + ';--gen-b:' + esc(colors[1]);
+    if (!avatar) {
+      return (
+        '<a class="bf-avatar" href="' + esc(href) + '" target="_blank" rel="noopener external nofollow" ' +
+        'title="' + esc(name) + '" style="' + style + '">' +
+        '<span class="bf-avatar-mark">' + esc(String(name).trim().charAt(0)) + '</span></a>'
+      );
+    }
+    return (
+      '<a class="bf-avatar" href="' + esc(href) + '" target="_blank" rel="noopener external nofollow" ' +
+      'title="' + esc(name) + '" style="' + style + '">' +
+      '<img src="' + esc(avatar) + '" alt="' + esc(name) + '" loading="lazy" decoding="async" ' +
+      'referrerpolicy="no-referrer" data-name="' + esc(name) + '" data-gen="' + colors.join(',') + '"></a>'
+    );
+  }
+
+  /** 一排头头像：同一组复制两份首尾相接，配合 CSS translateX(-50%) 做无缝滚动 */
+  function avatarRow(list, palette) {
+    if (!list.length) return '';
+    var items = list
+      .map(function (l) {
+        return avatarHtml(l, palette);
+      })
+      .join('');
+    return (
+      '<div class="bf-avatars-row"><div class="bf-avatars-track">' +
+      '<div class="bf-half">' + items + '</div>' +
+      '<div class="bf-half" aria-hidden="true">' + items + '</div>' +
+      '</div></div>'
+    );
+  }
+
+  function heroHtml(links, opts) {
+    if (opts.noHero) return '';
+    var title = opts.title || HERO_TITLE_DEFAULT;
+    var kicker = opts.kicker || HERO_KICKER_DEFAULT;
+    var html =
+      '<section class="bf-hero">' +
+      '<div class="bf-hero-head"><div class="bf-hero-text">' +
+      (kicker ? '<p class="bf-hero-kicker">' + esc(kicker) + '</p>' : '') +
+      '<h2 class="bf-hero-title">' + esc(title) + '</h2>' +
+      '</div><div class="bf-hero-actions">' +
+      '<button type="button" class="bf-hero-btn" data-bf-random>' +
+      PLANE_ICON +
+      '<span>随机访问</span></button>' +
+      (opts.apply
+        ? '<a class="bf-hero-btn is-primary" href="' + esc(SERVER) + '/apply" target="_blank" rel="noopener">' +
+          PLANE_ICON +
+          '<span>申请友链</span></a>'
+        : '') +
+      '</div></div>';
+    if (links.length) {
+      var rowA = [];
+      var rowB = [];
+      links.forEach(function (l, i) {
+        (i % 2 === 0 ? rowA : rowB).push(l);
+      });
+      html += '<div class="bf-avatars">' + avatarRow(rowA, opts.palette) + avatarRow(rowB, opts.palette) + '</div>';
+    }
+    return html + '</section>';
   }
 
   /** 生成整面友链墙 HTML（纯函数，方便调试） */
@@ -495,8 +620,14 @@
       buckets[g].push(l);
     });
 
+    var emojiOf = {};
+    wall.tiers.forEach(function (t) {
+      emojiOf[t.name] = t.emoji || '';
+    });
+    emojiOf[wall.roam] = wall.roam_emoji || '';
+
     var remaining = opts.limit > 0 ? opts.limit : Infinity;
-    var html = '<div class="flink beacon-flink">';
+    var html = '<div class="flink beacon-flink">' + heroHtml(visible, opts);
     var groupIndex = 0;
     order.forEach(function (name) {
       var list = buckets[name] || [];
@@ -509,7 +640,7 @@
       html +=
         '<section class="flink-group" id="flink-g' + groupIndex + '">' +
         '<h2 class="flink-group-title">' +
-        esc(name) +
+        esc((emojiOf[name] ? emojiOf[name] + ' ' : '') + name) +
         '<span class="flink-group-count">' + shown.length + '</span></h2>' +
         '<div class="flink-list' + (opts.layout === 'card' ? ' flink-list--card' : '') + '">' +
         shown
@@ -542,7 +673,8 @@
         '</ul></details>';
     }
 
-    if (opts.apply) {
+    // 头图里已有「申请友链」按钮；只有关掉头图（data-no-hero）时才退回底部那一行
+    if (opts.apply && opts.noHero) {
       html +=
         '<p class="flink-apply"><a href="' + esc(SERVER) + '/apply" target="_blank" rel="noopener">' +
         '申请友链</a></p>';
@@ -561,6 +693,9 @@
       apply: root.hasAttribute('data-apply'),
       layout: root.getAttribute('data-layout') === 'card' ? 'card' : 'list',
       palette: parsePalette(root.getAttribute('data-palette')),
+      title: (root.getAttribute('data-title') || '').trim(),
+      kicker: (root.getAttribute('data-kicker') || '').trim(),
+      noHero: root.hasAttribute('data-no-hero'),
     };
 
     ensureThemeCss(root.getAttribute('data-theme-css'));
@@ -576,6 +711,16 @@
         root.innerHTML = buildHtml(payload, opts);
         guardAvatars(root);
         guardCovers(root);
+        var randBtn = root.querySelector('[data-bf-random]');
+        if (randBtn) {
+          randBtn.addEventListener('click', function () {
+            var cards = root.querySelectorAll('.flink-item');
+            if (!cards.length) return;
+            var pick = cards[Math.floor(Math.random() * cards.length)];
+            var href = pick.getAttribute('href');
+            if (href) window.open(href, '_blank', 'noopener');
+          });
+        }
         if (window.lazyLoadInstance && window.lazyLoadInstance.update) window.lazyLoadInstance.update();
       })
       .catch(function () {
@@ -591,7 +736,7 @@
   }
 
   window.BeaconFriends = {
-    version: '0.5.0',
+    version: '0.6.0',
     server: SERVER,
     style: detectTheme(),
     defaultWall: WALL_DEFAULT,

@@ -24,13 +24,14 @@ const WALL_TIER_COUNT = 5;
 /** 友链墙分档默认值（后台「友链巡检 → 友链墙分组标准」可改） */
 const WALL_DEFAULT = Object.freeze({
   tiers: Object.freeze([
-    Object.freeze({ min: 20, name: '生产队的驴' }),
-    Object.freeze({ min: 10, name: '稳定输出中' }),
-    Object.freeze({ min: 5, name: '间歇性发作' }),
-    Object.freeze({ min: 1, name: '诈尸式更新' }),
-    Object.freeze({ min: 0, name: '已金盆洗手' }),
+    Object.freeze({ min: 20, name: '生产队的驴', emoji: '🐴' }),
+    Object.freeze({ min: 10, name: '稳定输出中', emoji: '⚙️' }),
+    Object.freeze({ min: 5, name: '间歇性发作', emoji: '⚡' }),
+    Object.freeze({ min: 1, name: '诈尸式更新', emoji: '🧟' }),
+    Object.freeze({ min: 0, name: '已金盆洗手', emoji: '🧼' }),
   ]),
   roam: '周游列国中',
+  roam_emoji: '🌍',
   hole_days: 7,
 });
 /** 巡检并发：站点探测会连带翻友链页，并发太高容易触发对方限流反被判不可达 */
@@ -896,8 +897,16 @@ function defaultWallConfig() {
   return {
     tiers: WALL_DEFAULT.tiers.map((t) => ({ ...t })),
     roam: WALL_DEFAULT.roam,
+    roam_emoji: WALL_DEFAULT.roam_emoji,
     hole_days: WALL_DEFAULT.hole_days,
   };
+}
+
+/** 组名前的 emoji 图标：留空就用该档的默认图标；最多 4 个字符（兼容带变体选择符 / ZWJ 的组合 emoji） */
+function cleanEmoji(raw, fallback, label) {
+  const emoji = String(raw == null ? '' : raw).trim() || fallback;
+  if (Array.from(emoji).length > 4) throw new Error(`${label}的图标最多 4 个字符`);
+  return emoji;
 }
 
 function cleanWallConfig(input) {
@@ -916,7 +925,8 @@ function cleanWallConfig(input) {
     const min = Math.round(Number(t.min));
     if (!Number.isFinite(min) || min < 0 || min > 9999) throw new Error(`第 ${i + 1} 档的门槛需在 0–9999 之间`);
     if (i === WALL_TIER_COUNT - 1 && min !== 0) throw new Error('最后一档的门槛固定为 0 篇（兜底档）');
-    tiers.push({ min, name });
+    const emoji = cleanEmoji(t.emoji, WALL_DEFAULT.tiers[i].emoji, `第 ${i + 1} 档`);
+    tiers.push({ min, name, emoji });
   }
   for (let i = 0; i < WALL_TIER_COUNT - 1; i += 1) {
     if (tiers[i].min <= tiers[i + 1].min) {
@@ -926,11 +936,12 @@ function cleanWallConfig(input) {
   const roam = String(src.roam == null ? '' : src.roam).trim() || WALL_DEFAULT.roam;
   if (roam.length > 20) throw new Error('「拿不到 RSS」组名不能超过 20 个字');
   if (names.has(roam)) throw new Error('「拿不到 RSS」组名不能和前面的档位重名');
+  const roamEmoji = cleanEmoji(src.roam_emoji, WALL_DEFAULT.roam_emoji, '「拿不到 RSS」组');
   const holeDays = Math.round(Number(src.hole_days));
   if (!Number.isFinite(holeDays) || holeDays < 1 || holeDays > 90) {
     throw new Error('小黑屋天数需在 1–90 之间');
   }
-  return { tiers, roam, hole_days: holeDays };
+  return { tiers, roam, roam_emoji: roamEmoji, hole_days: holeDays };
 }
 
 function wallConfig() {

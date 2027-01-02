@@ -26,29 +26,31 @@ const DAY = 86400000;
 test('wallConfig: 默认阶梯', () => {
   const cfg = friends.wallConfig();
   assert.deepEqual(
-    cfg.tiers.map((t) => [t.min, t.name]),
+    cfg.tiers.map((t) => [t.min, t.name, t.emoji]),
     [
-      [20, '生产队的驴'],
-      [10, '稳定输出中'],
-      [5, '间歇性发作'],
-      [1, '诈尸式更新'],
-      [0, '已金盆洗手'],
+      [20, '生产队的驴', '🐴'],
+      [10, '稳定输出中', '⚙️'],
+      [5, '间歇性发作', '⚡'],
+      [1, '诈尸式更新', '🧟'],
+      [0, '已金盆洗手', '🧼'],
     ]
   );
   assert.equal(cfg.roam, '周游列国中');
+  assert.equal(cfg.roam_emoji, '🌍');
   assert.equal(cfg.hole_days, 7);
 });
 
 test('wallConfig: 可自定义并校验（门槛递减、组名不重复、最后一档为 0）', () => {
   const custom = {
     tiers: [
-      { min: 30, name: '大佬' },
-      { min: 12, name: '勤更' },
-      { min: 6, name: '常客' },
-      { min: 1, name: '路人' },
-      { min: 0, name: '隐退' },
+      { min: 30, name: '大佬', emoji: '🏆' },
+      { min: 12, name: '勤更', emoji: '📝' },
+      { min: 6, name: '常客', emoji: '👋' },
+      { min: 1, name: '路人', emoji: '🌱' },
+      { min: 0, name: '隐退', emoji: '🛌' },
     ],
     roam: '云游四方',
+    roam_emoji: '🧳',
     hole_days: 14,
   };
   const saved = friends.saveWallConfig(custom);
@@ -90,6 +92,18 @@ test('wallConfig: 可自定义并校验（门槛递减、组名不重复、最�
   );
   assert.throws(() => friends.saveWallConfig({ ...custom, roam: '大佬' }), /不能和前面的档位重名/);
   assert.throws(() => friends.saveWallConfig({ ...custom, hole_days: 0 }), /小黑屋天数/);
+  // emoji 留空回退默认；超过 4 个字符报错
+  const noEmoji = JSON.parse(JSON.stringify(custom));
+  noEmoji.tiers.forEach((t) => delete t.emoji);
+  delete noEmoji.roam_emoji;
+  const filled = friends.saveWallConfig(noEmoji);
+  assert.equal(filled.tiers[0].emoji, '🐴');
+  assert.equal(filled.roam_emoji, '🌍');
+  assert.throws(
+    () => friends.saveWallConfig({ ...custom, tiers: [{ ...custom.tiers[0], emoji: '🐴🐴🐴🐴🐴' }, ...custom.tiers.slice(1)] }),
+    /最多 4 个字符/
+  );
+  friends.saveWallConfig(custom);
 
   // 存坏数据（手改 settings 表）时读配置回退默认，不把坏配置下发到博客
   db.prepare("UPDATE settings SET value = ? WHERE key = 'friend_wall_config'").run('{broken');

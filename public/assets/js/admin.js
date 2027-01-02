@@ -761,13 +761,14 @@
   // 友链墙分组标准（后台可改，默认阶梯与 server/friends.js 的 WALL_DEFAULT 保持一致）
   const FRIEND_WALL_DEFAULT = {
     tiers: [
-      { min: 20, name: '生产队的驴' },
-      { min: 10, name: '稳定输出中' },
-      { min: 5, name: '间歇性发作' },
-      { min: 1, name: '诈尸式更新' },
-      { min: 0, name: '已金盆洗手' },
+      { min: 20, name: '生产队的驴', emoji: '🐴' },
+      { min: 10, name: '稳定输出中', emoji: '⚙️' },
+      { min: 5, name: '间歇性发作', emoji: '⚡' },
+      { min: 1, name: '诈尸式更新', emoji: '🧟' },
+      { min: 0, name: '已金盆洗手', emoji: '🧼' },
     ],
     roam: '周游列国中',
+    roam_emoji: '🌍',
     hole_days: 7,
   };
 
@@ -781,16 +782,20 @@
     box.innerHTML = src.tiers
       .map((t, i) => {
         const last = i === src.tiers.length - 1;
+        const emoji = String(t.emoji == null ? '' : t.emoji).trim() || FRIEND_WALL_DEFAULT.tiers[i].emoji;
         return (
           `<label class="wall-tier"><span class="wall-tier-lead">第 ${i + 1} 档 · 近一年 ≥</span>` +
           `<input type="number" id="wallMin${i}" min="0" max="9999" step="1" value="${Math.max(0, Math.round(Number(t.min) || 0))}"${last ? ' readonly' : ''}>` +
           `<span class="wall-tier-unit">篇</span><span class="wall-tier-arrow">→</span>` +
+          `<input type="text" id="wallEmoji${i}" class="wall-emoji" maxlength="16" value="${esc(emoji)}" placeholder="图标" aria-label="第 ${i + 1} 档图标">` +
           `<input type="text" id="wallName${i}" maxlength="20" value="${esc(String(t.name || ''))}" placeholder="组名">` +
           `</label>`
         );
       })
       .join('');
+    const roamEmoji = String(src.roam_emoji == null ? '' : src.roam_emoji).trim() || FRIEND_WALL_DEFAULT.roam_emoji;
     if ($('#wallRoam')) $('#wallRoam').value = src.roam || FRIEND_WALL_DEFAULT.roam;
+    if ($('#wallRoamEmoji')) $('#wallRoamEmoji').value = roamEmoji;
     if ($('#wallHoleDays')) $('#wallHoleDays').value = Number(src.hole_days) || FRIEND_WALL_DEFAULT.hole_days;
   }
 
@@ -800,11 +805,13 @@
       tiers.push({
         min: Number($(`#wallMin${i}`) ? $(`#wallMin${i}`).value : 0),
         name: String($(`#wallName${i}`) ? $(`#wallName${i}`).value : '').trim(),
+        emoji: String($(`#wallEmoji${i}`) ? $(`#wallEmoji${i}`).value : '').trim(),
       });
     }
     return {
       tiers,
       roam: String($('#wallRoam') ? $('#wallRoam').value : '').trim(),
+      roam_emoji: String($('#wallRoamEmoji') ? $('#wallRoamEmoji').value : '').trim(),
       hole_days: Number($('#wallHoleDays') ? $('#wallHoleDays').value : 7) || 7,
     };
   }
