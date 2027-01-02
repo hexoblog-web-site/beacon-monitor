@@ -197,6 +197,8 @@ async function main() {
       ['GET', '/api/admin/maintenance'],
       ['GET', '/api/admin/friends'],
       ['GET', '/api/admin/friends/export'],
+      ['POST', '/api/admin/friends/speed'],
+      ['POST', '/api/admin/friends/1/speed'],
       ['GET', '/api/admin/traffic/overview'],
       ['PUT', '/api/admin/traffic/settings'],
       ['GET', '/api/admin/index'],
@@ -360,6 +362,16 @@ async function main() {
     const insCfg = await req('PUT', '/api/admin/friend-inspect/config', { auth: true, body: { hours: 12, cert_alert_days: 14 } });
     const insCfgJson = await insCfg.json();
     record('友链巡检配置保存', insCfg.status === 200 && insCfgJson.config?.hours === 12, `HTTP ${insCfg.status}`);
+
+    const speedAll = await req('POST', '/api/admin/friends/speed', { auth: true });
+    const speedAllJson = await speedAll.json();
+    record(
+      '全部测速（空列表返回结构）',
+      speedAll.status === 200 && speedAllJson.total === 0 && Array.isArray(speedAllJson.results),
+      `HTTP ${speedAll.status} ${JSON.stringify(speedAllJson).slice(0, 60)}`
+    );
+    const speedOne = await req('POST', '/api/admin/friends/999999/speed', { auth: true });
+    record('单条测速（不存在的友链返回 404）', speedOne.status === 404, `HTTP ${speedOne.status}`);
 
     const report = await (await req('GET', '/api/admin/report', { auth: true })).json();
     record(

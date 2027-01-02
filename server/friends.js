@@ -10,12 +10,14 @@
 const crypto = require('crypto');
 const { db, getSetting } = require('./db');
 const feed = require('./feed');
-const { getCertInfo } = require('./checker');
+const probe = require('./link-probe');
 const { parseLinkYml } = require('./link-yml');
 
 const POST_PER_FRIEND = 20;
 const POST_TOTAL = 500;
 const FETCH_CONCURRENCY = 3;
+/** 巡检并发：站点探测会连带翻友链页，并发太高容易触发对方限流反被判不可达 */
+const CHECK_CONCURRENCY = 2;
 
 function migrateSchema() {
 db.exec(`
@@ -84,6 +86,19 @@ CREATE INDEX IF NOT EXISTS idx_friend_post_link ON friend_post (link_id);
   }
   if (!cols.includes('down_since')) {
     db.exec('ALTER TABLE friend_link ADD COLUMN down_since INTEGER');
+  }
+  // 巡检架构升级：首页响应耗时、测速时间、HTTP 状态码、跳转后的最终地址
+  if (!cols.includes('speed_ms')) {
+    db.exec('ALTER TABLE friend_link ADD COLUMN speed_ms INTEGER');
+  }
+  if (!cols.includes('speed_at')) {
+    db.exec('ALTER TABLE friend_link ADD COLUMN speed_at INTEGER');
+  }
+  if (!cols.includes('http_status')) {
+    db.exec('ALTER TABLE friend_link ADD COLUMN http_status INTEGER');
+  }
+  if (!cols.includes('final_url')) {
+    db.exec('ALTER TABLE friend_link ADD COLUMN final_url TEXT');
   }
   // 历史数据：从 note 里的「分组:X」回填（仅处理仍是默认分组的行，幂等可重复执行）
   const rows = db
@@ -513,17 +528,6 @@ function review(id, status, note) {
 
 // ---------- 检测与抓取 ----------
 
-function stripHost(raw) {
-  return String(raw || '')
-    .replace(/^https?:\/\//i, '')
-    .replace(/^www\./i, '')
-    .replace(/\/.*$/, '')
-    .toLowerCase();
-}
-
-/** 常见主题的友链页路径（按常见程度排序） */
-const FRIEND_PAGE_PATHS = ['/links/', '/friends/', '/link/', '/friend/', '/links.html', '/friends.html'];
-
 /** 持续失联天数：当天算 1 天，向上取整（与 Friend-Circle-Lite 一致） */
 function downDays(downSince, now = Date.now()) {
   const since = Number(downSince);
@@ -531,45 +535,9 @@ function downDays(downSince, now = Date.now()) {
   return Math.max(1, Math.ceil((now - since) / 86400000));
 }
 
-/** 站点是否存在（首页可访问）+ 首页 / 友链页是否带本站链接 + HTTPS 证书剩余天数；不抓 RSS */
+/** 站点可达 + 互链 + 证书 + 首页响应耗时：统一走 link-probe，不抓 RSS */
 async function checkSiteAndBackLink(siteUrl, myHost) {
-  let origin;
-  try {
-    origin = new URL(siteUrl).origin;
-  } catch {
-    return { site: 'down', siteError: '地址不合法', mutual: null, certDays: null, certExpiresAt: null };
-  }
-  // 证书检测与页面抓取并行，HTTPS 才有结果；失败不影响站点可达性判断
-  const certPromise = getCertInfo(origin + '/').catch(() => null);
-  const bare = stripHost(myHost);
-  let out;
-  try {
-    const home = await feed.fetchText(origin + '/', 8000);
-    if (!bare) out = { site: 'ok', siteError: null, mutual: null };
-    else if (home.toLowerCase().includes(bare)) out = { site: 'ok', siteError: null, mutual: true };
-    else {
-      out = { site: 'ok', siteError: null, mutual: false };
-      for (const page of FRIEND_PAGE_PATHS) {
-        try {
-          const html = await feed.fetchText(origin + page, 7000);
-          if (html.toLowerCase().includes(bare)) {
-            out.mutual = true;
-            break;
-          }
-        } catch {
-          /* 换下一个 */
-        }
-      }
-    }
-  } catch (err) {
-    out = { site: 'down', siteError: cleanStr(err.message || '无法访问', 200), mutual: null };
-  }
-  const cert = await certPromise;
-  return {
-    ...out,
-    certDays: cert && Number.isFinite(Number(cert.days)) ? Number(cert.days) : null,
-    certExpiresAt: cert && cert.expiresAt ? cert.expiresAt : null,
-  };
+  return probe.probeSite(siteUrl, { myHost });
 }
 
 /** 单条检测：站点可访问性 + 互链 + 发现 feed，一次搞定，结果落库 */
@@ -595,6 +563,10 @@ async function check(id) {
     down_since: downSince,
     cert_days: site.certDays ?? null,
     cert_expires_at: site.certExpiresAt ?? null,
+    speed_ms: site.speedMs ?? null,
+    speed_at: now,
+    http_status: site.httpStatus ?? null,
+    final_url: site.finalUrl || null,
     rss: found.feedUrl || link.rss || null,
     feed_state: found.error ? (noFeed ? 'none' : 'error') : 'ok',
     feed_error: found.error ? cleanStr(found.error, 200) : null,
@@ -605,6 +577,7 @@ async function check(id) {
         SET mutual = @mutual, checked_at = @checked_at,
             site_state = @site_state, site_error = @site_error, down_since = @down_since,
             cert_days = @cert_days, cert_expires_at = @cert_expires_at,
+            speed_ms = @speed_ms, speed_at = @speed_at, http_status = @http_status, final_url = @final_url,
             rss = @rss, feed_state = @feed_state, feed_error = @feed_error
       WHERE id = @id`
   ).run(patch);
@@ -620,6 +593,9 @@ async function check(id) {
     siteError: site.siteError,
     certDays: site.certDays,
     certExpiresAt: site.certExpiresAt,
+    speedMs: site.speedMs ?? null,
+    httpStatus: site.httpStatus ?? null,
+    finalUrl: site.finalUrl || null,
     hostMissing: !host,
     feedUrl: found.feedUrl || null,
     posts: found.posts?.length || 0,
@@ -636,14 +612,15 @@ async function checkAll() {
   try {
     const links = db.prepare('SELECT id, name, url, down_since FROM friend_link ORDER BY id ASC').all();
     const host = myHost();
-    const results = await feed.mapLimit(links, 3, async (link) => {
+    const results = await feed.mapLimit(links, CHECK_CONCURRENCY, async (link) => {
       const res = await checkSiteAndBackLink(link.url, host);
       const now = Date.now();
       const downSince = res.site === 'ok' ? null : link.down_since || now;
       db.prepare(
         `UPDATE friend_link
             SET mutual = ?, checked_at = ?, site_state = ?, site_error = ?, down_since = ?,
-                cert_days = ?, cert_expires_at = ?
+                cert_days = ?, cert_expires_at = ?,
+                speed_ms = ?, speed_at = ?, http_status = ?, final_url = ?
           WHERE id = ?`
       ).run(
         res.mutual === null ? null : res.mutual ? 1 : 0,
@@ -653,6 +630,10 @@ async function checkAll() {
         downSince,
         res.certDays ?? null,
         res.certExpiresAt ?? null,
+        res.speedMs ?? null,
+        now,
+        res.httpStatus ?? null,
+        res.finalUrl || null,
         link.id
       );
       return { id: link.id, name: link.name, url: link.url, ...res, downSince };
@@ -667,6 +648,51 @@ async function checkAll() {
     };
   } finally {
     checkingAll = false;
+  }
+}
+
+let speeding = false;
+
+/**
+ * 测速：只测首页响应耗时，不改可达 / 互链 / 证书状态
+ * id 为空 → 测全部已通过友链；id 给数字 → 只测那一条
+ */
+async function speedTest(id = null) {
+  if (speeding) return { busy: true };
+  speeding = true;
+  try {
+    const rows =
+      id == null
+        ? db.prepare("SELECT id, name, url FROM friend_link WHERE status = 'approved' ORDER BY id ASC").all()
+        : db.prepare('SELECT id, name, url FROM friend_link WHERE id = ?').all(Number(id));
+    if (id != null && !rows.length) throw new Error('友链不存在');
+    const results = await feed.mapLimit(rows, CHECK_CONCURRENCY, async (link) => {
+      const r = await probe.probeSite(link.url, { speedOnly: true, retries: 1 });
+      const ok = r.site === 'ok';
+      const now = Date.now();
+      db.prepare(
+        `UPDATE friend_link
+            SET speed_ms = ?, speed_at = ?, http_status = ?, final_url = COALESCE(?, final_url)
+          WHERE id = ?`
+      ).run(ok ? r.speedMs ?? null : null, now, r.httpStatus ?? null, r.finalUrl || null, link.id);
+      return {
+        id: link.id,
+        name: link.name,
+        url: link.url,
+        ok,
+        speedMs: ok ? r.speedMs ?? null : null,
+        httpStatus: r.httpStatus ?? null,
+        error: ok ? null : r.siteError || null,
+      };
+    });
+    return {
+      total: results.length,
+      ok: results.filter((r) => r.ok).length,
+      failed: results.filter((r) => !r.ok).length,
+      results,
+    };
+  } finally {
+    speeding = false;
   }
 }
 
@@ -1060,6 +1086,7 @@ module.exports = {
   review,
   check,
   checkAll,
+  speedTest,
   fetchAll,
   publicLinks,
   linkGroups,

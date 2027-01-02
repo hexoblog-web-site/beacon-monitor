@@ -719,8 +719,14 @@ curl -H "X-Traffic-Token: 令牌" "https://你的统计服务域名/api/t/api?ac
 
 ### 自动巡检与列表里的检测
 
-「友链巡检」面板把添加与检测合在一页：顶部 6 个统计（待审核 / 待更新 / 已通过 / 无法访问 / 未互链 / 证书临期），列表带「证书」「异常原因」两列；筛选「异常」的口径为 **无法访问 / 未互链 / 证书临期 / RSS 抓取失败**（未检测不算异常）。
+「友链巡检」面板把添加与检测合在一页：顶部 6 个统计（待审核 / 待更新 / 已通过 / 无法访问 / 未互链 / 证书临期），列表 9 列（站点 / 状态 / 访问 / 速度 / 互链 / RSS / 证书 / 异常原因 / 操作）；筛选「异常」的口径为 **无法访问 / 未互链 / 证书临期 / RSS 抓取失败**（未检测不算异常）。
 
+- 统一探测（`server/link-probe.js`，巡检 / 单条检测 / 测速共用）：
+  - 首页 12 秒超时，网络失败或超时重试 2 次（退避 0.5s / 1.5s）后仍失败才判「无法访问」，并发降到 2 降低被限流误判的概率
+  - 只要拿到 HTTP 响应就算「可访问」：403 / 429 / 402 / 503 等如实写在「访问」列（如「HTTP 403（疑似反爬拦截）」），不算异常
+  - 跟随 301 / 302 记录 `final_url`，证书与互链都按跳转后的最终地址检查；证书过期会写明「HTTPS 证书已过期」
+  - 互链：首页 → 首页里发现的友链入口 → 常见友链路径（`/links/`、`/friends/`、`/link/` 等）兜底
+- 「速度」列：首页响应耗时 `speed_ms`（<500ms 绿、<1500ms 橙、更慢红）；工具条「全部测速」与行内「测速」只测首页耗时，不改可达 / 互链 / 证书，结果写 `speed_ms` / `speed_at` / `http_status` / `final_url`
 - 单条「检测」：站点可达 + 互链 + 证书 + 抓 RSS 文章（一次到位）
 - 列表工具条与「自动巡检」卡里的「立即巡检」：检测全部友链的可达 + 互链 + 证书，并把**新出现**的异常（上次不是 down 现在打不开 / 上次已互链现在找不到本站链接 / 证书首次进入阈值）通过已配置的通知渠道（范围需为「全部」，邮件 / Webhook 等）发一条 `friend.alert` 汇总；持续存在的问题不反复打扰，恢复后只在「同期恢复 N 项」里体现
 - 自动巡检：默认每 24 小时（可设 6 / 12 / 24 / 72 / 168 小时），证书阈值默认 14 天（1–60），保存写 `friend_inspect_enabled` / `friend_inspect_hours` / `friend_cert_alert_days`；原独立的「友链巡检」与「友情链接」已合并为现在的「友链巡检」面板（沿用 `#friends` 面板 ID），旧书签 `#friendinspect` 自动跳到 `#friends`
@@ -1226,7 +1232,9 @@ beacon-monitor/
 | POST | `/api/admin/friends/import` | 从 link.yml 批量导入，自动去重，可设 `approve` 直接通过审核（需登录） |
 | PUT/DELETE | `/api/admin/friends/:id` | 修改 / 删除（连带删文章） |
 | POST | `/api/admin/friends/:id/review` | 审核通过 / 拒绝 |
-| POST | `/api/admin/friends/:id/check` | 互链检测 + 自动发现 RSS |
+| POST | `/api/admin/friends/:id/check` | 互链检测 + 自动发现 RSS（同时记录首页耗时与 HTTP 状态） |
+| POST | `/api/admin/friends/speed` | 全部已通过友链测速（只测首页耗时，不改可达 / 互链 / 证书） |
+| POST | `/api/admin/friends/:id/speed` | 单条测速 |
 | POST | `/api/admin/friends/fetch` | 抓取全部友链 RSS |
 | GET | `/api/admin/moments` | 友圈文章列表（需登录） |
 | GET | `/api/admin/engage/overview?days=14` | 统计总览与趋势（需登录） |

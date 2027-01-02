@@ -710,6 +710,19 @@
     return sgtTag(`剩余 ${days} 天`, '#16a34a', title);
   }
 
+  /** 首页响应耗时：<500ms 快（绿）、<1500ms 一般（橙）、更慢（红） */
+  function speedTag(f) {
+    const raw = f.speed_ms;
+    if (raw == null || !Number.isFinite(Number(raw))) {
+      return '<span class="sgt-fhint" title="还没测过速，点行内「测速」或工具条「全部测速」">—</span>';
+    }
+    const ms = Math.max(0, Math.round(Number(raw)));
+    const color = ms < 500 ? '#16a34a' : ms < 1500 ? '#d97706' : '#dc2626';
+    const level = ms < 500 ? '快' : ms < 1500 ? '一般' : '慢';
+    const when = f.speed_at ? ` · ${fmtTime(f.speed_at)} 测速` : '';
+    return sgtTag(`${ms} ms`, color, `首页响应 ${ms} ms（${level}）${when}`);
+  }
+
   const sgtTag = (text, bg, title) =>
     `<span class="sgt-tag"${title ? ` title="${esc(title)}"` : ''} style="background:${bg}">${esc(text)}</span>`;
 
@@ -850,6 +863,7 @@
         <td>—</td>
         <td>—</td>
         <td>—</td>
+        <td>—</td>
         <td style="text-align:right"><div class="sgt-actions">
           <button class="sgt-mini-btn sgt-mini-on" data-fact="apply-upd">覆盖</button>
           <button class="sgt-mini-btn sgt-mini-danger" data-fact="reject-upd">拒绝</button>
@@ -955,10 +969,10 @@
     if (!list.length && !updHtml) {
       tbody.innerHTML =
         friendFilter === 'all'
-          ? '<tr><td colspan="8" class="table-empty">还没有友情链接，点右上角「添加友情链接」开始</td></tr>'
+          ? '<tr><td colspan="9" class="table-empty">还没有友情链接，点右上角「添加友情链接」开始</td></tr>'
           : friendFilter === 'abnormal'
-            ? '<tr><td colspan="8" class="table-empty">没有异常的友情链接，状态都正常</td></tr>'
-            : '<tr><td colspan="8" class="table-empty">当前筛选下没有友情链接</td></tr>';
+            ? '<tr><td colspan="9" class="table-empty">没有异常的友情链接，状态都正常</td></tr>'
+            : '<tr><td colspan="9" class="table-empty">当前筛选下没有友情链接</td></tr>';
       return;
     }
 
@@ -978,9 +992,13 @@
               ? sgtTag('未互链', '#dc2626')
               : sgtTag('未检测', '#94a3b8');
 
+        const siteNote =
+          f.site_state === 'ok' && f.site_error
+            ? `<div class="friend-site-note" title="${esc(f.site_error)}">${esc(f.site_error)}</div>`
+            : '';
         const site =
           f.site_state === 'ok'
-            ? sgtTag('可访问', '#16a34a')
+            ? sgtTag('可访问', '#16a34a', f.site_error || '') + siteNote
             : f.site_state === 'down'
               ? sgtTag('无法访问', '#dc2626', f.site_error || '')
               : sgtTag('未检测', '#94a3b8');
@@ -1011,6 +1029,7 @@
             actions.push('<button class="sgt-mini-btn sgt-mini-on" data-fact="approve">通过</button>');
           } else {
             actions.push('<button class="sgt-mini-btn" data-fact="check">检测</button>');
+            actions.push('<button class="sgt-mini-btn" data-fact="speed">测速</button>');
           }
           actions.push('<button class="sgt-mini-btn" data-fact="edit">编辑</button>');
           actions.push('<button class="sgt-mini-btn sgt-mini-danger" data-fact="del">删除</button>');
@@ -1026,6 +1045,7 @@
             </td>
             <td>${sgtTag(status.text, status.bg)}</td>
             <td>${site}</td>
+            <td>${speedTag(f)}</td>
             <td>${mutual}</td>
             <td>${sgtTag(feed.text, feed.bg, f.feed_error || '')}</td>
             <td>${certTag(f)}</td>
@@ -1101,13 +1121,37 @@
       return;
     }
 
+    if (act === 'speed') {
+      const original = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = '测速中…';
+      try {
+        const result = await api(`/api/admin/friends/${id}/speed`, { method: 'POST' });
+        const item = result && Array.isArray(result.results) ? result.results[0] : null;
+        if (result.busy) toast('已有测速正在进行，请稍候', true);
+        else if (item && item.ok && item.speedMs != null) toast(`「${link.name}」首页响应 ${item.speedMs} ms`);
+        else toast(`「${link.name}」测速失败：${(item && item.error) || '无法访问'}`, true);
+        await loadFriends();
+      } catch (err) {
+        toast(err.message, true);
+        btn.disabled = false;
+        btn.textContent = original;
+      }
+      return;
+    }
+
     if (act === 'check') {
       const original = btn.textContent;
       btn.disabled = true;
       btn.textContent = '检测中…';
       try {
         const result = await api(`/api/admin/friends/${id}/check`, { method: 'POST' });
-        const siteMsg = result.site === 'ok' ? '站点可访问' : '站点无法访问';
+        const siteMsg =
+          result.site === 'ok'
+            ? result.siteError
+              ? `站点可访问（${result.siteError}）`
+              : '站点可访问'
+            : '站点无法访问';
         const mutualMsg = result.hostMissing
           ? '；未填写「站点网址」，互链未检测'
           : result.mutual === true
@@ -1115,8 +1159,9 @@
             : result.mutual === false
               ? '，未互链'
               : '';
-        if (result.error) toast(`${siteMsg}${mutualMsg}；RSS：${result.error}`, true);
-        else toast(`${siteMsg}${mutualMsg}，抓到 ${result.posts} 篇`);
+        const speedMsg = result.speedMs != null ? `，响应 ${result.speedMs} ms` : '';
+        if (result.error) toast(`${siteMsg}${mutualMsg}${speedMsg}；RSS：${result.error}`, true);
+        else toast(`${siteMsg}${mutualMsg}${speedMsg}，抓到 ${result.posts} 篇`);
         await Promise.all([loadFriends(), loadMoments()]);
       } catch (err) {
         toast(err.message, true);
@@ -1170,6 +1215,42 @@
 
   $('#friendCheckAllBtn').addEventListener('click', (e) => runInspect(e.currentTarget));
   $('#insRunBtn').addEventListener('click', (e) => runInspect(e.currentTarget));
+
+  let speedBusy = false;
+
+  async function runSpeedAll(btn) {
+    if (speedBusy) return;
+    speedBusy = true;
+    const original = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '测速中…';
+    try {
+      const res = await api('/api/admin/friends/speed', { method: 'POST' });
+      if (res.busy) {
+        toast('已有测速正在进行，请稍候', true);
+      } else {
+        const bits = [`已测速 ${res.total || 0} 个`];
+        if (res.failed) bits.push(`失败 ${res.failed} 个`);
+        const okList = (res.results || []).filter((r) => r.ok && r.speedMs != null);
+        if (okList.length) {
+          const fast = okList.filter((r) => r.speedMs < 500).length;
+          const slow = okList.filter((r) => r.speedMs >= 1500).length;
+          bits.push(`快 ${fast} 个`);
+          if (slow) bits.push(`偏慢 ${slow} 个`);
+        }
+        toast(bits.join('，'));
+      }
+      await loadFriends();
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      speedBusy = false;
+      btn.disabled = false;
+      btn.textContent = original;
+    }
+  }
+
+  $('#friendSpeedAllBtn').addEventListener('click', (e) => runSpeedAll(e.currentTarget));
 
   $('#insSaveBtn').addEventListener('click', async (e) => {
     const btn = e.currentTarget;

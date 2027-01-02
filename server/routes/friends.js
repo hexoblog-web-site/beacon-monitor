@@ -238,6 +238,24 @@ router.post('/api/admin/friends/:id/check', requireAdmin, async (req, res, next)
   }
 });
 
+// 测速：只测首页响应耗时，不改可达 / 互链 / 证书状态
+router.post('/api/admin/friends/speed', requireAdmin, async (req, res, next) => {
+  try {
+    res.json(await friends.speedTest(null));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/api/admin/friends/:id/speed', requireAdmin, async (req, res, next) => {
+  try {
+    res.json(await friends.speedTest(Number(req.params.id)));
+  } catch (err) {
+    if (err.message === '友链不存在') return res.status(404).json({ error: err.message });
+    next(err);
+  }
+});
+
 router.post('/api/admin/friends/fetch', requireAdmin, async (req, res, next) => {
   try {
     res.json(await friends.fetchAll({ forceDiscover: req.query.rediscover === '1' }));

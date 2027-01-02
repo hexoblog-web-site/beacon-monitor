@@ -791,6 +791,7 @@
           <div class="sgt-card-title sgt-padtitle" id="friendListHead">友链巡检列表 <small>待审核优先 · 通过后出现在友链墙和 JSON 接口</small>
             <div class="sgt-head-act">
               <button class="sgt-btn sgt-btn-sm" id="friendCheckAllBtn" type="button">立即巡检</button>
+              <button class="sgt-btn sgt-btn-sm" id="friendSpeedAllBtn" type="button">全部测速</button>
               <a class="sgt-btn sgt-btn-ghost sgt-btn-sm" id="applyLink" href="/apply" target="_blank" rel="noopener">申请页</a>
               <button class="sgt-btn sgt-btn-sm" id="addFriendBtn" type="button">添加友情链接</button>
               <button class="sgt-btn sgt-btn-sm" id="friendImportOpenBtn" type="button">批量导入友链</button>
@@ -814,6 +815,7 @@
                   <th>站点</th>
                   <th>状态</th>
                   <th>访问</th>
+                  <th>速度</th>
                   <th>互链</th>
                   <th>RSS</th>
                   <th>证书</th>
@@ -822,7 +824,7 @@
                 </tr>
               </thead>
               <tbody id="friendRows">
-                <tr><td colspan="8" class="table-empty">加载中…</td></tr>
+                <tr><td colspan="9" class="table-empty">加载中…</td></tr>
               </tbody>
             </table>
           </div>
@@ -836,7 +838,7 @@
 
         <div class="sgt-card" id="friendInspectCard">
           <div class="sgt-card-title">自动巡检
-            <small>定时检查已通过友链：能否访问、是否互链、HTTPS 证书剩余天数</small>
+            <small>定时检查已通过友链：能否访问、是否互链、HTTPS 证书剩余天数、首页响应耗时</small>
             <div class="sgt-head-act">
               <button class="sgt-btn sgt-btn-sm" id="insSaveBtn" type="button">保存设置</button>
               <button class="sgt-btn sgt-btn-primary sgt-btn-sm" id="insRunBtn" type="button">立即巡检</button>
@@ -864,7 +866,7 @@
 
         <div class="sgt-card">
           <div class="sgt-card-title">说明</div>
-          <div class="sgt-kwhint" style="margin:0">申请会先进入待审核，通过后才出现在友情链接墙和数据接口里；检测只抓对方首页与 /links、/friends、/link 三个常见友链页，证书只读 TLS 有效期，不打扰对方。新出现的「无法访问 / 互链丢失 / 证书临期」会通过已配置的通知渠道（范围需为「全部」）汇总成一条消息；恢复不单独通知，只在下次巡检里体现。行内「检测」是单条检测，会顺带抓取 RSS 文章。申请表单、友链墙、申请页直链与 JSON 接口的接入代码统一在侧边栏「博客接入 → 友情链接」中复制。</div>
+          <div class="sgt-kwhint" style="margin:0">申请会先进入待审核，通过后才出现在友情链接墙和数据接口里；检测只抓对方首页与常见友链页（先从首页找友链入口，再试 /links、/friends、/link 等路径），证书只读 TLS 有效期，不打扰对方；拿到 HTTP 响应就算可访问，403/429/402/503 这类拦截或停用状态会如实写在「访问」列。新出现的「无法访问 / 互链丢失 / 证书临期」会通过已配置的通知渠道（范围需为「全部」）汇总成一条消息；恢复不单独通知，只在下次巡检里体现。行内「检测」是单条检测，会顺带抓取 RSS 文章；「测速」只测首页响应耗时，不改可达、互链、证书结果，工具条「全部测速」对全部已通过友链测一遍。申请表单、友链墙、申请页直链与 JSON 接口的接入代码统一在侧边栏「博客接入 → 友情链接」中复制。</div>
         </div>
 
         <div class="sgt-foot">Beacon 友情链接管理 · 申请先审核后展示 · 检测不打扰对方</div>

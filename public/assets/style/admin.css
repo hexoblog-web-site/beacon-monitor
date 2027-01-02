@@ -1224,15 +1224,29 @@ html[data-theme="dark"] .snippet-code code .tk-p { color: #64748b; }
 .friend-stats { margin-bottom: 18px; }
 
 .friend-table { min-width: 1000px; }
-.friend-table th,
-.friend-table td { padding: 12px 10px; }
-.friend-table th:last-child,
-.friend-table td:last-child { white-space: nowrap; }
-.friend-table .sgt-actions { flex-wrap: nowrap; }
-.friend-table .sgt-mini-btn { padding: 3px 7px; font-size: 11.5px; }
+/* traffic-admin.css 后加载，.sgt-table 的 padding 会盖掉普通规则，这里用 #panel-friends 提升优先级 */
+#panel-friends .friend-table th,
+#panel-friends .friend-table td { padding: 10px 6px; }
+#panel-friends .friend-table th:first-child,
+#panel-friends .friend-table td:first-child { padding-left: 18px; }
+#panel-friends .friend-table th:last-child,
+#panel-friends .friend-table td:last-child { padding-right: 12px; white-space: nowrap; }
+.friend-table .sgt-actions { flex-wrap: nowrap; gap: 4px; }
+.friend-table .sgt-mini-btn { padding: 3px 6px; font-size: 11.5px; }
+.friend-table .sgt-url { max-width: 160px; }
+.friend-site-note {
+  max-width: 110px;
+  margin-top: 3px;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #b45309;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .friend-table .content-issue {
   display: block;
-  max-width: 200px;
+  max-width: 130px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
