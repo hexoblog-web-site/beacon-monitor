@@ -161,7 +161,7 @@
   .links-title span{font-size:12.5px;color:var(--muted)}
   .links{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}
   .link{
-    position:relative;display:flex;align-items:center;gap:13px;padding:15px 16px;
+    position:relative;display:flex;align-items:center;gap:13px;padding:15px 16px;min-width:0;
     border-radius:16px;border:1px solid var(--line);background:var(--card);
     text-decoration:none;color:inherit;box-shadow:0 1px 2px rgba(15,23,42,.02),
       0 6px 18px rgba(15,23,42,.04);transition:border-color .18s,transform .12s,box-shadow .18s;
@@ -221,7 +221,7 @@
     .copy-all{width:100%;justify-content:center}
     .assets,.apply-card{padding-left:18px;padding-right:18px}
     .apply-card{padding-top:20px}
-    .links{grid-template-columns:1fr}
+    .links{grid-template-columns:minmax(0,1fr)}
   }
 </style>
 </head>
