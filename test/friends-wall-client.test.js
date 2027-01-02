@@ -379,6 +379,7 @@ test('头图两个按钮：文字与申请链接读 wall 配置，可改字 / �
         ...base,
         hero_random_text: '手气不错',
         hero_apply_text: '加个友链',
+        hero_apply_icon: '📮',
         hero_apply_url: 'https://www.example.com/apply/',
       },
     },
@@ -386,11 +387,14 @@ test('头图两个按钮：文字与申请链接读 wall 配置，可改字 / �
   );
   assert.ok(custom.includes('<span>手气不错</span>'));
   assert.ok(custom.includes('<span>加个友链</span>'));
+  assert.ok(custom.includes('<span class="bf-hero-ico" aria-hidden="true">📮</span><span>加个友链</span>'));
   assert.ok(custom.includes('href="https://www.example.com/apply/" target="_blank" rel="noopener"'));
   assert.ok(!custom.includes('href="#bf-apply"'));
-  // 链接可指回页内锚点；只改文字时链接仍跟随页面
+  // 链接可指回页内锚点；图标留空回退内置纸飞机 SVG
   const anchor = w.buildHtml({ links, wall: { ...base, hero_apply_url: '#bf-apply' } }, OPTS);
   assert.ok(anchor.includes('href="#bf-apply" data-bf-jump'));
+  assert.ok(anchor.includes('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 20.4'));
+  assert.ok(!anchor.includes('bf-hero-ico'));
   // 没开 data-apply 时仍然不渲染申请按钮
   const noApply = w.buildHtml(
     { links, wall: { ...base, hero_apply_text: '加个友链', hero_apply_url: 'https://www.example.com/apply/' } },

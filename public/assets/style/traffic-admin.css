@@ -337,6 +337,7 @@
 .wall-hero-panel{margin-bottom:16px}
 .wall-hero-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px 14px;align-items:end}
 .wall-hero-c2{grid-column:span 2}
+.wall-hero-c3{grid-column:span 3}
 .wall-hero-c4{grid-column:span 4}
 .wall-hero-c6{grid-column:1/-1}
 .wall-switch{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;font-size:13px;color:#334155;cursor:pointer}

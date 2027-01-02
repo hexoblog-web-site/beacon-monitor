@@ -39,8 +39,10 @@ const WALL_DEFAULT = Object.freeze({
   hero_title: '与数百名博主无限进步',
   hero_random_text: '随机访问',
   hero_apply_text: '申请友链',
-  /** 申请友链按钮跳转地址：'' 跟随页面（内嵌表单锚点 / 独立申请页），其余为 http(s)、站内 / 路径或 # 锚点 */
-  hero_apply_url: '',
+  /** 申请友链按钮图标：'' 用内置纸飞机 SVG，其余最多 4 个字符（emoji / 文字） */
+  hero_apply_icon: '',
+  /** 申请友链按钮跳转地址：默认 #bf-apply 滚动到页内申请表单；显式留空跟随页面；其余为 http(s)、站内 / 路径或 # 锚点 */
+  hero_apply_url: '#bf-apply',
   hero_avatars: true,
   /** 头图背景图：'' 用前端内置默认图，'none' 不用背景图，其余为 http(s) 链接或站内 / 路径 */
   hero_bg: '',
@@ -947,6 +949,7 @@ function defaultWallConfig() {
     hero_title: WALL_DEFAULT.hero_title,
     hero_random_text: WALL_DEFAULT.hero_random_text,
     hero_apply_text: WALL_DEFAULT.hero_apply_text,
+    hero_apply_icon: WALL_DEFAULT.hero_apply_icon,
     hero_apply_url: WALL_DEFAULT.hero_apply_url,
     hero_avatars: WALL_DEFAULT.hero_avatars,
     hero_bg: WALL_DEFAULT.hero_bg,
@@ -1013,7 +1016,8 @@ function cleanWallConfig(input) {
   if (heroRandomText.length > WALL_HERO_BTN_MAX) throw new Error(`「随机访问」按钮文字不能超过 ${WALL_HERO_BTN_MAX} 个字`);
   const heroApplyText = String(src.hero_apply_text == null ? '' : src.hero_apply_text).replace(/\s+/g, ' ').trim() || WALL_DEFAULT.hero_apply_text;
   if (heroApplyText.length > WALL_HERO_BTN_MAX) throw new Error(`「申请友链」按钮文字不能超过 ${WALL_HERO_BTN_MAX} 个字`);
-  const heroApplyUrlRaw = src.hero_apply_url == null ? '' : String(src.hero_apply_url).trim();
+  const heroApplyIcon = cleanEmoji(src.hero_apply_icon, '', '「申请友链」按钮');
+  const heroApplyUrlRaw = src.hero_apply_url == null ? WALL_DEFAULT.hero_apply_url : String(src.hero_apply_url).trim();
   let heroApplyUrl = '';
   if (heroApplyUrlRaw) {
     if (heroApplyUrlRaw.length > WALL_HERO_URL_MAX) throw new Error(`申请友链链接不能超过 ${WALL_HERO_URL_MAX} 个字符`);
@@ -1051,6 +1055,7 @@ function cleanWallConfig(input) {
     hero_title: heroTitle,
     hero_random_text: heroRandomText,
     hero_apply_text: heroApplyText,
+    hero_apply_icon: heroApplyIcon,
     hero_apply_url: heroApplyUrl,
     hero_avatars: heroAvatars,
     hero_bg: heroBg,

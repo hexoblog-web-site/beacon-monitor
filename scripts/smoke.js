@@ -375,7 +375,9 @@ async function main() {
         wallGetJson.roam_emoji === '🌍' &&
         wallGetJson.roam === '周游列国中' &&
         wallGetJson.hole_emoji === '👻' &&
-        wallGetJson.hole_days === 7,
+        wallGetJson.hole_days === 7 &&
+        wallGetJson.hero_apply_icon === '' &&
+        wallGetJson.hero_apply_url === '#bf-apply',
       `HTTP ${wallGet.status}`
     );
     const wallBad = await req('PUT', '/api/admin/friends/wall', {
@@ -411,6 +413,7 @@ async function main() {
         typeof pubFriends.wall?.tiers?.[0]?.desc === 'string' &&
         typeof pubFriends.wall?.roam_desc === 'string' &&
         typeof pubFriends.wall?.hole_emoji === 'string' &&
+        typeof pubFriends.wall?.hero_apply_icon === 'string' &&
         typeof pubFriends.wall?.hero_bg === 'string' &&
         Array.isArray(pubFriends.fishing) &&
         Array.isArray(pubFriends.links),

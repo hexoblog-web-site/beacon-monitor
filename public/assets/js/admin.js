@@ -776,7 +776,8 @@
     hero_title: '与数百名博主无限进步',
     hero_random_text: '随机访问',
     hero_apply_text: '申请友链',
-    hero_apply_url: '',
+    hero_apply_icon: '',
+    hero_apply_url: '#bf-apply',
     hero_avatars: true,
     hero_bg: '',
   };
@@ -862,7 +863,8 @@
     if ($('#wallHeroTitle')) $('#wallHeroTitle').value = src.hero_title == null ? FRIEND_WALL_DEFAULT.hero_title : src.hero_title;
     if ($('#wallHeroRandomText')) $('#wallHeroRandomText').value = src.hero_random_text == null ? FRIEND_WALL_DEFAULT.hero_random_text : src.hero_random_text;
     if ($('#wallHeroApplyText')) $('#wallHeroApplyText').value = src.hero_apply_text == null ? FRIEND_WALL_DEFAULT.hero_apply_text : src.hero_apply_text;
-    if ($('#wallHeroApplyUrl')) $('#wallHeroApplyUrl').value = src.hero_apply_url == null ? '' : src.hero_apply_url;
+    if ($('#wallHeroApplyIcon')) $('#wallHeroApplyIcon').value = src.hero_apply_icon == null ? '' : src.hero_apply_icon;
+    if ($('#wallHeroApplyUrl')) $('#wallHeroApplyUrl').value = src.hero_apply_url == null ? FRIEND_WALL_DEFAULT.hero_apply_url : src.hero_apply_url;
     if ($('#wallHeroAvatars')) $('#wallHeroAvatars').checked = src.hero_avatars !== false;
     wallHeroBgDraft = src.hero_bg == null ? '' : String(src.hero_bg).trim();
     updateWallBgRow();
@@ -889,6 +891,7 @@
       hero_title: String($('#wallHeroTitle') ? $('#wallHeroTitle').value : '').trim(),
       hero_random_text: String($('#wallHeroRandomText') ? $('#wallHeroRandomText').value : '').trim(),
       hero_apply_text: String($('#wallHeroApplyText') ? $('#wallHeroApplyText').value : '').trim(),
+      hero_apply_icon: String($('#wallHeroApplyIcon') ? $('#wallHeroApplyIcon').value : '').trim(),
       hero_apply_url: String($('#wallHeroApplyUrl') ? $('#wallHeroApplyUrl').value : '').trim(),
       hero_avatars: !!($('#wallHeroAvatars') && $('#wallHeroAvatars').checked),
       hero_bg: wallHeroBgDraft,
