@@ -789,14 +789,12 @@
         const emoji = String(t.emoji == null ? '' : t.emoji).trim() || FRIEND_WALL_DEFAULT.tiers[i].emoji;
         const desc = String(t.desc == null ? FRIEND_WALL_DEFAULT.tiers[i].desc : t.desc);
         return (
-          `<div class="wall-tier"><div class="wall-tier-line">` +
-          `<span class="wall-tier-lead">第 ${i + 1} 档 · 近一年 ≥</span>` +
-          `<input type="number" id="wallMin${i}" min="0" max="9999" step="1" value="${Math.max(0, Math.round(Number(t.min) || 0))}"${last ? ' readonly' : ''}>` +
-          `<span class="wall-tier-unit">篇</span><span class="wall-tier-arrow">→</span>` +
+          `<div class="wall-row wall-tier">` +
+          `<span class="wall-c-tier">第 ${i + 1} 档</span>` +
+          `<span class="wall-c-min"><input type="number" id="wallMin${i}" min="0" max="9999" step="1" value="${Math.max(0, Math.round(Number(t.min) || 0))}"${last ? ' readonly title="第 5 档是兜底，固定 0 篇"' : ''}><em>篇</em></span>` +
           `<input type="text" id="wallEmoji${i}" class="wall-emoji" maxlength="16" value="${esc(emoji)}" placeholder="图标" aria-label="第 ${i + 1} 档图标">` +
-          `<input type="text" id="wallName${i}" maxlength="20" value="${esc(String(t.name || ''))}" placeholder="组名">` +
-          `</div>` +
-          `<input type="text" id="wallDesc${i}" class="wall-desc" maxlength="40" value="${esc(desc)}" placeholder="组标题下的一句副文案，留空不显示" aria-label="第 ${i + 1} 档副文案">` +
+          `<input type="text" id="wallName${i}" maxlength="20" value="${esc(String(t.name || ''))}" placeholder="组名" aria-label="第 ${i + 1} 档组名">` +
+          `<input type="text" id="wallDesc${i}" class="wall-desc" maxlength="40" value="${esc(desc)}" placeholder="留空不显示" aria-label="第 ${i + 1} 档副文案">` +
           `</div>`
         );
       })

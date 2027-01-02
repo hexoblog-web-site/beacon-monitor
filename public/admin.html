@@ -866,36 +866,69 @@
 
         <div class="sgt-card" id="friendWallCard">
           <div class="sgt-card-title">友链墙分组标准
-            <small>博客友链墙按「近 365 天发文数」自动分组；下面这套是默认阶梯，门槛、组名、emoji 图标和组标题下的一句副文案都可以改成自己的叫法</small>
+            <small>按近 365 天发文数自动分组</small>
             <div class="sgt-head-act">
               <button class="sgt-btn sgt-btn-sm" id="wallResetBtn" type="button">恢复默认</button>
               <button class="sgt-btn sgt-btn-primary sgt-btn-sm" id="wallSaveBtn" type="button">保存设置</button>
             </div>
           </div>
-          <div class="wall-tiers" id="wallTiers"></div>
-          <div class="content-switch-row">
-            <label class="content-inline">
-              <span>在线但拿不到 RSS</span>
-              <input type="text" id="wallRoamEmoji" maxlength="16" class="wall-emoji" placeholder="图标" aria-label="拿不到 RSS 组图标" />
-              <input type="text" id="wallRoam" maxlength="20" class="wall-text-input" placeholder="周游列国中" />
-              <input type="text" id="wallRoamDesc" maxlength="40" class="wall-text-input wall-desc-inline" placeholder="副文案（留空不显示）" aria-label="拿不到 RSS 组副文案" />
-            </label>
-            <label class="content-inline">
-              <span>连续失联超过</span>
-              <input type="number" id="wallHoleDays" min="1" max="90" step="1" />
-              <span>天进小黑屋</span>
-            </label>
-            <label class="content-inline">
-              <span>头图小字</span>
-              <input type="text" id="wallHeroKicker" maxlength="16" class="wall-text-input" placeholder="友情链接" aria-label="头图小字" />
-            </label>
-            <label class="content-inline">
-              <span>头图大标题</span>
-              <input type="text" id="wallHeroTitle" maxlength="30" class="wall-text-input wall-hero-title" placeholder="与数百名博主无限进步" aria-label="头图大标题" />
-            </label>
-            <label class="content-check"><input type="checkbox" id="wallHeroAvatars" /> 显示头像走马灯</label>
+
+          <div class="wall-block">
+            <div class="wall-block-head">
+              <div class="wall-block-title">分组阶梯</div>
+              <div class="wall-block-hint">门槛、图标、组名、副文案都可以改成自己的叫法；第 5 档是兜底，门槛固定 0 不可改</div>
+            </div>
+            <div class="wall-table">
+              <div class="wall-row wall-row-head">
+                <span class="wall-c-tier">档次</span>
+                <span class="wall-c-min">近一年发文 ≥</span>
+                <span class="wall-c-emoji">图标</span>
+                <span class="wall-c-name">组名</span>
+                <span class="wall-c-desc">组标题下副文案（留空不显示）</span>
+              </div>
+              <div class="wall-tiers" id="wallTiers"></div>
+            </div>
           </div>
-          <p class="sgt-kwhint content-hint" style="padding:12px 0 0">数据取朋友圈抓取的 RSS 文章；新文章或掉出 365 天窗口后，每天重新分组。站点失联未满小黑屋天数时留在原组并标「失联 N 天」，恢复后按发文数自动归位。头图小字与大标题留空用默认文案；关掉「显示头像走马灯」后头图只保留标题和按钮。</p>
+
+          <div class="wall-panels">
+            <div class="wall-panel">
+              <div class="wall-panel-title">其他分组与小黑屋</div>
+              <div class="wall-field">
+                <label class="wall-label" for="wallRoam">在线但拿不到 RSS</label>
+                <div class="wall-roam-row">
+                  <input type="text" id="wallRoamEmoji" maxlength="16" class="wall-emoji" placeholder="图标" aria-label="拿不到 RSS 组图标" />
+                  <input type="text" id="wallRoam" maxlength="20" class="wall-roam-name" placeholder="组名，如 周游列国中" aria-label="拿不到 RSS 组名" />
+                  <input type="text" id="wallRoamDesc" maxlength="40" class="wall-roam-desc" placeholder="副文案（留空不显示）" aria-label="拿不到 RSS 组副文案" />
+                </div>
+              </div>
+              <div class="wall-hole-row">
+                <label class="wall-label" for="wallHoleDays">连续失联进小黑屋</label>
+                <span class="wall-hole-input"><input type="number" id="wallHoleDays" min="1" max="90" step="1" /> 天</span>
+                <span class="wall-hole-hint">范围 1–90 天；未满天数的站点留在原组并标「失联 N 天」</span>
+              </div>
+            </div>
+
+            <div class="wall-panel">
+              <div class="wall-panel-title">头图</div>
+              <div class="wall-hero-fields">
+                <div class="wall-field">
+                  <label class="wall-label" for="wallHeroKicker">小字</label>
+                  <input type="text" id="wallHeroKicker" maxlength="16" placeholder="友情链接" aria-label="头图小字" />
+                </div>
+                <div class="wall-field">
+                  <label class="wall-label" for="wallHeroTitle">大标题</label>
+                  <input type="text" id="wallHeroTitle" maxlength="30" placeholder="与数百名博主无限进步" aria-label="头图大标题" />
+                </div>
+              </div>
+              <label class="wall-switch">
+                <input type="checkbox" id="wallHeroAvatars" />
+                <span>显示头像走马灯</span>
+                <span class="wall-switch-hint">关掉后头图只保留标题和两个按钮</span>
+              </label>
+            </div>
+          </div>
+
+          <p class="sgt-kwhint content-hint" style="padding:14px 0 0">阶梯与头图文案留空时自动使用默认值；新文章或掉出 365 天窗口后，每天按最新发文数重新分组。</p>
         </div>
 
         <div class="sgt-card">
