@@ -3,7 +3,6 @@
 /** 友链申请与友圈聚合路由 */
 
 const path = require('path');
-const fs = require('fs');
 const crypto = require('crypto');
 const express = require('express');
 const db = require('../db');
@@ -122,83 +121,57 @@ router.put('/api/admin/friends/wall', requireAdmin, (req, res) => {
   }
 });
 
-// ---------- 头图背景图上传 ----------
-// 存到 DATA_DIR/uploads（不随代码更新被覆盖），文件名取内容哈希，天然可长期缓存
-const UPLOADS_DIR = path.resolve(db.DATA_DIR, 'uploads');
-const HERO_BG_MAX_BYTES = 8 * 1024 * 1024;
-const HERO_UPLOAD_KEEP = 8;
-const HERO_FILE_RE = /^hero-[0-9a-f]{8,32}\.(jpg|png|webp)$/;
+// ---------- 背景图上传（友链墙头图 / 朋友圈 Banner 共用） ----------
+// 格式识别、尺寸校验、哈希命名、原子落盘与滚动清理统一收口在 server/image.js
+const image = require('../image');
+const uploads = image.createStore({ dir: path.resolve(db.DATA_DIR, 'uploads'), prefix: 'hero', keep: 8 });
 
-function imageExtOf(buf) {
-  if (!Buffer.isBuffer(buf) || buf.length < 12) return '';
-  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg';
-  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'png';
-  if (buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'webp';
-  return '';
-}
+const rawImageBody = express.raw({
+  type: ['image/jpeg', 'image/png', 'image/webp'],
+  limit: image.MAX_UPLOAD_BYTES,
+});
 
-function pruneHeroUploads() {
+function uploadBgImage(req, res) {
   try {
-    const files = fs.readdirSync(UPLOADS_DIR).filter((f) => HERO_FILE_RE.test(f));
-    if (files.length <= HERO_UPLOAD_KEEP) return;
-    files.sort((a, b) => {
-      try {
-        return fs.statSync(path.join(UPLOADS_DIR, b)).mtimeMs - fs.statSync(path.join(UPLOADS_DIR, a)).mtimeMs;
-      } catch {
-        return 0;
-      }
-    });
-    for (const f of files.slice(HERO_UPLOAD_KEEP)) {
-      try {
-        fs.unlinkSync(path.join(UPLOADS_DIR, f));
-      } catch {
-        /* 忽略清理失败 */
-      }
-    }
-  } catch {
-    /* 目录还不存在 */
+    const meta = uploads.save(Buffer.isBuffer(req.body) ? req.body : null);
+    res.set('cache-control', 'no-store');
+    res.json({ ok: true, url: meta.url, bytes: meta.bytes, width: meta.width, height: meta.height });
+  } catch (err) {
+    const known = err instanceof image.ImageError;
+    res
+      .status(known ? err.status : 500)
+      .json({ error: known ? err.message : '保存图片失败：' + ((err && err.message) || '未知错误') });
   }
 }
 
 const uploadHeroBg = [
   requireAdmin,
-  express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '8mb' }),
-  (req, res) => {
-    const buf = Buffer.isBuffer(req.body) ? req.body : null;
-    if (!buf || !buf.length) return res.status(400).json({ error: '请上传 JPG / PNG / WebP 图片' });
-    if (buf.length > HERO_BG_MAX_BYTES) return res.status(413).json({ error: '图片不能超过 8MB，请压缩后再试' });
-    const ext = imageExtOf(buf);
-    if (!ext) return res.status(400).json({ error: '只支持 JPG / PNG / WebP 图片' });
-    try {
-      fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-      const name = `hero-${crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16)}.${ext}`;
-      const file = path.join(UPLOADS_DIR, name);
-      if (fs.existsSync(file)) {
-        const now = new Date();
-        fs.utimesSync(file, now, now);
-      } else {
-        fs.writeFileSync(file, buf);
+  (req, res, next) => {
+    rawImageBody(req, res, (err) => {
+      if (!err) return next();
+      if (err.type === 'entity.too.large') {
+        return res.status(413).json({ error: '图片不能超过 8MB，请压缩后再试' });
       }
-      pruneHeroUploads();
-      res.set('cache-control', 'no-store');
-      res.json({ ok: true, url: `/uploads/${name}`, bytes: buf.length });
-    } catch (err) {
-      res.status(500).json({ error: '保存图片失败：' + ((err && err.message) || '未知错误') });
-    }
+      return res.status(400).json({ error: '图片上传失败，请重新选择 JPG / PNG / WebP 图片' });
+    });
   },
+  uploadBgImage,
 ];
 
 router.post('/api/admin/friends/wall/hero-bg', ...uploadHeroBg);
 router.post('/api/admin/moments/banner/bg', ...uploadHeroBg);
 
 router.get('/uploads/:name', (req, res) => {
-  const name = String(req.params.name || '');
-  if (!HERO_FILE_RE.test(name)) return res.status(404).end();
-  const file = path.join(UPLOADS_DIR, name);
-  if (!fs.existsSync(file)) return res.status(404).end();
-  res.set('cache-control', 'public, max-age=31536000, immutable');
-  res.type(name.endsWith('.png') ? 'png' : name.endsWith('.webp') ? 'webp' : 'jpeg');
-  res.sendFile(file);
+  const hit = uploads.locate(req.params.name);
+  if (!hit) return res.status(404).end();
+  res.set({
+    'cache-control': 'public, max-age=31536000, immutable',
+    'content-type': hit.mime,
+    'x-content-type-options': 'nosniff',
+  });
+  res.sendFile(hit.file, (err) => {
+    if (err && !res.headersSent) res.status(404).end();
+  });
 });
 
 /**

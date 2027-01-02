@@ -789,10 +789,7 @@
   let wallHeroBgDraft = '';
 
   function wallBgPreviewSrc(value) {
-    const v = String(value == null ? '' : value).trim();
-    if (!v || v === 'none') return '';
-    if (/^https?:\/\//i.test(v)) return v;
-    return v.charAt(0) === '/' ? v : `/${v}`;
+    return window.BeaconImage ? window.BeaconImage.previewSrc(value) : '';
   }
 
   function setWallBgThumb(el, src) {
@@ -989,6 +986,7 @@
   // ---------- 头图背景图修改弹窗（友链墙头图 / 朋友圈 Banner 共用） ----------
   let bgModalMode = 'wall';
   let wallBgPreviewSeq = 0;
+  let wallBgModalSeq = 0;
   const WALL_BG_EMPTY_TEXT = '不使用背景图，头图显示为白底渐变卡片';
 
   function wallBgError(msg) {
@@ -1042,6 +1040,7 @@
   function openWallBgModal(mode) {
     const modal = $('#wallBgModal');
     if (!modal) return;
+    wallBgModalSeq += 1;
     bgModalMode = mode === 'moments' ? 'moments' : 'wall';
     const isMoments = bgModalMode === 'moments';
     const current = isMoments ? mbBgDraft : wallHeroBgDraft;
@@ -1054,7 +1053,7 @@
     if ($('#wallBgUrl')) $('#wallBgUrl').value = current && current !== 'none' ? current : '';
     if ($('#wallBgNone')) $('#wallBgNone').checked = current === 'none';
     if ($('#wallBgFile')) $('#wallBgFile').value = '';
-    if ($('#wallBgUploadHint')) $('#wallBgUploadHint').textContent = '支持 JPG / PNG / WebP，自动压缩到 1920px 宽以内';
+    if ($('#wallBgUploadHint')) $('#wallBgUploadHint').textContent = '支持 JPG / PNG / WebP，自动压缩到 1920px 以内';
     wallBgError('');
     modal.hidden = false;
     syncWallBgPreview();
@@ -1065,66 +1064,35 @@
     if (modal) modal.hidden = true;
   }
 
-  function compressWallBg(file) {
-    return new Promise((resolve, reject) => {
-      if (!/^image\/(jpeg|png|webp)$/i.test(file.type)) return reject(new Error('只支持 JPG / PNG / WebP 图片'));
-      if (file.size > 20 * 1024 * 1024) return reject(new Error('图片太大（超过 20MB），请先压缩后再上传'));
-      const objectUrl = URL.createObjectURL(file);
-      const img = new Image();
-      img.onload = () => {
-        try {
-          const scale = img.naturalWidth > 1920 ? 1920 / img.naturalWidth : 1;
-          const w = Math.max(1, Math.round(img.naturalWidth * scale));
-          const h = Math.max(1, Math.round(img.naturalHeight * scale));
-          const canvas = document.createElement('canvas');
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext('2d');
-          ctx.fillStyle = '#fff';
-          ctx.fillRect(0, 0, w, h);
-          ctx.drawImage(img, 0, 0, w, h);
-          canvas.toBlob(
-            (blob) => {
-              URL.revokeObjectURL(objectUrl);
-              if (blob) resolve(blob);
-              else reject(new Error('图片处理失败，请换一张试试'));
-            },
-            'image/jpeg',
-            0.86
-          );
-        } catch (err) {
-          URL.revokeObjectURL(objectUrl);
-          reject(err);
-        }
-      };
-      img.onerror = () => {
-        URL.revokeObjectURL(objectUrl);
-        reject(new Error('无法读取这张图片，请换一张试试'));
-      };
-      img.src = objectUrl;
-    });
-  }
-
   async function uploadWallBgFile(file) {
     const hint = $('#wallBgUploadHint');
     const pick = $('#wallBgPickBtn');
+    const tools = window.BeaconImage;
+    const modalSeq = wallBgModalSeq;
+    const mode = bgModalMode;
     const oldHint = hint ? hint.textContent : '';
     if (pick) pick.disabled = true;
     if (hint) hint.textContent = '正在压缩并上传…';
     wallBgError('');
     try {
-      const blob = await compressWallBg(file);
-      const uploadUrl = bgModalMode === 'moments' ? '/api/admin/moments/banner/bg' : '/api/admin/friends/wall/hero-bg';
-      const data = await api(uploadUrl, { method: 'POST', body: blob });
+      if (!tools) throw new Error('图片处理模块未加载，请刷新页面后重试');
+      tools.validateFile(file);
+      const out = await tools.compress(file, { maxWidth: 1920, maxHeight: 1920, quality: 0.86 });
+      const uploadUrl = mode === 'moments' ? '/api/admin/moments/banner/bg' : '/api/admin/friends/wall/hero-bg';
+      const data = await api(uploadUrl, { method: 'POST', body: out.blob });
+      // 上传期间弹窗被关闭或重新打开过：丢弃过期结果，避免覆盖新的输入
+      if (modalSeq !== wallBgModalSeq) return;
       if ($('#wallBgUrl')) $('#wallBgUrl').value = data.url || '';
       if ($('#wallBgNone')) $('#wallBgNone').checked = false;
       if (hint) {
-        hint.textContent = `已上传（${Math.max(1, Math.round((data.bytes || blob.size) / 1024))} KB），点「确定」后再点右上角「保存设置」生效`;
+        hint.textContent = `已上传（${Math.max(1, Math.round((data.bytes || out.bytes) / 1024))} KB），点「确定」后再点右上角「保存设置」生效`;
       }
       syncWallBgPreview();
     } catch (err) {
-      if (hint) hint.textContent = oldHint;
-      wallBgError(err.message || '上传失败');
+      if (modalSeq === wallBgModalSeq) {
+        if (hint) hint.textContent = oldHint;
+        wallBgError((err && err.message) || '上传失败');
+      }
     } finally {
       if (pick) pick.disabled = false;
     }
@@ -1133,13 +1101,10 @@
   function applyWallBgModal() {
     const none = !!($('#wallBgNone') && $('#wallBgNone').checked);
     const url = String($('#wallBgUrl') ? $('#wallBgUrl').value : '').trim();
-    if (!none && url) {
-      if (/\s/.test(url) || !/^(https?:\/\/|\/)[^\s]+$/i.test(url)) {
-        wallBgError('图片地址需以 http(s):// 或 / 开头，且不能包含空格');
-        return;
-      }
-      if (url.length > 600) {
-        wallBgError('图片地址不能超过 600 个字符');
+    if (!none && url && window.BeaconImage) {
+      const msg = window.BeaconImage.checkImageUrl(url);
+      if (msg) {
+        wallBgError(msg);
         return;
       }
     }
