@@ -130,11 +130,21 @@ test('后台朋友动态页倒数第二行含 Banner 设置卡片，在线朋友
   assert.ok(fs.existsSync(path.join(pub, 'moments.html')));
   const adminJs = fs.readFileSync(path.join(pub, 'assets', 'js', 'admin.js'), 'utf8');
   assert.ok(/const MOMENT_PREVIEW_COUNT = 5;/.test(adminJs), '后台友圈文章列表只保留最新 5 条预览');
-  ['<th style="width:52px">头像</th>', '<th>标题</th>', '<th>文章描述</th>', '<th>URL</th>', '<th>站长名称</th>', '<th>时间</th>'].forEach((th) =>
+  ['<th style="width:52px">头像</th>', '<th style="width:86px">文章图片</th>', '<th>标题</th>', '<th>文章描述</th>', '<th>URL</th>', '<th>站长名称</th>', '<th>时间</th>'].forEach((th) =>
     assert.ok(panel.includes(th), '友圈文章表格缺少列 ' + th)
   );
+  const tableSeg = panel.slice(panel.indexOf('moment-table'), panel.indexOf('id="momentRows"'));
+  const thOrder = [...tableSeg.matchAll(/<th[^>]*>([^<]+)<\/th>/g)].map((m) => m[1]);
+  assert.deepEqual(thOrder, ['头像', '文章图片', '标题', '文章描述', 'URL', '站长名称', '时间', '操作'], '友圈文章表格列顺序应为 头像/文章图片/标题/文章描述/URL/站长名称/时间/操作');
   ['moment-ava-wrap', 'moment-ava', 'moment-ava-fallback', 'moment-url', 'moment-desc', 'briefDesc'].forEach((cls) => {
     assert.ok(adminJs.includes(cls), '友圈文章行渲染缺少 ' + cls);
+  });
+  ['moment-cover-wrap', 'moment-cover', '/api/e/moments/cover?id=', 'colspan="8"'].forEach((m) => {
+    assert.ok(adminJs.includes(m), '友圈文章图片列渲染缺少 ' + m);
+  });
+  const adminCssTxt = fs.readFileSync(path.join(pub, 'assets', 'style', 'admin.css'), 'utf8');
+  ['.moment-cover-wrap', '.moment-cover'].forEach((cls) => {
+    assert.ok(adminCssTxt.includes(cls), '缺少文章图片列样式 ' + cls);
   });
   assert.ok(/chars\.length > 12 \? chars\.slice\(0, 12\)\.join\(''\) \+ '…'/.test(adminJs), '文章描述应为 12 个字加省略号');
   assert.ok(fs.existsSync(path.join(pub, 'assets', 'js', 'moments-page.js')));

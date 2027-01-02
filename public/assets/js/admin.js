@@ -2207,7 +2207,7 @@
   function renderMoments(posts) {
     const tbody = $('#momentRows');
     if (!posts.length) {
-      tbody.innerHTML = '<tr><td colspan="7" class="table-empty">还没有抓到文章</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="8" class="table-empty">还没有抓到文章</td></tr>';
       return;
     }
 
@@ -2231,6 +2231,7 @@
           <td><span class="moment-ava-wrap" title="${esc(name)}"><b class="moment-ava-fallback">${initial}</b>${
             avatar ? `<img class="moment-ava" src="${esc(avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''
           }</span></td>
+          <td><span class="moment-cover-wrap" title="文章图片"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 8"/></svg><img class="moment-cover" src="/api/e/moments/cover?id=${encodeURIComponent(p.id)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></span></td>
           <td><a class="sgt-kw-link moment-title" href="${esc(url || '#')}" target="_blank" rel="noopener nofollow" title="${esc(p.title)}">${esc(p.title)}</a></td>
           <td class="moment-desc">${desc ? `<span title="${esc(descFull)}">${esc(desc)}</span>` : '<span class="moment-url-empty">—</span>'}</td>
           <td class="moment-url">${
