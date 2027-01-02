@@ -92,6 +92,8 @@ async function main() {
     for (const [name, url, type] of [
       ['状态页 /', '/', 'text/html'],
       ['管理后台 /admin', '/admin', 'text/html'],
+      ['友链墙预览页 /friends', '/friends', 'text/html'],
+      ['在线朋友圈 /moments', '/moments', 'text/html'],
       ['统一接入脚本 /beacon.js', '/beacon.js', 'javascript'],
       ['旧入口兼容 /status.js', '/status.js', 'javascript'],
       ['状态灯渲染器 /status-widget.js', '/status-widget.js', 'javascript'],
@@ -123,6 +125,33 @@ async function main() {
     const sec = await req('GET', '/');
     const secHeaders = ['x-content-type-options', 'x-frame-options', 'content-security-policy', 'referrer-policy'];
     record('安全响应头齐全', secHeaders.every((k) => sec.headers.get(k)), secHeaders.map((k) => sec.headers.get(k)).join(' | '));
+
+    // 友链预览页：外壳内嵌与博客一致的友链墙容器与渲染脚本，样式表可访问
+    const friendsPageRes = await req('GET', '/friends');
+    const friendsPageHtml = await friendsPageRes.text();
+    record(
+      '友链墙预览页 /friends 内嵌友链墙容器与渲染脚本',
+      friendsPageRes.status === 200 &&
+        friendsPageHtml.includes('data-friends data-apply') &&
+        friendsPageHtml.includes('src="/e/friends.js"') &&
+        /assets\/style\/friends-page\.css\?v=/.test(friendsPageHtml),
+      `${friendsPageRes.status} bytes=${friendsPageHtml.length}`
+    );
+    const fpCssRes = await req('GET', '/assets/style/friends-page.css');
+    record(
+      '友链预览页外壳样式可访问',
+      fpCssRes.status === 200 && (fpCssRes.headers.get('content-type') || '').includes('text/css'),
+      `${fpCssRes.status} ${fpCssRes.headers.get('content-type') || ''}`
+    );
+    const wpFriendsRes = await req('GET', '/e/friends.js');
+    const wpFriendsBody = await wpFriendsRes.text();
+    record(
+      '友链墙渲染脚本 /e/friends.js 可访问',
+      wpFriendsRes.status === 200 &&
+        (wpFriendsRes.headers.get('content-type') || '').includes('javascript') &&
+        wpFriendsBody.includes('window.BeaconFriends'),
+      `${wpFriendsRes.status} bytes=${wpFriendsBody.length}`
+    );
 
     const ver = await (await req('GET', '/api/version')).json();
     const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));

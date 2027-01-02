@@ -1,0 +1,203 @@
+/* ============================================================
+   Beacon Monitor — 友链墙预览页（/friends）外壳样式
+   只负责页面背景、排版、顶部预览条与容器宽度，并补齐友链墙
+   渲染脚本（/e/friends.js）与申请表单脚本（/e/apply.js）读取的
+   主题变量；头图 / 钓鱼 / 分组卡片 / 小黑屋 / 申请表单的样式
+   全部由脚本自己注入，与博客嵌入时完全一致，这里不覆盖任何
+   .flink-* / .bf-* / .bma-* 组件规则。
+   ============================================================ */
+
+:root {
+  --fp-bg: #f4f6fa;
+  --fp-glow-a: rgba(79, 70, 229, .1);
+  --fp-glow-b: rgba(24, 169, 153, .09);
+  --fp-bar-bg: rgba(255, 255, 255, .84);
+  --fp-bar-line: rgba(15, 23, 42, .08);
+  --fp-bar-link: #4b5565;
+  --fp-bar-link-hover: #14161c;
+  --fp-chip-bg: rgba(15, 23, 42, .06);
+
+  /* 友链墙脚本读取的主题变量（与博客主题变量同名，脚本注入样式全部走 var(--x, 兜底值)） */
+  --bg-card: #ffffff;
+  --bg-subtle: #eef1f6;
+  --line: rgba(15, 23, 42, .1);
+  --c-border-strong: rgba(15, 23, 42, .4);
+  --text: #14161c;
+  --text-heading: #14161c;
+  --text-body: #3d4351;
+  --text-muted: #6d7484;
+  --text-faint: #8b93a3;
+  --brand: #4f46e5;
+  --brand-deep: #4338ca;
+  --brand-tint: rgba(79, 70, 229, .12);
+  --radius-card: 16px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fp-bg: #0b0e13;
+    --fp-glow-a: rgba(99, 102, 241, .16);
+    --fp-glow-b: rgba(46, 196, 182, .1);
+    --fp-bar-bg: rgba(13, 17, 23, .84);
+    --fp-bar-line: rgba(255, 255, 255, .08);
+    --fp-bar-link: #9aa4b5;
+    --fp-bar-link-hover: #e9edf3;
+    --fp-chip-bg: rgba(255, 255, 255, .08);
+
+    --bg-card: #151a22;
+    --bg-subtle: #1d242f;
+    --line: rgba(255, 255, 255, .1);
+    --c-border-strong: rgba(255, 255, 255, .36);
+    --text: #e9edf3;
+    --text-heading: #e9edf3;
+    --text-body: #c3c9d6;
+    --text-muted: #98a0b0;
+    --text-faint: #7b8494;
+    --brand: #8b85ff;
+    --brand-deep: #a5a0ff;
+    --brand-tint: rgba(139, 133, 255, .16);
+    --radius-card: 16px;
+  }
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(900px 420px at 12% -8%, var(--fp-glow-a), transparent 62%),
+    radial-gradient(760px 380px at 92% -6%, var(--fp-glow-b), transparent 60%),
+    var(--fp-bg);
+  background-attachment: fixed;
+  color: var(--text-body);
+  font: 15px/1.7 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+a { color: inherit; }
+
+/* ---------- 顶部预览条 ---------- */
+.fp-bar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: var(--fp-bar-bg);
+  border-bottom: 1px solid var(--fp-bar-line);
+  -webkit-backdrop-filter: saturate(1.4) blur(14px);
+  backdrop-filter: saturate(1.4) blur(14px);
+}
+
+.fp-bar-in {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 10px 20px;
+}
+
+.fp-bar-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.fp-bar-brand {
+  flex: none;
+  color: var(--text-heading);
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.6;
+  letter-spacing: .01em;
+}
+
+.fp-bar-note {
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.fp-bar-note code {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--fp-chip-bg);
+  color: var(--text-body);
+  font: 11.5px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  word-break: break-word;
+}
+
+.fp-bar-links {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+}
+
+.fp-bar-links a {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  color: var(--fp-bar-link);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.6;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color .2s, background-color .2s;
+}
+
+.fp-bar-links a:hover,
+.fp-bar-links a:focus-visible {
+  background: var(--fp-chip-bg);
+  color: var(--fp-bar-link-hover);
+  text-decoration: none;
+}
+
+.fp-bar-links a:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+/* ---------- 友链墙容器 ---------- */
+.fp-page {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 26px 20px 64px;
+}
+
+.fp-page [data-friends] {
+  display: block;
+  min-height: 200px;
+}
+
+.fp-noscript {
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+@media (max-width: 720px) {
+  .fp-bar-in { padding: 8px 14px; }
+  .fp-bar-note { display: none; }
+  .fp-page { padding: 16px 14px 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fp-bar-links a { transition: none; }
+}

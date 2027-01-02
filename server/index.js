@@ -160,6 +160,12 @@ app.get('/moments', (req, res) => {
   res.set('Cache-Control', 'no-cache');
   res.sendFile(path.join(PUBLIC_DIR, 'moments.html'));
 });
+// 友链墙预览页：与博客里 <div data-friends data-apply> 同一份渲染脚本（/e/friends.js），
+// 读取后台当前设置与已通过友链，改完头图 / 分组标准后直接打开本页看效果
+app.get('/friends', (req, res) => {
+  res.set('Cache-Control', 'no-cache');
+  res.sendFile(path.join(PUBLIC_DIR, 'friends.html'));
+});
 app.get('/healthz', (req, res) => res.json({ ok: true, uptime: process.uptime() }));
 
 app.use((req, res) => {

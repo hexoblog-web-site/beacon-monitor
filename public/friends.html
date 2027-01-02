@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="robots" content="noindex" />
+  <title>友链墙预览 · 友情链接</title>
+  <meta name="description" content="友链墙效果预览：读取后台当前的友链墙设置与已通过友链，与博客嵌入的友链墙使用同一份渲染脚本" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ctext y='19' font-size='19'%3E%F0%9F%94%97%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/assets/style/friends-page.css?v=20270102a" />
+</head>
+<body data-page="friends-preview">
+  <!-- 顶部预览条：只说明预览页身份与快捷入口，不属于友链墙本身 -->
+  <header class="fp-bar">
+    <div class="fp-bar-in">
+      <div class="fp-bar-title">
+        <span class="fp-bar-brand">🔗 友链墙预览</span>
+        <span class="fp-bar-note">
+          与博客里 <code>&lt;div data-friends data-apply&gt;</code> 使用同一份渲染脚本，读取后台当前设置与已通过友链；改完设置保存后刷新本页即可
+        </span>
+      </div>
+      <nav class="fp-bar-links" aria-label="快捷入口">
+        <a href="/admin#friends">后台设置</a>
+        <a href="/apply" target="_blank" rel="noopener">申请页</a>
+        <a href="/moments" target="_blank" rel="noopener">朋友圈</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="fp-page">
+    <noscript><p class="fp-noscript">需要开启 JavaScript 才能渲染友链墙预览。</p></noscript>
+    <!-- 与博客嵌入代码完全一致：头图 + 钓鱼 + 分组卡片 + 小黑屋 + 页内申请表单 -->
+    <div data-friends data-apply></div>
+  </main>
+
+  <script src="/e/friends.js" defer></script>
+</body>
+</html>

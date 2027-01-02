@@ -778,6 +778,8 @@ flink_url: https://status.你的域名/api/e/link.json
 | `data-theme-css="/css/layout/flink.css"` | 强制引一份主题样式表 |
 | `data-palette="#E6F1FB,#FBEAF0\|#E1F5EE,#E6F1FB"` | 覆盖首字渐变配色 |
 
+> **修改前先看效果**：打开 `https://你的监控域名/friends` 就是友链墙预览页——它内嵌的容器与博客完全一致（`<div data-friends data-apply></div>`），加载同一份 `/e/friends.js` 渲染脚本，实时读取后台当前的头图、分组标准与已通过友链；在后台「友链巡检」点「预览友链墙」也能直接进入，改完设置保存后刷新该页即可。
+
 **顶部头图**（安知鱼风）：每个友链墙默认带一块头图——整块（标题 + 按钮 + 头像走马灯）铺一张风景插画背景图，上面叠深色渐变遮罩，大标题与小字改为白字，按钮是半透明毛玻璃胶囊；下方两排圆形头像无限横向滚动（第二排反向，鼠标悬停暂停，`prefers-reduced-motion` 下静止）。头像取已通过且不在小黑屋里的友链，加载失败自动回退成首字渐变圆；「随机访问」在当前列表里随机挑一个站打开新窗口，头图里的头像只负责展示、不参与随机。整块头图可用 `data-no-hero` 关掉；小字、大标题、两个按钮的文字与图标、「申请友链」锚点、头像走马灯与背景图在后台「友链巡检 → 友链墙分组标准 → 头图」里配置（`hero_kicker` / `hero_title` / `hero_random_text` / `hero_apply_text` / `hero_apply_icon` / `hero_apply_url` / `hero_avatars` / `hero_bg`，文字留空回退默认：`友情链接` / `与数百名博主无限进步` / `随机访问` / `申请友链` / 内置纸飞机 / 开 / 内置默认背景图；`hero_apply_icon` 填 emoji 或 1–4 个字符可替换申请按钮前的图标；`hero_apply_url` 默认 `#bf-apply`，点击平滑滚动到页内申请表单（页面没有内嵌表单时自动打开 `/apply`），也可填 `https://…`、`/路径` 或 `#锚点` 自定义跳转，显式留空则跟随页面——页内有申请表单就滚到表单，否则打开 `/apply`；`hero_bg` 填 `none` 则不用背景图，回到白底渐变标题卡片）。背景图点「修改图片」在弹窗里改：可选本地 JPG / PNG / WebP（浏览器自动压到 1920px 宽再上传，存服务端 `DATA_DIR/uploads/hero-<hash>.<ext>`，最多保留最近 8 张），也可直接填图片链接，或一键恢复内置默认 / 不使用背景图。容器上的 `data-title` / `data-kicker` / `data-no-avatars` 优先级更高，临时覆盖后台配置。
 
 **🎣 钓鱼（随机友链文章）**：头图下面是一行随机推荐——开场白（18 句，全部以「它是 / 看了 / 读 / 发现了…」收尾）直接接统一后缀「来自友链 *某某* 的文章：*标题*」，标题是带下划线的链接。标题右侧的小刷新按钮点一下会转圈并先显示「钓鱼中…」，约 0.65s 后换一篇（开场白也轮换）；同一行最右侧的「全部友链」跳到博客的朋友圈页（相对路径 `/friends/`，跟博客同域部署时无需配置）。数据来自 `/api/e/friends.json` 的 `fishing`（每次请求从朋友圈抓到的 `friend_post` 里随机取 40 篇，排除失联站与空标题）；还没有友链文章数据时不渲染整个区块，`data-no-fishing` 也可手动关掉。
@@ -1245,6 +1247,7 @@ beacon-monitor/
 | GET | `/api/monitors/:id/history?range=24h\|7d\|30d` | 响应时间曲线（公开，CORS） |
 | GET | `/e.js` | 互动 / 友链 / 朋友圈模块加载器（公开，CORS；旧入口，统一入口见 `/beacon.js`） |
 | GET | `/apply` | 独立的友链申请页，只有申请表单（填域名自动检索站点信息并填表） |
+| GET | `/friends` | 友链墙预览页：内嵌与博客一致的 `<div data-friends data-apply>`，加载 `/e/friends.js`，读取后台当前设置与已通过友链（`no-store` 的实时数据，页面本身 `no-cache`），方便改完设置直接看效果 |
 | POST | `/api/e/collect` | 上报一次浏览（公开，CORS，静默返回 204） |
 | POST | `/api/e/act` | 点赞 / 收藏 / 有用 / 没用，再点即撤销 |
 | GET | `/api/e/counts?keys=&keys=&vid=` | 批量读数字（公开，CORS，20s 缓存） |
