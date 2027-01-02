@@ -135,7 +135,7 @@ test('后台朋友动态页倒数第二行含 Banner 设置卡片，在线朋友
   );
   const tableSeg = panel.slice(panel.indexOf('moment-table'), panel.indexOf('id="momentRows"'));
   const thOrder = [...tableSeg.matchAll(/<th[^>]*>([^<]+)<\/th>/g)].map((m) => m[1]);
-  assert.deepEqual(thOrder, ['头像', '文章图片', '标题', '文章描述', 'URL', '站长名称', '时间', '操作'], '友圈文章表格列顺序应为 头像/文章图片/标题/文章描述/URL/站长名称/时间/操作');
+  assert.deepEqual(thOrder, ['文章图片', '标题', '文章描述', 'URL', '头像', '站长名称', '时间', '操作'], '友圈文章表格列顺序应为 文章图片/标题/文章描述/URL/头像/站长名称/时间/操作');
   ['moment-ava-wrap', 'moment-ava', 'moment-ava-fallback', 'moment-url', 'moment-desc', 'briefDesc'].forEach((cls) => {
     assert.ok(adminJs.includes(cls), '友圈文章行渲染缺少 ' + cls);
   });
