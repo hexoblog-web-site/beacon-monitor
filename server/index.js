@@ -152,6 +152,7 @@ app.use((req, res) => {
 });
 
 app.use((err, req, res, next) => {
+  if (err && err.type === 'entity.too.large') return res.status(413).json({ error: '内容过大，图片请控制在 8MB 以内' });
   console.error('[error]', err);
   if (res.headersSent) return next(err);
   res.status(500).json({ error: '服务器内部错误' });

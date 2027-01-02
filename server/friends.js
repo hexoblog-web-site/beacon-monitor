@@ -37,12 +37,15 @@ const WALL_DEFAULT = Object.freeze({
   hero_kicker: '友情链接',
   hero_title: '与数百名博主无限进步',
   hero_avatars: true,
+  /** 头图背景图：'' 用前端内置默认图，'none' 不用背景图，其余为 http(s) 链接或站内 / 路径 */
+  hero_bg: '',
 });
 /** 「钓鱼」区块：一次下发多少篇友链文章供前端随机换（ORDER BY RANDOM() 小表够用） */
 const FISHING_LIMIT = 40;
 const WALL_DESC_MAX = 40;
 const WALL_HERO_KICKER_MAX = 16;
 const WALL_HERO_TITLE_MAX = 30;
+const WALL_HERO_BG_MAX = 600;
 /** 巡检并发：站点探测会连带翻友链页，并发太高容易触发对方限流反被判不可达 */
 const CHECK_CONCURRENCY = 2;
 
@@ -935,6 +938,7 @@ function defaultWallConfig() {
     hero_kicker: WALL_DEFAULT.hero_kicker,
     hero_title: WALL_DEFAULT.hero_title,
     hero_avatars: WALL_DEFAULT.hero_avatars,
+    hero_bg: WALL_DEFAULT.hero_bg,
   };
 }
 
@@ -998,6 +1002,18 @@ function cleanWallConfig(input) {
     src.hero_avatars === '0' ||
     src.hero_avatars === 'false'
   );
+  // 头图背景图：空串 = 用内置默认图；'none' = 不用背景图；其余需为 http(s) 链接或站内 / 路径
+  const heroBgRaw = src.hero_bg == null ? '' : String(src.hero_bg).trim();
+  let heroBg = '';
+  if (heroBgRaw === 'none') {
+    heroBg = 'none';
+  } else if (heroBgRaw) {
+    if (heroBgRaw.length > WALL_HERO_BG_MAX) throw new Error(`头图背景图地址不能超过 ${WALL_HERO_BG_MAX} 个字符`);
+    if (/[\s"'<>\\]/.test(heroBgRaw) || !/^(https?:\/\/|\/)[^\s]+$/i.test(heroBgRaw)) {
+      throw new Error('头图背景图需为 http(s) 图片链接，或站内 / 开头的路径');
+    }
+    heroBg = heroBgRaw;
+  }
   return {
     tiers,
     roam,
@@ -1007,6 +1023,7 @@ function cleanWallConfig(input) {
     hero_kicker: heroKicker,
     hero_title: heroTitle,
     hero_avatars: heroAvatars,
+    hero_bg: heroBg,
   };
 }
 

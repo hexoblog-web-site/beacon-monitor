@@ -359,3 +359,25 @@ test('头图文案与头像走马灯：读接口 wall 配置，容器 data-* 优
   assert.match(forced, /<h2 class="bf-hero-title">容器标题<\/h2>/);
   assert.ok(!forced.includes('bf-avatars'));
 });
+
+test('头图背景图：默认用内置图，可按 wall.hero_bg 换图、填 none 关闭', () => {
+  const w = loadWall();
+  const links = [link({ name: '甲', posts_365: 3 })];
+  const base = { tiers: w.defaultWall.tiers, hole_days: 7 };
+  // 未配置（或空串）：头图带 has-bg，用内置默认背景图（站内路径拼上服务端域名）
+  const plain = w.buildHtml({ links, wall: { ...base, hero_bg: '' } }, OPTS);
+  assert.ok(plain.includes('class="bf-hero has-bg"'));
+  assert.ok(plain.includes('url(&quot;https://beacon.example.com/assets/images/friends-hero.jpg&quot;)'));
+  // 后台上传的站内路径：补全服务端域名；外链：原样使用
+  const local = w.buildHtml({ links, wall: { ...base, hero_bg: '/uploads/hero-abc123.png' } }, OPTS);
+  assert.ok(local.includes('url(&quot;https://beacon.example.com/uploads/hero-abc123.png&quot;)'));
+  const remote = w.buildHtml({ links, wall: { ...base, hero_bg: 'https://img.example.com/bg.jpg?w=1600' } }, OPTS);
+  assert.ok(remote.includes('url(&quot;https://img.example.com/bg.jpg?w=1600&quot;)'));
+  // none：不用背景图，回到白底渐变卡片（无 has-bg、无内联背景变量）
+  const none = w.buildHtml({ links, wall: { ...base, hero_bg: 'none' } }, OPTS);
+  assert.ok(!none.includes('has-bg'));
+  assert.ok(!none.includes('--bf-hero-bg'));
+  // 非法协议回退到内置默认图
+  const bad = w.buildHtml({ links, wall: { ...base, hero_bg: 'javascript:alert(1)' } }, OPTS);
+  assert.ok(bad.includes('url(&quot;https://beacon.example.com/assets/images/friends-hero.jpg&quot;)'));
+});

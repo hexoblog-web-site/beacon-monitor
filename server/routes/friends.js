@@ -3,6 +3,7 @@
 /** 友链申请与友圈聚合路由 */
 
 const path = require('path');
+const fs = require('fs');
 const crypto = require('crypto');
 const express = require('express');
 const db = require('../db');
@@ -110,6 +111,83 @@ router.put('/api/admin/friends/wall', requireAdmin, (req, res) => {
   } catch (err) {
     res.status(400).json({ error: err.message || '保存失败' });
   }
+});
+
+// ---------- 头图背景图上传 ----------
+// 存到 DATA_DIR/uploads（不随代码更新被覆盖），文件名取内容哈希，天然可长期缓存
+const UPLOADS_DIR = path.resolve(db.DATA_DIR, 'uploads');
+const HERO_BG_MAX_BYTES = 8 * 1024 * 1024;
+const HERO_UPLOAD_KEEP = 8;
+const HERO_FILE_RE = /^hero-[0-9a-f]{8,32}\.(jpg|png|webp)$/;
+
+function imageExtOf(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return '';
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg';
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'png';
+  if (buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'webp';
+  return '';
+}
+
+function pruneHeroUploads() {
+  try {
+    const files = fs.readdirSync(UPLOADS_DIR).filter((f) => HERO_FILE_RE.test(f));
+    if (files.length <= HERO_UPLOAD_KEEP) return;
+    files.sort((a, b) => {
+      try {
+        return fs.statSync(path.join(UPLOADS_DIR, b)).mtimeMs - fs.statSync(path.join(UPLOADS_DIR, a)).mtimeMs;
+      } catch {
+        return 0;
+      }
+    });
+    for (const f of files.slice(HERO_UPLOAD_KEEP)) {
+      try {
+        fs.unlinkSync(path.join(UPLOADS_DIR, f));
+      } catch {
+        /* 忽略清理失败 */
+      }
+    }
+  } catch {
+    /* 目录还不存在 */
+  }
+}
+
+router.post(
+  '/api/admin/friends/wall/hero-bg',
+  requireAdmin,
+  express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '8mb' }),
+  (req, res) => {
+    const buf = Buffer.isBuffer(req.body) ? req.body : null;
+    if (!buf || !buf.length) return res.status(400).json({ error: '请上传 JPG / PNG / WebP 图片' });
+    if (buf.length > HERO_BG_MAX_BYTES) return res.status(413).json({ error: '图片不能超过 8MB，请压缩后再试' });
+    const ext = imageExtOf(buf);
+    if (!ext) return res.status(400).json({ error: '只支持 JPG / PNG / WebP 图片' });
+    try {
+      fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+      const name = `hero-${crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16)}.${ext}`;
+      const file = path.join(UPLOADS_DIR, name);
+      if (fs.existsSync(file)) {
+        const now = new Date();
+        fs.utimesSync(file, now, now);
+      } else {
+        fs.writeFileSync(file, buf);
+      }
+      pruneHeroUploads();
+      res.set('cache-control', 'no-store');
+      res.json({ ok: true, url: `/uploads/${name}`, bytes: buf.length });
+    } catch (err) {
+      res.status(500).json({ error: '保存图片失败：' + ((err && err.message) || '未知错误') });
+    }
+  }
+);
+
+router.get('/uploads/:name', (req, res) => {
+  const name = String(req.params.name || '');
+  if (!HERO_FILE_RE.test(name)) return res.status(404).end();
+  const file = path.join(UPLOADS_DIR, name);
+  if (!fs.existsSync(file)) return res.status(404).end();
+  res.set('cache-control', 'public, max-age=31536000, immutable');
+  res.type(name.endsWith('.png') ? 'png' : name.endsWith('.webp') ? 'webp' : 'jpeg');
+  res.sendFile(file);
 });
 
 /**

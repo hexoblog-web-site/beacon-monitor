@@ -343,6 +343,25 @@
 .wall-switch{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;font-size:13px;color:#334155;cursor:pointer}
 .wall-switch input[type=checkbox]{width:15px;height:15px;margin:0;accent-color:#2563eb;cursor:pointer}
 .wall-switch-hint{font-size:12px;color:#94a3b8}
+.wall-bg-row{display:flex;align-items:center;gap:10px;margin-bottom:12px;padding:8px 10px;background:#fff;border:1px solid #edf1f7;border-radius:11px}
+.wall-bg-thumb{flex:none;width:76px;height:44px;border-radius:8px;background:#e8eef8 center/cover no-repeat;border:1px solid #e2e8f0;overflow:hidden}
+.wall-bg-thumb.is-none{background:repeating-linear-gradient(45deg,#f1f5f9,#f1f5f9 6px,#e8eef8 6px,#e8eef8 12px)}
+.wall-bg-meta{flex:1;min-width:0}
+.wall-bg-name{font-size:12.5px;font-weight:600;color:#334155;line-height:1.4}
+.wall-bg-now{font-size:11.5px;color:#8b99ad;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wall-bg-row .sgt-btn{flex:none}
+
+.wall-bg-panel{width:min(560px,100%)}
+.wall-bg-sub{font-size:12px;color:#8b99ad;line-height:1.7;margin-top:4px}
+.wall-bg-panel .modal-body{padding:16px 20px 14px}
+.wall-bg-preview{position:relative;aspect-ratio:16/7.5;border-radius:12px;border:1px solid #e2e8f0;background:#eef2f8;overflow:hidden}
+.wall-bg-preview img{display:block;width:100%;height:100%;object-fit:cover}
+.wall-bg-preview-empty,.wall-bg-preview-loading{position:absolute;inset:0;display:grid;place-items:center;padding:0 20px;text-align:center;font-size:12.5px;color:#7c8aa0;background:repeating-linear-gradient(45deg,#f8fafc,#f8fafc 8px,#eef2f8 8px,#eef2f8 16px)}
+.wall-bg-preview-loading{background:#f1f5f9}
+.wall-bg-upload-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px}
+.wall-bg-upload-hint{font-size:12px;color:#8b99ad;line-height:1.6}
+.wall-bg-foot{display:flex;align-items:center;gap:8px;padding:12px 20px 16px;border-top:1px solid #eef2f8}
+.wall-bg-foot-gap{flex:1}
 @media (max-width:1020px){.wall-panels{grid-template-columns:1fr}}
 .content-hint{padding:0!important;margin:12px 0 0;color:#64748b;font-size:12.5px;line-height:1.8}
 .content-issue{color:#b91c1c;font-size:12.5px;line-height:1.7}

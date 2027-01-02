@@ -42,6 +42,7 @@ test('wallConfig: 默认阶梯', () => {
   assert.equal(cfg.hero_kicker, '友情链接');
   assert.equal(cfg.hero_title, '与数百名博主无限进步');
   assert.equal(cfg.hero_avatars, true);
+  assert.equal(cfg.hero_bg, '');
 });
 
 test('wallConfig: 可自定义并校验（门槛递减、组名不重复、最后一档为 0）', () => {
@@ -60,6 +61,7 @@ test('wallConfig: 可自定义并校验（门槛递减、组名不重复、最�
     hero_kicker: '朋友',
     hero_title: '和朋友们一起进步',
     hero_avatars: false,
+    hero_bg: '/uploads/hero-abcdef1234567890.jpg',
   };
   const saved = friends.saveWallConfig(custom);
   assert.deepEqual(saved, custom);
@@ -129,17 +131,27 @@ test('wallConfig: 可自定义并校验（门槛递减、组名不重复、最�
   delete noHero.hero_kicker;
   delete noHero.hero_title;
   delete noHero.hero_avatars;
+  delete noHero.hero_bg;
   const hero = friends.saveWallConfig(noHero);
   assert.equal(hero.hero_kicker, '友情链接');
   assert.equal(hero.hero_title, '与数百名博主无限进步');
   assert.equal(hero.hero_avatars, true);
-  const blankHero = friends.saveWallConfig({ ...custom, hero_kicker: '  ', hero_title: '', hero_avatars: '0' });
+  assert.equal(hero.hero_bg, '');
+  const blankHero = friends.saveWallConfig({ ...custom, hero_kicker: '  ', hero_title: '', hero_avatars: '0', hero_bg: '  ' });
   assert.equal(blankHero.hero_kicker, '友情链接');
   assert.equal(blankHero.hero_title, '与数百名博主无限进步');
   assert.equal(blankHero.hero_avatars, false);
+  assert.equal(blankHero.hero_bg, '');
   assert.equal(friends.saveWallConfig({ ...custom, hero_avatars: 0 }).hero_avatars, false);
   assert.throws(() => friends.saveWallConfig({ ...custom, hero_kicker: '字'.repeat(17) }), /头图小字不能超过 16 个字/);
   assert.throws(() => friends.saveWallConfig({ ...custom, hero_title: '字'.repeat(31) }), /头图大标题不能超过 30 个字/);
+  // 头图背景图：站内路径 / 外链 / none 可保存；非法协议、空格、超长报错
+  assert.equal(friends.saveWallConfig({ ...custom, hero_bg: 'none' }).hero_bg, 'none');
+  const httpsBg = friends.saveWallConfig({ ...custom, hero_bg: 'https://img.example.com/hero.jpg?w=1600' });
+  assert.equal(httpsBg.hero_bg, 'https://img.example.com/hero.jpg?w=1600');
+  assert.throws(() => friends.saveWallConfig({ ...custom, hero_bg: 'javascript:alert(1)' }), /头图背景图需为/);
+  assert.throws(() => friends.saveWallConfig({ ...custom, hero_bg: 'https://img.example.com/a b.jpg' }), /头图背景图需为/);
+  assert.throws(() => friends.saveWallConfig({ ...custom, hero_bg: '/' + 'a'.repeat(600) }), /头图背景图地址不能超过 600 个字符/);
   friends.saveWallConfig(custom);
 
   // 存坏数据（手改 settings 表）时读配置回退默认，不把坏配置下发到博客

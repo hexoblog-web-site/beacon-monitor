@@ -774,7 +774,55 @@
     hero_kicker: '友情链接',
     hero_title: '与数百名博主无限进步',
     hero_avatars: true,
+    hero_bg: '',
   };
+
+  // 头图背景图：'' = 内置默认图，'none' = 不用背景图，其余为图片链接或站内路径
+  const WALL_BG_DEFAULT_SRC = '/assets/images/friends-hero.jpg';
+  let wallHeroBgDraft = '';
+
+  function wallBgPreviewSrc(value) {
+    const v = String(value == null ? '' : value).trim();
+    if (!v || v === 'none') return '';
+    if (/^https?:\/\//i.test(v)) return v;
+    return v.charAt(0) === '/' ? v : `/${v}`;
+  }
+
+  function setWallBgThumb(el, src) {
+    if (!el) return;
+    if (src) {
+      el.style.backgroundImage = `url("${String(src).replace(/["\\]/g, '\\$&')}")`;
+      el.classList.remove('is-none');
+    } else {
+      el.style.backgroundImage = '';
+      el.classList.add('is-none');
+    }
+  }
+
+  function updateWallBgRow() {
+    const thumb = $('#wallBgThumb');
+    const now = $('#wallBgNow');
+    const v = wallHeroBgDraft;
+    if (v === 'none') {
+      setWallBgThumb(thumb, '');
+      if (now) {
+        now.textContent = '不使用背景图';
+        now.title = '';
+      }
+    } else if (!v) {
+      setWallBgThumb(thumb, WALL_BG_DEFAULT_SRC);
+      if (now) {
+        now.textContent = '内置默认背景（风景插画）';
+        now.title = '';
+      }
+    } else {
+      setWallBgThumb(thumb, wallBgPreviewSrc(v));
+      if (now) {
+        now.textContent = v;
+        now.title = v;
+      }
+    }
+  }
 
   function renderWallCard(cfg) {
     const box = $('#wallTiers');
@@ -808,6 +856,8 @@
     if ($('#wallHeroKicker')) $('#wallHeroKicker').value = src.hero_kicker == null ? FRIEND_WALL_DEFAULT.hero_kicker : src.hero_kicker;
     if ($('#wallHeroTitle')) $('#wallHeroTitle').value = src.hero_title == null ? FRIEND_WALL_DEFAULT.hero_title : src.hero_title;
     if ($('#wallHeroAvatars')) $('#wallHeroAvatars').checked = src.hero_avatars !== false;
+    wallHeroBgDraft = src.hero_bg == null ? '' : String(src.hero_bg).trim();
+    updateWallBgRow();
   }
 
   function collectWallForm() {
@@ -829,6 +879,7 @@
       hero_kicker: String($('#wallHeroKicker') ? $('#wallHeroKicker').value : '').trim(),
       hero_title: String($('#wallHeroTitle') ? $('#wallHeroTitle').value : '').trim(),
       hero_avatars: !!($('#wallHeroAvatars') && $('#wallHeroAvatars').checked),
+      hero_bg: wallHeroBgDraft,
     };
   }
 
@@ -836,6 +887,158 @@
     const saved = await api('/api/admin/friends/wall', { method: 'PUT', body: cfg });
     renderWallCard(saved);
     toast(okMsg);
+  }
+
+  // ---------- 头图背景图修改弹窗 ----------
+  let wallBgPreviewSeq = 0;
+  const WALL_BG_EMPTY_TEXT = '不使用背景图，头图显示为白底渐变卡片';
+
+  function wallBgError(msg) {
+    const box = $('#wallBgError');
+    if (!box) return;
+    box.hidden = !msg;
+    box.textContent = msg || '';
+  }
+
+  function syncWallBgPreview() {
+    const none = !!($('#wallBgNone') && $('#wallBgNone').checked);
+    const url = String($('#wallBgUrl') ? $('#wallBgUrl').value : '').trim();
+    const img = $('#wallBgPreviewImg');
+    const empty = $('#wallBgPreviewEmpty');
+    const loading = $('#wallBgPreviewLoading');
+    const src = none ? '' : wallBgPreviewSrc(url) || WALL_BG_DEFAULT_SRC;
+    const seq = (wallBgPreviewSeq += 1);
+    if (loading) loading.hidden = true;
+    if (!src) {
+      if (img) {
+        img.hidden = true;
+        img.removeAttribute('src');
+      }
+      if (empty) {
+        empty.textContent = WALL_BG_EMPTY_TEXT;
+        empty.hidden = false;
+      }
+      return;
+    }
+    if (empty) empty.hidden = true;
+    if (!img) return;
+    if (loading) loading.hidden = false;
+    img.hidden = true;
+    img.onload = () => {
+      if (seq !== wallBgPreviewSeq) return;
+      if (loading) loading.hidden = true;
+      img.hidden = false;
+    };
+    img.onerror = () => {
+      if (seq !== wallBgPreviewSeq) return;
+      if (loading) loading.hidden = true;
+      img.hidden = true;
+      if (empty) {
+        empty.textContent = '图片加载失败，请检查地址是否可以公开访问';
+        empty.hidden = false;
+      }
+    };
+    img.src = src;
+  }
+
+  function openWallBgModal() {
+    const modal = $('#wallBgModal');
+    if (!modal) return;
+    if ($('#wallBgUrl')) $('#wallBgUrl').value = wallHeroBgDraft && wallHeroBgDraft !== 'none' ? wallHeroBgDraft : '';
+    if ($('#wallBgNone')) $('#wallBgNone').checked = wallHeroBgDraft === 'none';
+    if ($('#wallBgFile')) $('#wallBgFile').value = '';
+    if ($('#wallBgUploadHint')) $('#wallBgUploadHint').textContent = '支持 JPG / PNG / WebP，自动压缩到 1920px 宽以内';
+    wallBgError('');
+    modal.hidden = false;
+    syncWallBgPreview();
+  }
+
+  function closeWallBgModal() {
+    const modal = $('#wallBgModal');
+    if (modal) modal.hidden = true;
+  }
+
+  function compressWallBg(file) {
+    return new Promise((resolve, reject) => {
+      if (!/^image\/(jpeg|png|webp)$/i.test(file.type)) return reject(new Error('只支持 JPG / PNG / WebP 图片'));
+      if (file.size > 20 * 1024 * 1024) return reject(new Error('图片太大（超过 20MB），请先压缩后再上传'));
+      const objectUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const scale = img.naturalWidth > 1920 ? 1920 / img.naturalWidth : 1;
+          const w = Math.max(1, Math.round(img.naturalWidth * scale));
+          const h = Math.max(1, Math.round(img.naturalHeight * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          canvas.toBlob(
+            (blob) => {
+              URL.revokeObjectURL(objectUrl);
+              if (blob) resolve(blob);
+              else reject(new Error('图片处理失败，请换一张试试'));
+            },
+            'image/jpeg',
+            0.86
+          );
+        } catch (err) {
+          URL.revokeObjectURL(objectUrl);
+          reject(err);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error('无法读取这张图片，请换一张试试'));
+      };
+      img.src = objectUrl;
+    });
+  }
+
+  async function uploadWallBgFile(file) {
+    const hint = $('#wallBgUploadHint');
+    const pick = $('#wallBgPickBtn');
+    const oldHint = hint ? hint.textContent : '';
+    if (pick) pick.disabled = true;
+    if (hint) hint.textContent = '正在压缩并上传…';
+    wallBgError('');
+    try {
+      const blob = await compressWallBg(file);
+      const data = await api('/api/admin/friends/wall/hero-bg', { method: 'POST', body: blob });
+      if ($('#wallBgUrl')) $('#wallBgUrl').value = data.url || '';
+      if ($('#wallBgNone')) $('#wallBgNone').checked = false;
+      if (hint) {
+        hint.textContent = `已上传（${Math.max(1, Math.round((data.bytes || blob.size) / 1024))} KB），点「确定」后再点右上角「保存设置」生效`;
+      }
+      syncWallBgPreview();
+    } catch (err) {
+      if (hint) hint.textContent = oldHint;
+      wallBgError(err.message || '上传失败');
+    } finally {
+      if (pick) pick.disabled = false;
+    }
+  }
+
+  function applyWallBgModal() {
+    const none = !!($('#wallBgNone') && $('#wallBgNone').checked);
+    const url = String($('#wallBgUrl') ? $('#wallBgUrl').value : '').trim();
+    if (!none && url) {
+      if (/\s/.test(url) || !/^(https?:\/\/|\/)[^\s]+$/i.test(url)) {
+        wallBgError('图片地址需以 http(s):// 或 / 开头，且不能包含空格');
+        return;
+      }
+      if (url.length > 600) {
+        wallBgError('图片地址不能超过 600 个字符');
+        return;
+      }
+    }
+    wallHeroBgDraft = none ? 'none' : url;
+    updateWallBgRow();
+    closeWallBgModal();
+    toast(wallHeroBgDraft === 'none' ? '已设为不使用背景图，记得点「保存设置」' : '头图背景已更新，记得点「保存设置」生效');
   }
 
   function fmtTime(ts) {
@@ -1382,6 +1585,48 @@
       }
     });
   }
+
+  // 头图背景图修改弹窗：打开 / 预览 / 上传 / 恢复默认 / 确定
+  if ($('#wallBgEditBtn')) $('#wallBgEditBtn').addEventListener('click', openWallBgModal);
+  if ($('#wallBgModal')) {
+    $('#wallBgModal').addEventListener('click', (e) => {
+      if (e.target.closest('[data-wbclose]')) closeWallBgModal();
+    });
+  }
+  document.addEventListener('keydown', (e) => {
+    const modal = $('#wallBgModal');
+    if (e.key === 'Escape' && modal && !modal.hidden) closeWallBgModal();
+  });
+  if ($('#wallBgUrl')) {
+    $('#wallBgUrl').addEventListener('input', () => {
+      wallBgError('');
+      syncWallBgPreview();
+    });
+  }
+  if ($('#wallBgNone')) {
+    $('#wallBgNone').addEventListener('change', () => {
+      wallBgError('');
+      syncWallBgPreview();
+    });
+  }
+  if ($('#wallBgPickBtn') && $('#wallBgFile')) {
+    $('#wallBgPickBtn').addEventListener('click', () => $('#wallBgFile').click());
+    $('#wallBgFile').addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (file) uploadWallBgFile(file);
+    });
+  }
+  if ($('#wallBgRestoreBtn')) {
+    $('#wallBgRestoreBtn').addEventListener('click', () => {
+      if ($('#wallBgUrl')) $('#wallBgUrl').value = '';
+      if ($('#wallBgNone')) $('#wallBgNone').checked = false;
+      wallBgError('');
+      syncWallBgPreview();
+      if ($('#wallBgUploadHint')) $('#wallBgUploadHint').textContent = '已选回内置默认背景，点「确定」后再点「保存设置」生效';
+    });
+  }
+  if ($('#wallBgApplyBtn')) $('#wallBgApplyBtn').addEventListener('click', applyWallBgModal);
 
   // 即时抓取：流式读取每个站点的抓取进度与结果
   const fetchLog = $('#fetchLog');

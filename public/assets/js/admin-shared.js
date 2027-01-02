@@ -90,10 +90,15 @@
 
   /** 后台接口请求：统一 JSON 序列化、缓存禁用、401 跳回登录页与错误对象字段 */
   async function api(path, options = {}) {
+    const isBlob = typeof Blob !== 'undefined' && options.body instanceof Blob;
     const res = await fetch(path, {
       method: options.method || 'GET',
-      headers: options.body ? { 'content-type': 'application/json' } : undefined,
-      body: options.body ? JSON.stringify(options.body) : undefined,
+      headers: isBlob
+        ? { 'content-type': options.body.type || 'application/octet-stream' }
+        : options.body
+          ? { 'content-type': 'application/json' }
+          : undefined,
+      body: isBlob ? options.body : options.body ? JSON.stringify(options.body) : undefined,
       cache: 'no-store',
     });
     const data = await res.json().catch(() => ({}));

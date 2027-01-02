@@ -910,6 +910,14 @@
 
             <div class="wall-panel">
               <div class="wall-panel-title">头图</div>
+              <div class="wall-bg-row">
+                <div class="wall-bg-thumb" id="wallBgThumb" aria-hidden="true"></div>
+                <div class="wall-bg-meta">
+                  <div class="wall-bg-name">背景图片</div>
+                  <div class="wall-bg-now" id="wallBgNow">内置默认背景</div>
+                </div>
+                <button class="sgt-btn sgt-btn-sm" id="wallBgEditBtn" type="button">修改图片</button>
+              </div>
               <div class="wall-hero-fields">
                 <div class="wall-field">
                   <label class="wall-label" for="wallHeroKicker">小字</label>
@@ -928,7 +936,7 @@
             </div>
           </div>
 
-          <p class="sgt-kwhint content-hint" style="padding:14px 0 0">阶梯与头图文案留空时自动使用默认值；新文章或掉出 365 天窗口后，每天按最新发文数重新分组。</p>
+          <p class="sgt-kwhint content-hint" style="padding:14px 0 0">阶梯与头图文案留空时自动使用默认值；头图背景图默认使用内置横图，可在「修改图片」里上传自己的图片或填图片链接。新文章或掉出 365 天窗口后，每天按最新发文数重新分组。</p>
         </div>
 
         <div class="sgt-card">
@@ -2086,6 +2094,54 @@
         </div>
         <div class="sgt-warn" id="friendImportResult" hidden style="margin:12px 0 0"></div>
       </div>
+    </div>
+  </div>
+
+  <!-- 头图背景图修改弹窗 -->
+  <div class="modal" id="wallBgModal" hidden>
+    <div class="modal-mask" data-wbclose></div>
+    <div class="modal-panel wall-bg-panel" role="dialog" aria-modal="true" aria-labelledby="wallBgTitle">
+      <header class="modal-head">
+        <div>
+          <h2 id="wallBgTitle">修改头图背景图</h2>
+          <div class="wall-bg-sub">头图整块（标题 + 按钮 + 头像走马灯）铺这张图，宽幅横图效果最好；确定后记得点卡片右上角「保存设置」</div>
+        </div>
+        <button class="btn btn-ghost btn-icon" type="button" data-wbclose aria-label="关闭">
+          <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+      </header>
+      <div class="modal-body">
+        <div class="wall-bg-preview" id="wallBgPreview">
+          <img id="wallBgPreviewImg" alt="头图背景预览" hidden />
+          <div class="wall-bg-preview-empty" id="wallBgPreviewEmpty" hidden>不使用背景图，头图显示为白底渐变卡片</div>
+          <div class="wall-bg-preview-loading" id="wallBgPreviewLoading" hidden>预览加载中…</div>
+        </div>
+
+        <div class="wall-bg-upload-row">
+          <button class="sgt-btn sgt-btn-sm" id="wallBgPickBtn" type="button">选择本地图片</button>
+          <input type="file" id="wallBgFile" accept="image/jpeg,image/png,image/webp" hidden />
+          <span class="wall-bg-upload-hint" id="wallBgUploadHint">支持 JPG / PNG / WebP，自动压缩到 1920px 宽以内</span>
+        </div>
+
+        <div class="content-field" style="margin-top:14px">
+          <span>或者填写图片地址</span>
+          <input type="text" id="wallBgUrl" placeholder="https://example.com/hero.jpg 或 /uploads/hero-xxxx.jpg" autocomplete="off" spellcheck="false" />
+          <small>留空 = 使用内置默认背景（就是你现在看到的这张风景图）；也可以粘贴图床或博客站上的图片链接</small>
+        </div>
+
+        <label class="wall-switch" style="margin-top:12px">
+          <input type="checkbox" id="wallBgNone" />
+          <span>不使用背景图</span>
+          <span class="wall-switch-hint">头图回到白底 + 渐变标题卡片</span>
+        </label>
+        <div class="sgt-warn" id="wallBgError" hidden style="margin:12px 0 0"></div>
+      </div>
+      <footer class="wall-bg-foot">
+        <button class="sgt-btn sgt-btn-sm" id="wallBgRestoreBtn" type="button">恢复内置默认</button>
+        <span class="wall-bg-foot-gap"></span>
+        <button class="sgt-btn sgt-btn-sm" type="button" data-wbclose>取消</button>
+        <button class="sgt-btn sgt-btn-primary sgt-btn-sm" id="wallBgApplyBtn" type="button">确定</button>
+      </footer>
     </div>
   </div>
 

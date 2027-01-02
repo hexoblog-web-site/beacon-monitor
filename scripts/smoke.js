@@ -409,9 +409,52 @@ async function main() {
         pubFriends.wall?.roam === '己' &&
         typeof pubFriends.wall?.tiers?.[0]?.desc === 'string' &&
         typeof pubFriends.wall?.roam_desc === 'string' &&
+        typeof pubFriends.wall?.hero_bg === 'string' &&
         Array.isArray(pubFriends.fishing) &&
         Array.isArray(pubFriends.links),
       `HTTP 200`
+    );
+
+    // 头图背景图：上传（raw image body）→ 存 DATA_DIR/uploads → 公开可访问 → hero_bg 保存并下发
+    const png1x1 = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64'
+    );
+    const upAnon = await fetch(`${base}/api/admin/friends/wall/hero-bg`, {
+      method: 'POST',
+      headers: { 'content-type': 'image/png' },
+      body: png1x1,
+    });
+    record('头图背景图上传未登录被拒', upAnon.status === 401, `HTTP ${upAnon.status}`);
+    const upBad = await fetch(`${base}/api/admin/friends/wall/hero-bg`, {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'image/png' },
+      body: Buffer.from('not an image at all'),
+    });
+    record('头图背景图上传拒绝非图片内容', upBad.status === 400, `HTTP ${upBad.status}`);
+    const upRes = await fetch(`${base}/api/admin/friends/wall/hero-bg`, {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'image/png' },
+      body: png1x1,
+    });
+    const upJson = await upRes.json().catch(() => ({}));
+    const upFile = upJson.url ? await fetch(`${base}${upJson.url}`) : null;
+    const upFileBuf = upFile ? Buffer.from(await upFile.arrayBuffer()) : Buffer.alloc(0);
+    record(
+      '头图背景图上传并可通过 /uploads 访问',
+      upRes.status === 200 &&
+        /^\/uploads\/hero-[0-9a-f]+\.png$/.test(upJson.url || '') &&
+        upFile?.status === 200 &&
+        upFileBuf.equals(png1x1),
+      `HTTP ${upRes.status} ${upJson.url || ''}`
+    );
+    const wallBgPut = await req('PUT', '/api/admin/friends/wall', { auth: true, body: { ...wallPutJson, hero_bg: upJson.url } });
+    const wallBgJson = await wallBgPut.json();
+    const pubAfterBg = await (await req('GET', '/api/e/friends.json')).json();
+    record(
+      '头图背景图保存并下发到公开接口',
+      wallBgPut.status === 200 && wallBgJson.hero_bg === upJson.url && pubAfterBg.wall?.hero_bg === upJson.url,
+      `HTTP ${wallBgPut.status} hero_bg=${pubAfterBg.wall?.hero_bg || ''}`
     );
 
     const speedAll = await req('POST', '/api/admin/friends/speed', { auth: true });

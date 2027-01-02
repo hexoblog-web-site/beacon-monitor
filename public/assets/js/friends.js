@@ -1,7 +1,7 @@
 /*!
- * Beacon 友链墙 0.10.0 — 渲染后台里的友链，按「近一年发文数」自动分组；
- * 头图文案（小字 / 大标题）与头像走马灯开关读后台友链墙配置（wall.hero_kicker / hero_title / hero_avatars）；
- * 顶部是安知鱼风头图（渐变标题 + 随机访问 / 申请友链 + 两排头像滚动墙），下面是「🎣 钓鱼」随机友链文章
+ * Beacon 友链墙 0.11.0 — 渲染后台里的友链，按「近一年发文数」自动分组；
+ * 头图文案（小字 / 大标题）、头像走马灯开关与头图背景图读后台友链墙配置（wall.hero_kicker / hero_title / hero_avatars / hero_bg）；
+ * 顶部是安知鱼风头图（背景图 + 渐变遮罩 + 标题 + 随机访问 / 申请友链 + 两排头像滚动墙），下面是「🎣 钓鱼」随机友链文章
  * （标题旁有刷新按钮与「全部友链」入口，后者跳博客的朋友圈页 /friends/；点刷新先转圈显示「钓鱼中…」，约 0.65s 后换一篇、换一句开场白），
  * 再往下是带 emoji 与副文案的分组卡片，页尾是内嵌的申请表单
  *
@@ -73,6 +73,7 @@
     hero_kicker: '友情链接',
     hero_title: '与数百名博主无限进步',
     hero_avatars: true,
+    hero_bg: '',
   };
 
   /* 「🎣 钓鱼」区块：标题下一张卡片，随机推荐一篇友链文章；点刷新先显示「钓鱼中…」，随后换一篇、换一句开场白。
@@ -108,6 +109,8 @@
   /* 顶部头图文案默认值（可用容器上的 data-title / data-kicker 覆盖，data-no-hero 关掉整个头图） */
   var HERO_TITLE_DEFAULT = '与数百名博主无限进步';
   var HERO_KICKER_DEFAULT = '友情链接';
+  /* 头图默认背景图（后台未配置 wall.hero_bg 时使用；hero_bg='none' 则回到白底渐变卡片） */
+  var HERO_BG_DEFAULT = '/assets/images/friends-hero.jpg';
   var PLANE_ICON =
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 20.4l17.45-7.48a1 1 0 0 0 0-1.84L3.4 3.6a.993.993 0 0 0-1.39.91L2 9.12c0 .5.37.93.87.99L17 12 2.87 13.88c-.5.07-.87.5-.87 1l.01 4.61c0 .71.73 1.2 1.39.91z"/></svg>';
 
@@ -140,6 +143,7 @@
       hero_kicker: WALL_DEFAULT.hero_kicker,
       hero_title: WALL_DEFAULT.hero_title,
       hero_avatars: WALL_DEFAULT.hero_avatars,
+      hero_bg: WALL_DEFAULT.hero_bg,
     };
     if (!raw || typeof raw !== 'object' || !Array.isArray(raw.tiers) || raw.tiers.length !== WALL_DEFAULT.tiers.length) {
       return fallback;
@@ -169,6 +173,9 @@
     var heroTitle = raw.hero_title == null ? WALL_DEFAULT.hero_title : String(raw.hero_title).replace(/\s+/g, ' ').trim() || WALL_DEFAULT.hero_title;
     if (heroTitle.length > 30) heroTitle = heroTitle.slice(0, 30);
     var heroAvatars = raw.hero_avatars !== false;
+    var heroBg = raw.hero_bg == null ? '' : String(raw.hero_bg).trim();
+    if (heroBg !== 'none' && heroBg && !/^(https?:\/\/|\/)[^\s"'<>\\]+$/i.test(heroBg)) heroBg = '';
+    if (heroBg.length > 600) heroBg = '';
     return {
       tiers: tiers,
       roam: roam,
@@ -178,6 +185,7 @@
       hero_kicker: heroKicker,
       hero_title: heroTitle,
       hero_avatars: heroAvatars,
+      hero_bg: heroBg,
     };
   }
 
@@ -438,6 +446,24 @@
       '.beacon-flink .bf-hero-btn svg{width:14px;height:14px;fill:currentColor;flex:none}' +
       '.beacon-flink .bf-hero-btn.is-primary{background:#1f2937;border-color:#1f2937;color:#fff;box-shadow:0 6px 16px rgba(31,41,55,.18)}' +
       '.beacon-flink .bf-hero-btn.is-primary:hover{background:#111827;border-color:#111827}' +
+      // 头图背景图模式：整块（含头像走马灯）铺背景图，叠深色渐变保证白字可读
+      '.beacon-flink .bf-hero.has-bg{background-color:#16233f;background-image:var(--bf-hero-bg);background-size:cover;background-position:center;background-repeat:no-repeat;' +
+      'border-color:rgba(255,255,255,.12);box-shadow:0 18px 44px -20px rgba(15,23,42,.5)}' +
+      '.beacon-flink .bf-hero.has-bg::before{content:"";position:absolute;inset:0;pointer-events:none;' +
+      'background:linear-gradient(180deg,rgba(8,15,38,.62) 0%,rgba(8,15,38,.34) 34%,rgba(8,15,38,.12) 54%,rgba(8,15,38,.62) 100%)}' +
+      '.beacon-flink .bf-hero.has-bg .bf-hero-head,.beacon-flink .bf-hero.has-bg .bf-avatars{position:relative;z-index:1}' +
+      '.beacon-flink .bf-hero.has-bg .bf-hero-kicker{color:rgba(255,255,255,.9);text-shadow:0 1px 10px rgba(6,12,32,.5)}' +
+      '.beacon-flink .bf-hero.has-bg .bf-hero-title{background:none!important;-webkit-text-fill-color:#fff!important;color:#fff!important;' +
+      'text-shadow:0 2px 18px rgba(6,12,32,.45)}' +
+      '.beacon-flink .bf-hero.has-bg .bf-hero-btn{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.36);color:#fff;' +
+      '-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:0 4px 14px rgba(6,12,32,.22)}' +
+      '.beacon-flink .bf-hero.has-bg .bf-hero-btn:hover{background:rgba(255,255,255,.26);border-color:rgba(255,255,255,.58);box-shadow:0 8px 20px rgba(6,12,32,.32)}' +
+      '.beacon-flink .bf-hero.has-bg .bf-hero-btn.is-primary{background:#fff;border-color:#fff;color:#16223d;box-shadow:0 8px 20px rgba(6,12,32,.28)}' +
+      '.beacon-flink .bf-hero.has-bg .bf-hero-btn.is-primary:hover{background:#eef3fa;border-color:#eef3fa;color:#0f172a}' +
+      '.beacon-flink .bf-hero.has-bg .bf-avatars{margin-top:28px}' +
+      '.beacon-flink .bf-hero.has-bg .bf-avatar{box-shadow:0 0 0 2px rgba(255,255,255,.88),0 8px 18px rgba(6,12,32,.35)}' +
+      '.beacon-flink .bf-hero.has-bg .bf-avatar:hover{box-shadow:0 0 0 2px #fff,0 12px 24px rgba(6,12,32,.45)}' +
+      '.beacon-flink .bf-hero.has-bg .bf-avatar-mark{background-image:linear-gradient(135deg,var(--gen-a,#E9E6FF),var(--gen-b,#DCF5FA))}' +
       '.beacon-flink .bf-avatars{margin:24px -32px 0;display:flex;flex-direction:column;gap:14px;overflow:hidden}' +
       '.beacon-flink .bf-avatars-row{overflow:hidden}' +
       '.beacon-flink .bf-avatars-track{display:flex;width:max-content;animation:bf-marquee 46s linear infinite;will-change:transform}' +
@@ -644,6 +670,10 @@
     if (opts.noHero) return '';
     var title = opts.title || HERO_TITLE_DEFAULT;
     var kicker = opts.kicker || HERO_KICKER_DEFAULT;
+    // 头图背景：opts.bg 为 'none' 或空串时不用背景图，站内路径补上服务端域名
+    var bg = opts.bg == null ? HERO_BG_DEFAULT : String(opts.bg).trim();
+    var hasBg = !!bg && bg !== 'none';
+    var bgUrl = hasBg ? (/^https?:\/\//i.test(bg) ? bg : SERVER + (bg.charAt(0) === '/' ? '' : '/') + bg) : '';
     var inlineApply = opts.apply && !opts.applyLink;
     var applyBtn = '';
     if (opts.apply || opts.applyLink) {
@@ -653,7 +683,8 @@
           PLANE_ICON + '<span>申请友链</span></a>';
     }
     var html =
-      '<section class="bf-hero">' +
+      '<section class="bf-hero' + (hasBg ? ' has-bg' : '') + '"' +
+      (hasBg ? ' style="--bf-hero-bg:url(&quot;' + esc(bgUrl) + '&quot;)"' : '') + '>' +
       '<div class="bf-hero-head"><div class="bf-hero-text">' +
       (kicker ? '<div class="bf-hero-kicker">' + esc(kicker) + '</div>' : '') +
       '<h2 class="bf-hero-title">' + esc(title) + '</h2>' +
@@ -773,6 +804,8 @@
     if (!heroOpts.title) heroOpts.title = wall.hero_title || HERO_TITLE_DEFAULT;
     if (!heroOpts.kicker) heroOpts.kicker = wall.hero_kicker || HERO_KICKER_DEFAULT;
     if (!heroOpts.noAvatars) heroOpts.noAvatars = wall.hero_avatars === false;
+    // 头图背景图：后台没配（''）用内置默认图；配了 'none' 或链接就用配置的
+    if (heroOpts.bg == null) heroOpts.bg = wall.hero_bg === 'none' ? 'none' : wall.hero_bg || HERO_BG_DEFAULT;
     var html = '<div class="flink beacon-flink">' + heroHtml(visible, heroOpts) + fishingHtml(payload, opts);
     var groupIndex = 0;
     order.forEach(function (name) {
@@ -944,7 +977,7 @@
   }
 
   window.BeaconFriends = {
-    version: '0.10.0',
+    version: '0.11.0',
     server: SERVER,
     style: detectTheme(),
     defaultWall: WALL_DEFAULT,
