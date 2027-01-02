@@ -279,7 +279,7 @@ test('后台倒数第一行上方有列表样式选择框，当前样式排第�
   assert.ok(panel.includes('id="msGrid"') && panel.includes('id="msSaveBtn"'), '缺少列表样式选择区或保存按钮');
   assert.ok(!panel.includes('<select id="msStyle"'), '列表样式应改为预览 + 单选按钮，不再使用下拉框');
   const radios = [...panel.matchAll(/<input type="radio" name="msStyle" value="([a-z]+)"( checked)?/g)];
-  assert.deepEqual(radios.map((r) => r[1]), ['card', 'split', 'compact', 'minimal']);
+  assert.deepEqual(radios.map((r) => r[1]), ['card', 'list', 'split', 'compact', 'minimal']);
   assert.ok(radios[0][2] === ' checked', '第一项（当前卡片样式）的单选按钮应默认选中');
   assert.ok(radios.slice(1).every((r) => !r[2]), '其余单选项默认不选中');
   ['ms-card-title', 'ms-card-summary', 'ms-card-bottom', 'ms-card-avatar', 'ms-card-author', 'ms-card-time'].forEach((cls) =>
@@ -296,7 +296,108 @@ test('后台倒数第一行上方有列表样式选择框，当前样式排第�
   );
   const pageJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'js', 'moments-page.js'), 'utf8');
   assert.ok(pageJs.includes("setAttribute('data-mp-style'"), '页面应按接口 listStyle 切换样式');
-  assert.ok(pageJs.includes("var LIST_STYLES = ['card', 'split', 'compact', 'minimal']"), '页面样式白名单应与后台一致');
+  assert.ok(pageJs.includes("var LIST_STYLES = ['card', 'list', 'split', 'compact', 'minimal']"), '页面样式白名单应与后台一致');
+});
+
+test('feed 封面解析：enclosure / media:content / 正文 img 都能取出封面图', () => {
+  const feed = require('../server/feed');
+  const xml = `<?xml version="1.0"?><rss><channel>
+    <item><title>带 enclosure</title><link>https://a.example.com/p1</link>
+      <enclosure url="https://cdn.a.example.com/cover.jpg" type="image/jpeg" length="1234"/></item>
+    <item><title>播客音频不算</title><link>https://a.example.com/p2</link>
+      <enclosure url="https://cdn.a.example.com/ep.mp3" type="audio/mpeg"/></item>
+    <item><title>media content</title><link>https://a.example.com/p3</link>
+      <media:content url="https://cdn.a.example.com/m.webp" medium="image"/></item>
+    <item><title>正文第一张图</title><link>https://a.example.com/p4</link>
+      <description><![CDATA[<p>你好</p><img src="/img/inside.png" alt=""></description></item>
+    <item><title>转义正文</title><link>https://a.example.com/p5</link>
+      <content:encoded>&lt;p&gt;&lt;img src="https://cdn.a.example.com/esc.png"&gt;&lt;/p&gt;</content:encoded></item>
+    <item><title>没图</title><link>https://a.example.com/p6</link></item>
+  </channel></rss>`;
+  const posts = feed.parseFeed(xml, 'https://a.example.com/atom.xml');
+  const byTitle = Object.fromEntries(posts.map((p) => [p.title, p]));
+  assert.equal(byTitle['带 enclosure'].image, 'https://cdn.a.example.com/cover.jpg');
+  assert.equal(byTitle['播客音频不算'].image, '');
+  assert.equal(byTitle['media content'].image, 'https://cdn.a.example.com/m.webp');
+  assert.equal(byTitle['正文第一张图'].image, 'https://a.example.com/img/inside.png');
+  assert.equal(byTitle['转义正文'].image, 'https://cdn.a.example.com/esc.png');
+  assert.equal(byTitle['没图'].image, '');
+});
+
+test('文章页封面解析：og:image > twitter:image > 正文首图，过滤占位图', () => {
+  const feed = require('../server/feed');
+  const og =
+    '<html><head><meta content="https://cdn.x.example.com/og.webp" property="og:image"></head><body><img src="/a.png"></body></html>';
+  assert.equal(feed.extractCover(og, 'https://x.example.com/post/1'), 'https://cdn.x.example.com/og.webp');
+  const tw = '<html><head><meta name="twitter:image" content="/tw.jpg"></head></html>';
+  assert.equal(feed.extractCover(tw, 'https://x.example.com/post/1'), 'https://x.example.com/tw.jpg');
+  const body =
+    '<html><body><div class="logo"><img src="/logo.png"></div><article><p>x</p><img src="https://pic.x.example.com/real.png"></article></body></html>';
+  assert.equal(feed.extractCover(body, 'https://x.example.com/post/1'), 'https://pic.x.example.com/real.png');
+  const none = '<html><head></head><body><img src="/img/friend_404.gif"><img src="data:image/png;base64,xx"></body></html>';
+  assert.equal(feed.extractCover(none, 'https://x.example.com/post/1'), '');
+});
+
+test('momentCover: 已存封面直接返回，确认无封面走缓存，非法 id 返回空', async () => {
+  const { db } = require('../server/db');
+  const now = Date.now();
+  const linkId = db
+    .prepare("INSERT INTO friend_link (name, url, status, created_at) VALUES (?, ?, 'approved', ?)")
+    .run('封面测试站', 'https://cover.example.com', now).lastInsertRowid;
+  const insPost = db.prepare(
+    'INSERT INTO friend_post (link_id, title, url, summary, image, cover_checked_at, published_at, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+  );
+  const withImg = insPost.run(
+    linkId, '有封面的文章', 'https://cover.example.com/a', '', 'https://cdn.cover.example.com/a.jpg', now, now, now
+  ).lastInsertRowid;
+  const checked = insPost.run(linkId, '确认无封面', 'https://cover.example.com/b', '', null, now, now, now).lastInsertRowid;
+  assert.equal(await friends.momentCover(withImg), 'https://cdn.cover.example.com/a.jpg');
+  assert.equal(await friends.momentCover(checked), '');
+  assert.equal(await friends.momentCover(0), '');
+  assert.equal(await friends.momentCover('abc'), '');
+  const listed = friends.momentArticles({ offset: 0, limit: 40 });
+  assert.ok(listed.items.some((it) => it.image === 'https://cdn.cover.example.com/a.jpg'), '文章接口应下发 image 字段');
+});
+
+test('列表样式第二项：thyuu 风格图文列表（后台预览、页面模板、按需封面接口）', () => {
+  const pub = path.join(__dirname, '..', 'public');
+  const admin = fs.readFileSync(path.join(pub, 'admin.html'), 'utf8');
+  const adminCss = fs.readFileSync(path.join(pub, 'assets', 'style', 'admin.css'), 'utf8');
+  const adminJs = fs.readFileSync(path.join(pub, 'assets', 'js', 'admin.js'), 'utf8');
+  const css = fs.readFileSync(path.join(pub, 'assets', 'style', 'moments-page.css'), 'utf8');
+  const js = fs.readFileSync(path.join(pub, 'assets', 'js', 'moments-page.js'), 'utf8');
+
+  // 后台：图文列表排在第二项，带对应预览卡片
+  const radios = [...admin.matchAll(/<input type="radio" name="msStyle" value="([a-z]+)"( checked)?/g)];
+  assert.deepEqual(radios.map((r) => r[1]), ['card', 'list', 'split', 'compact', 'minimal']);
+  assert.ok(radios[1][2] !== ' checked', '第二项默认不选中');
+  assert.ok(admin.includes('data-ms-style="list"'), '后台缺少图文列表预览卡片');
+  ['class="ms-ty"', 'ms-ty-head', 'ms-ty-title', 'ms-ty-desc', 'ms-ty-thumb', 'ms-ty-go', '图文列表（thyuu 风格）'].forEach((cls) =>
+    assert.ok(admin.includes(cls), '后台图文列表预览缺少 ' + cls)
+  );
+  assert.ok(adminJs.includes("['card', 'list', 'split', 'compact', 'minimal']"), '后台样式白名单应按顺序包含 list');
+  assert.ok(adminCss.includes('.ms-opt[data-ms-style="list"] .ms-ty'), '缺少图文列表预览样式');
+
+  // 服务端白名单
+  assert.equal(friends.saveMomentsListStyle('list'), 'list');
+  assert.equal(friends.momentsListStyle(), 'list');
+  assert.equal(friends.saveMomentsListStyle('card'), 'card');
+
+  // 页面脚本模板与样式
+  assert.ok(js.includes("var LIST_STYLES = ['card', 'list', 'split', 'compact', 'minimal']"), '页面样式白名单应与后台一致');
+  ['ml-head', 'ml-author', 'ml-date', 'ml-go', 'moment-main', 'ml-thumb', 'ml-thumb-ph', 'is-empty', 'API_COVER', '/api/e/moments/cover', 'sk-thumb'].forEach((m) =>
+    assert.ok(js.includes(m), '列表卡片脚本缺少 ' + m)
+  );
+  ['body[data-mp-style="list"]', '.ml-head', '.ml-author', '.ml-date', '.ml-go', '.ml-thumb', '.ml-thumb-ph', '.sk.sk-thumb', 'grid-template-columns: minmax(0, 1fr) 100px', '@keyframes ml-thumb-in'].forEach((sel) =>
+    assert.ok(css.includes(sel), '缺少列表样式 ' + sel)
+  );
+  assert.ok(/moments-cover-/.test(js), '预览演示应带本地封面图');
+  [1, 2, 3, 4].forEach((n) =>
+    assert.ok(fs.existsSync(path.join(pub, 'assets', 'images', 'moments-cover-' + n + '.svg')), '缺少演示封面图 ' + n)
+  );
+  const route = fs.readFileSync(path.join(__dirname, '..', 'server', 'routes', 'friends.js'), 'utf8');
+  assert.ok(route.includes("router.get('/api/e/moments/cover'"), '缺少封面接口路由');
+  assert.ok(route.includes('friends.momentCover'), '封面接口应调用 momentCover');
 });
 
 function prefersReducedMotion(css) {

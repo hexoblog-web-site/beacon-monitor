@@ -264,6 +264,22 @@ router.get('/api/e/moments/articles', (req, res) => {
   res.json(friends.momentArticles({ offset, limit, q, friend }));
 });
 
+// 文章封面：优先返回抓取时存下的图，没有就按需解析文章页 og:image 并缓存
+router.get('/api/e/moments/cover', async (req, res) => {
+  try {
+    const id = Math.floor(Number(req.query.id));
+    const url = Number.isFinite(id) && id > 0 ? await friends.momentCover(id) : '';
+    if (url) {
+      res.set('cache-control', 'public, max-age=86400');
+      return res.redirect(302, url);
+    }
+    res.set('cache-control', 'public, max-age=300');
+    return res.status(404).end();
+  } catch (err) {
+    return res.status(404).end();
+  }
+});
+
 router.get('/e/moments.js', (req, res) => {
   res.set({
     'content-type': 'application/javascript; charset=utf-8',

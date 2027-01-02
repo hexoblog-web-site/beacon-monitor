@@ -182,6 +182,17 @@ CREATE TABLE IF NOT EXISTS friend_link_update (
 CREATE INDEX IF NOT EXISTS idx_friend_link_update_link ON friend_link_update (link_id);
 `);
 
+// ---------- 文章封面图 ----------
+// 抓 feed 时尽量带上封面（enclosure / 正文 <img>）；没带的等前台展示时按需抓文章页 og:image
+const postCols = db.prepare('PRAGMA table_info(friend_post)').all().map((c) => c.name);
+if (!postCols.includes('image')) {
+  db.exec('ALTER TABLE friend_post ADD COLUMN image TEXT');
+}
+// 按需解析过的标记：有空值时记录「已确认没有封面」，避免每次刷新都去抓一遍对方文章页
+if (!postCols.includes('cover_checked_at')) {
+  db.exec('ALTER TABLE friend_post ADD COLUMN cover_checked_at INTEGER');
+}
+
 }
 
 const STATUSES = ['pending', 'approved', 'rejected'];
@@ -768,18 +779,23 @@ async function speedTest(id = null) {
 }
 
 function savePosts(linkId, posts) {
+  // 新文章写入封面；已存在的文章只在原来没有封面时补上，不覆盖已解析好的图
   const insert = db.prepare(
-    `INSERT OR IGNORE INTO friend_post (link_id, title, url, summary, published_at, fetched_at)
-     VALUES (?, ?, ?, ?, ?, ?)`
+    `INSERT INTO friend_post (link_id, title, url, summary, image, published_at, fetched_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(url) DO UPDATE SET
+       image = COALESCE(NULLIF(friend_post.image, ''), excluded.image)`
   );
   const now = Date.now();
   const tx = db.transaction(() => {
     for (const post of posts) {
+      const image = /^https?:\/\//i.test(String(post.image || '')) ? cleanStr(post.image, 600) : null;
       insert.run(
         linkId,
         cleanStr(post.title, 200) || '(无标题)',
         post.url,
         cleanStr(post.summary, 240) || null,
+        image || null,
         post.publishedAt || null,
         now
       );
@@ -1222,8 +1238,8 @@ function saveMomentsBannerConfig(input) {
   return cfg;
 }
 
-// 在线朋友圈页面「鱼塘」列表样式：第一项为当前默认卡片样式
-const MOMENTS_LIST_STYLES = Object.freeze(['card', 'split', 'compact', 'minimal']);
+// 在线朋友圈页面「鱼塘」列表样式：第一项为当前默认卡片样式，第二项为 thyuu 风格图文列表
+const MOMENTS_LIST_STYLES = Object.freeze(['card', 'list', 'split', 'compact', 'minimal']);
 const MOMENTS_LIST_STYLE_DEFAULT = 'card';
 
 function momentsListStyle() {
@@ -1340,6 +1356,7 @@ function latestPosts(limit = 40, linkId = null) {
     title: r.title,
     url: r.url,
     summary: r.summary,
+    image: r.image || '',
     publishedAt: r.published_at || r.fetched_at,
     friend: { name: r.friend_name, url: r.friend_url, avatar: r.friend_avatar },
   }));
@@ -1387,6 +1404,7 @@ function momentArticles({ offset = 0, limit = 12, q = '', friend = '' } = {}) {
     title: r.title,
     url: r.url,
     summary: r.summary,
+    image: r.image || '',
     publishedAt: r.published_at || r.fetched_at,
     friend: { name: r.friend_name, url: r.friend_url, avatar: r.friend_avatar },
   }));
@@ -1398,6 +1416,65 @@ function momentArticles({ offset = 0, limit = 12, q = '', friend = '' } = {}) {
     limit: size,
     hasMore: start + items.length < total,
   };
+}
+
+// ---------- 文章封面：按需解析 + 缓存 ----------
+// 只有前台真的渲染到这篇（列表样式右侧缩略图）才会来取封面，避免一次把上千篇文章页全抓一遍。
+// 解析结果写回 friend_post.image；确认没有封面的记 cover_checked_at，7 天内不再重复抓。
+const COVER_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const COVER_CONCURRENCY = 4;
+const coverWaiting = [];
+const coverPending = new Map();
+let coverRunning = 0;
+
+function withCoverSlot(task) {
+  return new Promise((resolve) => {
+    const run = () => {
+      coverRunning += 1;
+      Promise.resolve()
+        .then(task)
+        .catch(() => '')
+        .then((value) => {
+          coverRunning -= 1;
+          const next = coverWaiting.shift();
+          if (next) next();
+          resolve(value);
+        });
+    };
+    if (coverRunning < COVER_CONCURRENCY) run();
+    else coverWaiting.push(run);
+  });
+}
+
+/** 取文章封面：已存图直接返回；否则抓文章页 og:image / 首图并写回 */
+async function momentCover(id) {
+  const n = Math.floor(Number(id));
+  if (!Number.isFinite(n) || n <= 0) return '';
+  const row = db.prepare('SELECT id, url, image, cover_checked_at FROM friend_post WHERE id = ?').get(n);
+  if (!row) return '';
+  const stored = String(row.image || '').trim();
+  if (/^https?:\/\//i.test(stored)) return stored;
+  if (row.cover_checked_at && Date.now() - row.cover_checked_at < COVER_TTL_MS) return '';
+  if (coverPending.has(n)) return coverPending.get(n);
+
+  const job = withCoverSlot(async () => {
+    const cover = await feed.fetchArticleCover(row.url, 6000);
+    const now = Date.now();
+    if (cover) {
+      db.prepare('UPDATE friend_post SET image = ?, cover_checked_at = ? WHERE id = ?').run(
+        cover.slice(0, 600),
+        now,
+        n
+      );
+      return cover;
+    }
+    // 只有「确认没有封面」才记负缓存；网络失败留给下次访问重试
+    if (cover === '') db.prepare('UPDATE friend_post SET cover_checked_at = ? WHERE id = ?').run(now, n);
+    return '';
+  }).finally(() => coverPending.delete(n));
+
+  coverPending.set(n, job);
+  return job;
 }
 
 /** 后台友圈文章分页（按时间倒序，稳定排序带 id 兜底） */
@@ -1426,6 +1503,7 @@ function postsPage(page = 1, pageSize = 10) {
       title: r.title,
       url: r.url,
       summary: r.summary,
+      image: r.image || '',
       publishedAt: r.published_at || r.fetched_at,
       friend: { name: r.friend_name, url: r.friend_url, avatar: r.friend_avatar },
     })),
@@ -1558,6 +1636,7 @@ module.exports = {
   downDays,
   latestPosts,
   momentArticles,
+  momentCover,
   postsPage,
   deletePost,
   momentCards,

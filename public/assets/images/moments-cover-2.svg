@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="演示封面">
+  <defs>
+    <linearGradient id="g2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffc27a"/>
+      <stop offset="1" stop-color="#f0685b"/>
+    </linearGradient>
+  </defs>
+  <rect width="200" height="200" fill="url(#g2)"/>
+  <circle cx="58" cy="58" r="44" fill="#fff7e8" opacity=".38"/>
+  <path d="M0 118c40 22 78 22 108 2s62-22 92-4v84H0z" fill="#7c1d2b" opacity=".24"/>
+  <path d="M0 148c36 16 70 12 100-4s66-16 100 0v56H0z" fill="#ffffff" opacity=".14"/>
+</svg>

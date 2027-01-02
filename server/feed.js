@@ -110,6 +110,53 @@ function parseDate(raw) {
   return Number.isFinite(ts) ? ts : null;
 }
 
+// ---------- 文章封面图 ----------
+// 不同博客的 feed 带图方式很杂：enclosure / media:content / media:thumbnail，
+// 或者干脆把 <img> 写在 description / content:encoded 里。逐个兜底，取第一个像样的图。
+const IMG_EXT_RE = /\.(?:jpe?g|png|webp|gif|avif|bmp)(?:[?#].*)?$/i;
+const IMG_JUNK_RE = /feedburner|doubleclick|gravatar\.com\/avatar|stats\.wp\.com|\/pixel\.|spacer\.(?:gif|png)|s\.w\.org|emoji|friend_404|1x1\.(?:gif|png)/i;
+
+/** 规整图片地址：解码实体、补全相对路径，只接受 http(s)，过滤统计像素与常见占位图 */
+function cleanImageUrl(raw, baseUrl) {
+  const value = decodeEntities(String(raw == null ? '' : raw).trim());
+  if (!value || /^(?:data|javascript|blob):/i.test(value)) return '';
+  const abs = absolutize(value.replace(/^\/\//, 'https://'), baseUrl);
+  if (!abs || !/^https?:\/\//i.test(abs)) return '';
+  if (abs.length > 600 || IMG_JUNK_RE.test(abs)) return '';
+  return abs;
+}
+
+/** 从 feed 单条内容里挑封面图；找不到返回 '' */
+function pickImage(block, baseUrl) {
+  const candidates = [];
+
+  for (const m of block.matchAll(/<(enclosure|media:content|media:thumbnail|itunes:image)\b[^>]*>/gi)) {
+    const tag = m[0];
+    const url = (tag.match(/\b(?:url|href)\s*=\s*["']([^"']+)["']/i) || [])[1];
+    if (!url) continue;
+    const type = (tag.match(/\btype\s*=\s*["']([^"']+)["']/i) || [])[1] || '';
+    const medium = (tag.match(/\bmedium\s*=\s*["']([^"']+)["']/i) || [])[1] || '';
+    if (type && !/^image\//i.test(type)) continue;
+    if (medium && !/^image$/i.test(medium)) continue;
+    // 没标类型的 enclosure 可能是播客音频，要求地址看起来像图片
+    if (!type && !medium && m[1].toLowerCase() === 'enclosure' && !IMG_EXT_RE.test(decodeEntities(url))) continue;
+    candidates.push(url);
+  }
+
+  let html = pickTag(block, ['content:encoded']) + ' ' + pickTag(block, ['description', 'summary', 'content']);
+  // 有些 feed 把正文 HTML 实体转义了（&lt;img ...&gt;），没找到再解一次
+  if (!/<img\b/i.test(html)) html = decodeEntities(html);
+  for (const m of html.matchAll(/<img\b[^>]*?\s(?:data-original|data-src|data-lazy-src|src)\s*=\s*["']([^"']+)["']/gi)) {
+    candidates.push(m[1]);
+  }
+
+  for (const raw of candidates) {
+    const url = cleanImageUrl(raw, baseUrl);
+    if (url) return url;
+  }
+  return '';
+}
+
 /** 解析 feed 内容，返回文章数组；解析不出条目时返回空数组 */
 function parseFeed(xml, feedUrl) {
   const text = String(xml || '');
@@ -144,6 +191,7 @@ function parseFeed(xml, feedUrl) {
       title: title || '(无标题)',
       url,
       summary: desc,
+      image: pickImage(block, url || feedUrl),
       publishedAt: publishedAt || null,
     });
   }
@@ -153,6 +201,75 @@ function parseFeed(xml, feedUrl) {
 
 function looksLikeFeed(text) {
   return /<(rss|feed|channel)[\s>]/i.test(text);
+}
+
+/** 从文章页 HTML 里找封面图：og:image → twitter:image → 正文首图；找不到返回 '' */
+function extractCover(html, baseUrl) {
+  const page = String(html || '');
+  const head = page.slice(0, 80000);
+  const attr = (tag, name) => {
+    const m = tag.match(new RegExp('\\b' + name + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s">]+))', 'i'));
+    if (!m) return '';
+    return m[1] != null ? m[1] : m[2] != null ? m[2] : m[3] || '';
+  };
+
+  const metas = [];
+  for (const m of head.matchAll(/<meta\b[^>]*>/gi)) {
+    const key = (attr(m[0], 'property') || attr(m[0], 'name') || attr(m[0], 'itemprop') || '').toLowerCase().trim();
+    const content = attr(m[0], 'content');
+    if (key && content) metas.push({ key, content });
+  }
+  const pickMeta = (keys) => {
+    for (const key of keys) {
+      const hit = metas.find((m) => m.key === key);
+      if (!hit) continue;
+      const url = cleanImageUrl(hit.content, baseUrl);
+      if (url) return url;
+    }
+    return '';
+  };
+  const og = pickMeta(['og:image:secure_url', 'og:image:url', 'og:image', 'twitter:image:src', 'twitter:image']);
+  if (og) return og;
+
+  for (const m of head.matchAll(/<link\b[^>]*>/gi)) {
+    if (!/\brel\s*=\s*["']image_src["']/i.test(m[0])) continue;
+    const url = cleanImageUrl(attr(m[0], 'href'), baseUrl);
+    if (url) return url;
+  }
+
+  // 正文容器里的第一张图优先，其次退到整页第一张非图标图
+  const scopes = [];
+  const article = page.match(/<article\b[\s\S]*?<\/article>/i);
+  const main = page.match(/<main\b[\s\S]*?<\/main>/i);
+  if (article) scopes.push(article[0]);
+  if (main) scopes.push(main[0]);
+  scopes.push(page);
+  for (const scope of scopes) {
+    for (const m of scope.matchAll(/<img\b[^>]*>/gi)) {
+      const tag = m[0];
+      if (/\b(?:avatar|emoji|logo|icon)\b/i.test(tag)) continue;
+      const src = attr(tag, 'data-original') || attr(tag, 'data-src') || attr(tag, 'src');
+      if (!src || /avatar|emoji|logo|icon|favicon/i.test(src)) continue;
+      const url = cleanImageUrl(src, baseUrl);
+      if (url) return url;
+    }
+  }
+  return '';
+}
+
+/** 抓文章页并解析封面图：无图返回 ''，抓取失败返回 null（便于区分「确实没图」与「网络失败」） */
+async function fetchArticleCover(articleUrl, timeoutMs = 6000) {
+  let html;
+  try {
+    html = await fetchText(articleUrl, timeoutMs);
+  } catch {
+    return null;
+  }
+  try {
+    return extractCover(html, articleUrl);
+  } catch {
+    return '';
+  }
 }
 
 // ---------- SSRF 防护 ----------
@@ -358,6 +475,9 @@ module.exports = {
   cleanText,
   decodeEntities,
   absolutize,
+  pickImage,
+  extractCover,
+  fetchArticleCover,
   assertPublicHost,
   isPrivateIp,
   allowPrivateFetch,

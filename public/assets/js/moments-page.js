@@ -8,9 +8,10 @@
 
   var API = '/api/e/moments.json';
   var API_ARTICLES = '/api/e/moments/articles';
+  var API_COVER = '/api/e/moments/cover';
   var PREVIEW = /\/static-html\//.test(location.pathname) || location.protocol === 'file:';
-  // 列表样式：第一项为默认卡片样式（与后台「列表样式」选择框保持一致）
-  var LIST_STYLES = ['card', 'split', 'compact', 'minimal'];
+  // 列表样式：第一项为默认卡片样式，第二项 list 为 thyuu.com 风格图文列表（与后台「列表样式」单选一致）
+  var LIST_STYLES = ['card', 'list', 'split', 'compact', 'minimal'];
   var PAGE_SIZE = 12;
   var SCROLL_AHEAD = 320;
   var SCROLL_AHEAD_FAST = 900;
@@ -29,6 +30,8 @@
     '<svg viewBox="0 0 512 512" width="1em" height="1em" fill="currentColor"><path d="M256 8c137 0 248 111 248 248S393 504 256 504 8 393 8 256 119 8 256 8zm-28.9 143.6 75.5 72.8H120c-13.3 0-24 10.7-24 24v16c0 13.3 10.7 24 24 24h182.6l-75.5 72.8c-9.7 9.3-9.9 24.8-.4 34.3l11 10.9c9.4 9.4 24.6 9.4 33.9 0L404.3 273c9.4-9.4 9.4-24.6 0-33.9L271.6 106.3c-9.4-9.4-24.6-9.4-33.9 0l-11 10.9c-9.5 9.6-9.3 25.1.4 34.4z"/></svg>';
   var CLOCK_SVG =
     '<svg viewBox="0 0 512 512" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M256 0a256 256 0 1 1 0 512A256 256 0 1 1 256 0zM232 120V256c0 8 4 15.5 10.7 20l96 64c11 7.4 25.9 4.4 33.3-6.7s4.4-25.9-6.7-33.3L280 243.2V120c0-13.3-10.7-24-24-24s-24 10.7-24 24z"/></svg>';
+  var EXTERNAL_SVG =
+    '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M9 7h8v8"/></svg>';
   var DEFAULT_AVATAR =
     'data:image/svg+xml,' +
     encodeURIComponent(
@@ -121,6 +124,20 @@
   function safeImg(raw) {
     var v = safeUrl(raw, '');
     return v === '#' ? DEFAULT_AVATAR : v;
+  }
+
+  /** 把字符串散列成 0-359 的色相，用于无封面时的渐变占位块 */
+  function hueOf(text) {
+    var hash = 0;
+    var str = String(text || '');
+    for (var i = 0; i < str.length; i += 1) hash = (hash * 31 + str.charCodeAt(i)) % 360;
+    return hash;
+  }
+
+  function firstChar(text) {
+    var str = String(text || '').trim();
+    if (!str) return '·';
+    return typeof Array.from === 'function' ? Array.from(str)[0] : str.charAt(0);
   }
 
   function pad(n) {
@@ -310,8 +327,14 @@
       var f = p.friend || {};
       var author = String(f.name || '佚名');
       if (f.url && !urls[author]) urls[author] = f.url;
+      var id = p.id != null ? p.id : 'p' + i;
+      var img = String(p.image == null ? '' : p.image).trim();
+      var cover = img ? safeUrl(img, '') : '';
+      if (cover === '#') cover = '';
+      // 线上没有存到封面的文章：走 /api/e/moments/cover 按需解析（静态预览没有后端，用占位块）
+      if (!cover && !state.demo && /^\d+$/.test(String(id))) cover = API_COVER + '?id=' + encodeURIComponent(id);
       return {
-        id: p.id != null ? p.id : 'p' + i,
+        id: id,
         title: String(p.title || '无标题'),
         link: safeUrl(p.url, '#'),
         avatar: f.avatar ? safeImg(f.avatar) : DEFAULT_AVATAR,
@@ -320,17 +343,38 @@
         summary: String(p.summary == null ? '' : p.summary).replace(/\s+/g, ' ').trim(),
         ts: Number(p.publishedAt) || 0,
         createdText: fmtDate(p.publishedAt),
+        cover: cover,
+        hue: hueOf(author),
+        initial: firstChar(author),
       };
     });
   }
 
   function cardHtml(a) {
     var summary = a.summary ? '<div class="moment-summary">' + esc(a.summary) + '</div>' : '';
+    var thumbImg = a.cover
+      ? '<img src="' + esc(a.cover) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" ' +
+        'onerror="this.parentNode.classList.add(\'is-empty\');this.remove()">'
+      : '';
     return (
       '<div class="moment-item">' +
         '<div class="moment-card">' +
-          '<a class="moment-title" href="' + esc(a.link) + '" target="_blank" rel="noopener nofollow" data-title="' + esc(a.title) + '">' + esc(a.title) + '</a>' +
-          summary +
+          '<div class="ml-head">' +
+            '<button type="button" class="moment-author ml-author" aria-label="查看 ' + esc(a.author) + ' 更多文章" data-author="' + esc(a.author) + '">' +
+              '<img class="ml-avatar" src="' + esc(a.avatar) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src=window.__MP_AVATAR">' +
+              '<span class="ml-author-name">' + esc(a.author) + '</span>' +
+            '</button>' +
+            '<span class="ml-date">' + esc(a.createdText) + '</span>' +
+            '<a class="ml-go" href="' + esc(a.link) + '" target="_blank" rel="noopener nofollow" aria-label="打开原文" title="打开原文">' + EXTERNAL_SVG + '</a>' +
+          '</div>' +
+          '<div class="moment-main">' +
+            '<a class="moment-title" href="' + esc(a.link) + '" target="_blank" rel="noopener nofollow" data-title="' + esc(a.title) + '">' + esc(a.title) + '</a>' +
+            summary +
+            '<figure class="ml-thumb' + (a.cover ? '' : ' is-empty') + '" style="--ml-hue:' + esc(String(a.hue)) + '">' +
+              '<span class="ml-thumb-ph" aria-hidden="true">' + esc(a.initial) + '</span>' +
+              thumbImg +
+            '</figure>' +
+          '</div>' +
           '<div class="moment-bottom">' +
             '<img class="moment-avatar" src="' + esc(a.avatar) + '" alt="' + esc(a.author) + '" loading="lazy" referrerpolicy="no-referrer" ' +
             'onerror="this.onerror=null;this.src=window.__MP_AVATAR">' +
@@ -358,6 +402,26 @@
   /* ---------------- 骨架屏 ---------------- */
 
   function skeletonCardHtml() {
+    // list 样式是「顶部信息行 + 左侧文字 + 右侧方形缩略图」，骨架屏也跟着换布局
+    if (document.body.getAttribute('data-mp-style') === 'list') {
+      return (
+        '<div class="moment-item is-skeleton" aria-hidden="true">' +
+          '<div class="moment-card">' +
+            '<div class="ml-sk-head">' +
+              '<span class="sk sk-avatar"></span>' +
+              '<span class="sk sk-pill"></span>' +
+              '<span class="sk sk-date"></span>' +
+            '</div>' +
+            '<div class="ml-sk-body">' +
+              '<div class="sk sk-title"></div>' +
+              '<div class="sk sk-line"></div>' +
+              '<div class="sk sk-line sk-short"></div>' +
+            '</div>' +
+            '<span class="sk sk-thumb"></span>' +
+          '</div>' +
+        '</div>'
+      );
+    }
     return (
       '<div class="moment-item is-skeleton" aria-hidden="true">' +
         '<div class="moment-card">' +
@@ -810,6 +874,8 @@
         title: title,
         url: f.url,
         summary: summaries[i % summaries.length],
+        // 演示封面：4 张本地渐变封面轮流用，每 4 条留 1 条无图用来展示占位块
+        image: i % 4 === 3 ? '' : 'assets/images/moments-cover-' + (i % 4 + 1) + '.svg',
         publishedAt: ts,
         friend: { name: f.name, url: f.url, avatar: '' },
       };
