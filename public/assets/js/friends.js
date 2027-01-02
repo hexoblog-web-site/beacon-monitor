@@ -1,6 +1,7 @@
 /*!
- * Beacon 友链墙 0.8.0 — 渲染后台里的友链，按「近一年发文数」自动分组；
- * 顶部是安知鱼风头图（渐变标题 + 随机访问 / 申请友链 + 两排头像滚动墙），下面是「🎣 钓鱼」随机友链文章，
+ * Beacon 友链墙 0.9.0 — 渲染后台里的友链，按「近一年发文数」自动分组；
+ * 顶部是安知鱼风头图（渐变标题 + 随机访问 / 申请友链 + 两排头像滚动墙），下面是「🎣 钓鱼」随机友链文章
+ * （标题旁有刷新按钮与「全部友链」锚点；点刷新先转圈显示「钓鱼中…」，约 0.65s 后换一篇、换一句开场白），
  * 再往下是带 emoji 与副文案的分组卡片，页尾是内嵌的申请表单
  *
  * 设计原则：DOM 与主题的友链模板逐字对齐（mint / Butterfly 5.7.2 的 flink.ejs），
@@ -69,15 +70,31 @@
     hole_days: 7,
   };
 
-  /* 「🎣 钓鱼」区块：标题下一张卡片，随机推荐一篇友链文章；点刷新换一篇、换一句开场白 */
+  /* 「🎣 钓鱼」区块：标题下一张卡片，随机推荐一篇友链文章；点刷新先显示「钓鱼中…」，随后换一篇、换一句开场白。
+   * 每句都以「它是 / 看了 / 读 / 发现了…」这类动词或判断收尾，后面直接接统一后缀「来自友链 X 的文章：标题」 */
   var FISHING_TITLE = '🎣 钓鱼';
+  var FISHING_ALL_TEXT = '全部友链';
+  var FISHING_LOADING_TEXT = '钓鱼中…';
+  var FISHING_DELAY = 650;
   var FISHING_LINES = [
-    '今日被一篇文章顶上了微博热搜，它是 ',
-    '你真正是谁并不重要，重要的是你看没看过 ',
-    '互联网冲浪时顺手捞到一篇好文，它',
-    '在信息茧房里开了一扇窗，窗外是 ',
-    '熬夜刷博客的人，多半刷到过 ',
-    '今天的快乐，是 ',
+    '今日被一篇文章顶上了微博热搜，它是',
+    '你真正是谁并不重要，重要的是你看没看过',
+    '今年的高考满分作文是',
+    '考古队在秦始皇陵旁边挖出了',
+    '外星人学习地球文化，落地时被你塞了',
+    '隔壁家的孩子数学考了满分，都是因为看了',
+    '从图书馆顶层的角落里发现了闪着金光的',
+    '修炼渡劫成功，还好提前看了',
+    '科考队在南极大陆发现了被冰封的',
+    '新版语文书拟增加一篇熟读并背诵的',
+    '三十年河东，三十年河西，莫欺我没有看过',
+    '踏破铁鞋无觅处，得来全靠',
+    '人生无常，大肠包小肠，小肠包住了',
+    '请问你的梦想是什么？我的梦想是能读到',
+    '读什么才能增智慧？当然是读',
+    '你抽到了传说文章！它是',
+    '熬夜刷博客的人，多半刷到过',
+    '朋友问我最近在忙什么，我说在研读',
   ];
   var REFRESH_ICON =
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v5h-5"/></svg>';
@@ -329,9 +346,13 @@
       '.beacon-flink .flink-list--card .flink-badge{top:8px;right:8px;background:rgba(255,255,255,.92)}' +
       // 「🎣 钓鱼」随机友链文章
       '.beacon-flink .bf-fishing{margin:0 0 10px}' +
-      '.beacon-flink .bf-fishing-head{display:flex;align-items:center;gap:4px;margin:0 0 8px}' +
+      '.beacon-flink .bf-fishing-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 8px}' +
+      '.beacon-flink .bf-fishing-head-left{display:flex;align-items:center;gap:4px;min-width:0}' +
       '.beacon-flink .bf-fishing-title{margin:0!important;padding:0!important;border:0!important;' +
       'font-size:17px!important;font-weight:700!important;line-height:1.5!important;color:var(--text-heading,inherit)}' +
+      '.beacon-flink .bf-fishing-all{flex:none;font-size:13px;font-weight:500;line-height:1.5;color:var(--text-muted,rgba(128,128,128,.9))!important;' +
+      'text-decoration:none!important;border:0!important;background:none!important;padding:0!important;transition:color .2s}' +
+      '.beacon-flink .bf-fishing-all:hover{color:var(--brand,inherit)!important}' +
       '.beacon-flink .bf-fishing-refresh{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;' +
       'padding:0;border:0;border-radius:50%;background:transparent;color:var(--text-muted,rgba(128,128,128,.9));' +
       'cursor:pointer;transition:background .2s,color .2s}' +
@@ -339,6 +360,8 @@
       '.beacon-flink .bf-fishing-refresh svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;' +
       'stroke-linecap:round;stroke-linejoin:round}' +
       '.beacon-flink .bf-fishing-refresh.is-spin svg{animation:bf-spin .5s ease}' +
+      '.beacon-flink .bf-fishing-refresh.is-loading svg{animation:bf-spin .8s linear infinite}' +
+      '.beacon-flink .bf-fishing-loading{color:var(--text-muted,rgba(128,128,128,.9));animation:bf-pulse 1s ease-in-out infinite}' +
       '.beacon-flink .bf-fishing-card{margin:0;padding:15px 20px;border-radius:var(--radius-card,14px);' +
       'background:var(--bg-card,#fff);border:1px solid var(--line,rgba(128,128,128,.14));' +
       'box-shadow:0 1px 2px rgba(15,23,42,.03),0 6px 18px rgba(15,23,42,.04);' +
@@ -371,6 +394,7 @@
       '.beacon-flink .flink-hole-days{flex:none;color:var(--text-faint,rgba(128,128,128,.7));font-variant-numeric:tabular-nums}' +
       // 顶部头图（安知鱼风）
       '@keyframes bf-spin{to{transform:rotate(360deg)}}' +
+      '@keyframes bf-pulse{0%,100%{opacity:.55}50%{opacity:1}}' +
       '@keyframes bf-marquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}' +
       '.beacon-flink .bf-hero{position:relative;margin:0 0 24px;padding:32px 32px 22px;border-radius:var(--radius-card,18px);' +
       'background:var(--bg-card,#fff);border:1px solid var(--line,rgba(128,128,128,.14));' +
@@ -416,7 +440,8 @@
       '.beacon-flink .bf-avatar-mark{font-size:22px}' +
       '.beacon-flink .bf-half{gap:10px;padding-right:10px}' +
       '.beacon-flink .bf-apply{padding:20px 18px 18px;margin-top:22px}}' +
-      '@media (prefers-reduced-motion:reduce){.beacon-flink .bf-avatars-track{animation:none}}';
+      '@media (prefers-reduced-motion:reduce){.beacon-flink .bf-avatars-track,.beacon-flink .bf-fishing-loading,' +
+      '.beacon-flink .bf-fishing-refresh.is-loading svg{animation:none}}';
     var tag = document.createElement('style');
     tag.id = EXTRA_STYLE_ID;
     tag.textContent = css;
@@ -640,15 +665,20 @@
     );
   }
 
-  function fishingHtml(payload, opts) {
+  function fishingHtml(payload, opts, hasGroups) {
     if (opts.noFishing) return '';
     var list = (payload && payload.fishing) || [];
     if (!list.length) return '';
     return (
       '<section class="bf-fishing" data-bf-fishing>' +
-      '<div class="bf-fishing-head"><h2 class="bf-fishing-title">' + esc(FISHING_TITLE) + '</h2>' +
+      '<div class="bf-fishing-head"><div class="bf-fishing-head-left">' +
+      '<h2 class="bf-fishing-title">' + esc(FISHING_TITLE) + '</h2>' +
       '<button type="button" class="bf-fishing-refresh" data-bf-fish title="换一篇" aria-label="换一篇">' +
       REFRESH_ICON + '</button></div>' +
+      (hasGroups === false
+        ? ''
+        : '<a class="bf-fishing-all" href="#flink-g1" data-bf-all>' + esc(FISHING_ALL_TEXT) + '</a>') +
+      '</div>' +
       '<div class="bf-fishing-card" data-bf-fish-card>' + fishText(list[0], FISHING_LINES[0]) + '</div>' +
       '</section>'
     );
@@ -716,7 +746,10 @@
     descOf[wall.roam] = wall.roam_desc || '';
 
     var remaining = opts.limit > 0 ? opts.limit : Infinity;
-    var html = '<div class="flink beacon-flink">' + heroHtml(visible, opts) + fishingHtml(payload, opts);
+    var hasGroups = order.some(function (g) {
+      return (buckets[g] || []).length > 0;
+    });
+    var html = '<div class="flink beacon-flink">' + heroHtml(visible, opts) + fishingHtml(payload, opts, hasGroups);
     var groupIndex = 0;
     order.forEach(function (name) {
       var list = buckets[name] || [];
@@ -834,21 +867,40 @@
         var fishBtn = root.querySelector('[data-bf-fish]');
         if (fishBtn) {
           var fishList = (payload && payload.fishing) || [];
+          var fishCard = root.querySelector('[data-bf-fish-card]');
           var fishIdx = 0;
           var fishLine = 0;
+          var fishBusy = false;
           fishBtn.addEventListener('click', function () {
-            if (fishList.length < 2) return;
-            var card = root.querySelector('[data-bf-fish-card]');
-            var next = fishIdx;
-            for (var k = 0; k < 8 && next === fishIdx; k += 1) {
-              next = Math.floor(Math.random() * fishList.length);
-            }
-            fishIdx = next;
-            fishLine = (fishLine + 1) % FISHING_LINES.length;
-            if (card) card.innerHTML = fishText(fishList[fishIdx], FISHING_LINES[fishLine]);
+            if (fishBusy || fishList.length < 2 || !fishCard) return;
+            fishBusy = true;
             fishBtn.classList.remove('is-spin');
-            void fishBtn.offsetWidth;
-            fishBtn.classList.add('is-spin');
+            fishBtn.classList.add('is-loading');
+            fishBtn.setAttribute('aria-busy', 'true');
+            fishCard.innerHTML = '<span class="bf-fishing-loading">' + esc(FISHING_LOADING_TEXT) + '</span>';
+            window.setTimeout(function () {
+              var next = fishIdx;
+              for (var k = 0; k < 8 && next === fishIdx; k += 1) {
+                next = Math.floor(Math.random() * fishList.length);
+              }
+              fishIdx = next;
+              fishLine = (fishLine + 1) % FISHING_LINES.length;
+              fishCard.innerHTML = fishText(fishList[fishIdx], FISHING_LINES[fishLine]);
+              fishBtn.classList.remove('is-loading');
+              fishBtn.removeAttribute('aria-busy');
+              void fishBtn.offsetWidth;
+              fishBtn.classList.add('is-spin');
+              fishBusy = false;
+            }, FISHING_DELAY);
+          });
+        }
+        var allBtn = root.querySelector('[data-bf-all]');
+        if (allBtn) {
+          allBtn.addEventListener('click', function (e) {
+            var target = root.querySelector('#flink-g1');
+            if (!target) return;
+            e.preventDefault();
+            target.scrollIntoView({ behavior: 'smooth', block: 'start' });
           });
         }
         var jumps = root.querySelectorAll('[data-bf-jump]');
@@ -876,7 +928,7 @@
   }
 
   window.BeaconFriends = {
-    version: '0.8.0',
+    version: '0.9.0',
     server: SERVER,
     style: detectTheme(),
     defaultWall: WALL_DEFAULT,
