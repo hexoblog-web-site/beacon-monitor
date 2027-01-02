@@ -134,6 +134,7 @@
       loadStats(),
       loadFriends(),
       loadMoments(),
+      loadMomentsBanner(),
       loadMaintenance(),
       loadChannels(),
       loadCert(),
@@ -904,7 +905,79 @@
     toast(okMsg);
   }
 
-  // ---------- 头图背景图修改弹窗 ----------
+  // 朋友圈 Banner（后台「朋友动态」页，在线 /moments 页面顶部头图）
+  const MOMENTS_BANNER_DEFAULT = {
+    kicker: '友链',
+    title: '朋友圈',
+    desc: '订阅友链最新文章',
+    button_text: '友情链接',
+    button_icon: '',
+    button_url: '/apply',
+    bg: '',
+    avatars: false,
+  };
+  let mbBgDraft = '';
+  const MOMENTS_BG_DEFAULT_SRC = '/assets/images/moments-banner.jpg';
+
+  function updateMbBgRow() {
+    const thumb = $('#mbBgThumb');
+    const now = $('#mbBgNow');
+    const v = mbBgDraft;
+    if (v === 'none') {
+      setWallBgThumb(thumb, '');
+      if (now) {
+        now.textContent = '不使用背景图';
+        now.title = '';
+      }
+    } else if (!v) {
+      setWallBgThumb(thumb, MOMENTS_BG_DEFAULT_SRC);
+      if (now) {
+        now.textContent = '内置默认壁纸（云海与飞龙）';
+        now.title = '';
+      }
+    } else {
+      setWallBgThumb(thumb, wallBgPreviewSrc(v));
+      if (now) {
+        now.textContent = v;
+        now.title = v;
+      }
+    }
+  }
+
+  function renderMomentsBanner(cfg) {
+    const src = cfg && typeof cfg === 'object' ? cfg : MOMENTS_BANNER_DEFAULT;
+    if ($('#mbKicker')) $('#mbKicker').value = src.kicker == null ? MOMENTS_BANNER_DEFAULT.kicker : src.kicker;
+    if ($('#mbTitle')) $('#mbTitle').value = src.title == null ? MOMENTS_BANNER_DEFAULT.title : src.title;
+    if ($('#mbDesc')) $('#mbDesc').value = src.desc == null ? MOMENTS_BANNER_DEFAULT.desc : src.desc;
+    if ($('#mbBtnText')) $('#mbBtnText').value = src.button_text == null ? MOMENTS_BANNER_DEFAULT.button_text : src.button_text;
+    if ($('#mbBtnIcon')) $('#mbBtnIcon').value = src.button_icon == null ? '' : src.button_icon;
+    if ($('#mbBtnUrl')) $('#mbBtnUrl').value = src.button_url == null ? MOMENTS_BANNER_DEFAULT.button_url : src.button_url;
+    if ($('#mbAvatars')) $('#mbAvatars').checked = !!src.avatars;
+    mbBgDraft = src.bg == null ? '' : String(src.bg).trim();
+    updateMbBgRow();
+  }
+
+  function collectMomentsBanner() {
+    return {
+      kicker: String($('#mbKicker') ? $('#mbKicker').value : '').trim(),
+      title: String($('#mbTitle') ? $('#mbTitle').value : '').trim(),
+      desc: String($('#mbDesc') ? $('#mbDesc').value : '').trim(),
+      button_text: String($('#mbBtnText') ? $('#mbBtnText').value : '').trim(),
+      button_icon: String($('#mbBtnIcon') ? $('#mbBtnIcon').value : '').trim(),
+      button_url: String($('#mbBtnUrl') ? $('#mbBtnUrl').value : '').trim(),
+      avatars: !!($('#mbAvatars') && $('#mbAvatars').checked),
+      bg: mbBgDraft,
+    };
+  }
+
+  async function saveMomentsBanner(cfg, okMsg) {
+    const saved = await api('/api/admin/moments/banner', { method: 'PUT', body: cfg });
+    renderMomentsBanner(saved);
+    toast(okMsg);
+  }
+
+  // ---------- 头图背景图修改弹窗（友链墙头图 / 朋友圈 Banner 共用） ----------
+  let bgModalMode = 'wall';
   let wallBgPreviewSeq = 0;
   const WALL_BG_EMPTY_TEXT = '不使用背景图，头图显示为白底渐变卡片';
 
@@ -921,7 +994,7 @@
     const img = $('#wallBgPreviewImg');
     const empty = $('#wallBgPreviewEmpty');
     const loading = $('#wallBgPreviewLoading');
-    const src = none ? '' : wallBgPreviewSrc(url) || WALL_BG_DEFAULT_SRC;
+    const src = none ? '' : wallBgPreviewSrc(url) || (bgModalMode === 'moments' ? MOMENTS_BG_DEFAULT_SRC : WALL_BG_DEFAULT_SRC);
     const seq = (wallBgPreviewSeq += 1);
     if (loading) loading.hidden = true;
     if (!src) {
@@ -956,11 +1029,20 @@
     img.src = src;
   }
 
-  function openWallBgModal() {
+  function openWallBgModal(mode) {
     const modal = $('#wallBgModal');
     if (!modal) return;
-    if ($('#wallBgUrl')) $('#wallBgUrl').value = wallHeroBgDraft && wallHeroBgDraft !== 'none' ? wallHeroBgDraft : '';
-    if ($('#wallBgNone')) $('#wallBgNone').checked = wallHeroBgDraft === 'none';
+    bgModalMode = mode === 'moments' ? 'moments' : 'wall';
+    const isMoments = bgModalMode === 'moments';
+    const current = isMoments ? mbBgDraft : wallHeroBgDraft;
+    if ($('#wallBgTitle')) $('#wallBgTitle').textContent = isMoments ? '修改朋友圈 Banner 背景图' : '修改头图背景图';
+    if ($('#wallBgSub')) {
+      $('#wallBgSub').textContent = isMoments
+        ? '朋友圈 Banner 整块（小字 + 大标题 + 副文案 + 按钮）铺这张图，宽幅横图效果最好；确定后记得点卡片右上角「保存设置」'
+        : '头图整块（标题 + 按钮 + 头像走马灯）铺这张图，宽幅横图效果最好；确定后记得点卡片右上角「保存设置」';
+    }
+    if ($('#wallBgUrl')) $('#wallBgUrl').value = current && current !== 'none' ? current : '';
+    if ($('#wallBgNone')) $('#wallBgNone').checked = current === 'none';
     if ($('#wallBgFile')) $('#wallBgFile').value = '';
     if ($('#wallBgUploadHint')) $('#wallBgUploadHint').textContent = '支持 JPG / PNG / WebP，自动压缩到 1920px 宽以内';
     wallBgError('');
@@ -1022,7 +1104,8 @@
     wallBgError('');
     try {
       const blob = await compressWallBg(file);
-      const data = await api('/api/admin/friends/wall/hero-bg', { method: 'POST', body: blob });
+      const uploadUrl = bgModalMode === 'moments' ? '/api/admin/moments/banner/bg' : '/api/admin/friends/wall/hero-bg';
+      const data = await api(uploadUrl, { method: 'POST', body: blob });
       if ($('#wallBgUrl')) $('#wallBgUrl').value = data.url || '';
       if ($('#wallBgNone')) $('#wallBgNone').checked = false;
       if (hint) {
@@ -1050,10 +1133,16 @@
         return;
       }
     }
-    wallHeroBgDraft = none ? 'none' : url;
-    updateWallBgRow();
+    const value = none ? 'none' : url;
+    if (bgModalMode === 'moments') {
+      mbBgDraft = value;
+      updateMbBgRow();
+    } else {
+      wallHeroBgDraft = value;
+      updateWallBgRow();
+    }
     closeWallBgModal();
-    toast(wallHeroBgDraft === 'none' ? '已设为不使用背景图，记得点「保存设置」' : '头图背景已更新，记得点「保存设置」生效');
+    toast(value === 'none' ? '已设为不使用背景图，记得点「保存设置」' : '背景图已更新，记得点「保存设置」生效');
   }
 
   function fmtTime(ts) {
@@ -1601,8 +1690,37 @@
     });
   }
 
+  // 朋友圈 Banner 设置：保存 / 恢复默认 / 修改背景图
+  if ($('#mbSaveBtn')) {
+    $('#mbSaveBtn').addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        await saveMomentsBanner(collectMomentsBanner(), '朋友圈 Banner 已保存');
+      } catch (err) {
+        toast(err.message, true);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
+  if ($('#mbResetBtn')) {
+    $('#mbResetBtn').addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        await saveMomentsBanner(MOMENTS_BANNER_DEFAULT, '已恢复默认朋友圈 Banner');
+      } catch (err) {
+        toast(err.message, true);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
+  if ($('#mbBgEditBtn')) $('#mbBgEditBtn').addEventListener('click', () => openWallBgModal('moments'));
+
   // 头图背景图修改弹窗：打开 / 预览 / 上传 / 恢复默认 / 确定
-  if ($('#wallBgEditBtn')) $('#wallBgEditBtn').addEventListener('click', openWallBgModal);
+  if ($('#wallBgEditBtn')) $('#wallBgEditBtn').addEventListener('click', () => openWallBgModal('wall'));
   if ($('#wallBgModal')) {
     $('#wallBgModal').addEventListener('click', (e) => {
       if (e.target.closest('[data-wbclose]')) closeWallBgModal();
@@ -2017,6 +2135,14 @@
 
   // 后台只做抓取结果预览：展示最新 20 篇，完整时间线由博客前台的朋友动态组件渲染
   const MOMENT_PREVIEW_COUNT = 20;
+
+  async function loadMomentsBanner() {
+    try {
+      renderMomentsBanner(await api('/api/admin/moments/banner'));
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
 
   async function loadMoments() {
     try {

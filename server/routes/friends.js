@@ -160,8 +160,7 @@ function pruneHeroUploads() {
   }
 }
 
-router.post(
-  '/api/admin/friends/wall/hero-bg',
+const uploadHeroBg = [
   requireAdmin,
   express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '8mb' }),
   (req, res) => {
@@ -186,8 +185,11 @@ router.post(
     } catch (err) {
       res.status(500).json({ error: '保存图片失败：' + ((err && err.message) || '未知错误') });
     }
-  }
-);
+  },
+];
+
+router.post('/api/admin/friends/wall/hero-bg', ...uploadHeroBg);
+router.post('/api/admin/moments/banner/bg', ...uploadHeroBg);
 
 router.get('/uploads/:name', (req, res) => {
   const name = String(req.params.name || '');
@@ -210,15 +212,41 @@ router.get('/api/e/link.json', (req, res) => {
   res.json(friends.linkGroups({ random }));
 });
 
+// 朋友圈 Banner：后台「朋友动态」页读写（在线朋友圈页面顶部头图）
+router.get('/api/admin/moments/banner', requireAdmin, (req, res) => {
+  res.set('cache-control', 'no-store');
+  res.json(friends.momentsBannerConfig());
+});
+
+router.put('/api/admin/moments/banner', requireAdmin, (req, res) => {
+  try {
+    res.set('cache-control', 'no-store');
+    res.json(friends.saveMomentsBannerConfig(req.body || {}));
+  } catch (err) {
+    res.status(400).json({ error: err.message || '保存失败' });
+  }
+});
+
 router.get('/api/e/moments.json', (req, res) => {
   const perFriend = Math.min(10, Math.max(1, Number(req.query.per) || 3));
   const limit = Math.min(60, Math.max(1, Number(req.query.limit) || 30));
   res.set('cache-control', 'public, max-age=300');
   res.json({
+    banner: friends.momentsBannerConfig(),
     friends: friends.momentCards({ perFriend, limit }),
     posts: friends.latestPosts(Math.min(100, Math.max(1, Number(req.query.posts) || 40))),
     updatedAt: Date.now(),
   });
+});
+
+// 在线朋友圈文章流：自行分页检索，页面滚动到底部时按 offset 续拉
+router.get('/api/e/moments/articles', (req, res) => {
+  const offset = Math.max(0, Math.min(100000, Math.floor(Number(req.query.offset)) || 0));
+  const limit = Math.min(40, Math.max(1, Math.floor(Number(req.query.limit)) || 12));
+  const q = String(req.query.q || '').trim().slice(0, 60);
+  const friend = String(req.query.friend || '').trim().slice(0, 80);
+  res.set('cache-control', 'public, max-age=60');
+  res.json(friends.momentArticles({ offset, limit, q, friend }));
 });
 
 router.get('/e/moments.js', (req, res) => {

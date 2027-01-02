@@ -1110,6 +1110,90 @@ function saveWallConfig(input) {
   return cfg;
 }
 
+// ---------- 朋友圈 Banner 设置（后台「朋友动态」页，在线朋友圈页面顶部头图） ----------
+const MOMENTS_BANNER_DEFAULT = Object.freeze({
+  kicker: '友链',
+  title: '朋友圈',
+  desc: '订阅友链最新文章',
+  button_text: '友情链接',
+  /** 按钮图标：'' 用内置箭头 SVG，其余最多 4 个字符（emoji / 文字） */
+  button_icon: '',
+  /** 按钮跳转地址：留空跟随默认 /apply（本站友链申请页）；其余为 http(s)、站内 / 路径或 # 锚点 */
+  button_url: '/apply',
+  /** 背景图：'' 用内置默认图，'none' 不用背景图，其余为 http(s) 链接或站内 / 路径 */
+  bg: '',
+  avatars: false,
+});
+const MB_KICKER_MAX = 16;
+const MB_TITLE_MAX = 30;
+const MB_DESC_MAX = 60;
+const MB_BTN_MAX = 10;
+const MB_URL_MAX = 300;
+const MB_BG_MAX = 600;
+
+function defaultMomentsBannerConfig() {
+  return { ...MOMENTS_BANNER_DEFAULT };
+}
+
+function cleanMomentsBannerConfig(input) {
+  const src = input && typeof input === 'object' ? input : {};
+  const text = (raw, max, fallback, label) => {
+    const val = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim() || fallback;
+    if (val.length > max) throw new Error(`${label}不能超过 ${max} 个字`);
+    return val;
+  };
+  const kicker = text(src.kicker, MB_KICKER_MAX, MOMENTS_BANNER_DEFAULT.kicker, 'Banner 小字');
+  const title = text(src.title, MB_TITLE_MAX, MOMENTS_BANNER_DEFAULT.title, 'Banner 大标题');
+  const descRaw = src.desc == null ? MOMENTS_BANNER_DEFAULT.desc : String(src.desc).replace(/\s+/g, ' ').trim();
+  if (descRaw.length > MB_DESC_MAX) throw new Error(`Banner 副文案不能超过 ${MB_DESC_MAX} 个字`);
+  const buttonText = text(src.button_text, MB_BTN_MAX, MOMENTS_BANNER_DEFAULT.button_text, 'Banner 按钮文字');
+  const buttonIconRaw = src.button_icon == null ? '' : String(src.button_icon).trim();
+  if (Array.from(buttonIconRaw).length > 4) throw new Error('Banner 按钮图标最多 4 个字符');
+  const buttonUrlRaw = src.button_url == null ? MOMENTS_BANNER_DEFAULT.button_url : String(src.button_url).trim();
+  let buttonUrl = MOMENTS_BANNER_DEFAULT.button_url;
+  if (buttonUrlRaw) {
+    if (buttonUrlRaw.length > MB_URL_MAX) throw new Error(`Banner 按钮链接不能超过 ${MB_URL_MAX} 个字符`);
+    if (/[\s"'<>\\]/.test(buttonUrlRaw) || !/^(https?:\/\/[^\s]+|\/[^\s]*|#[^\s]+)$/i.test(buttonUrlRaw)) {
+      throw new Error('Banner 按钮链接需为 http(s) 链接、站内 / 开头的路径，或 # 开头的锚点');
+    }
+    buttonUrl = buttonUrlRaw;
+  }
+  const bgRaw = src.bg == null ? '' : String(src.bg).trim();
+  let bg = '';
+  if (bgRaw === 'none') {
+    bg = 'none';
+  } else if (bgRaw) {
+    if (bgRaw.length > MB_BG_MAX) throw new Error(`Banner 背景图地址不能超过 ${MB_BG_MAX} 个字符`);
+    if (/[\s"'<>\\]/.test(bgRaw) || !/^(https?:\/\/|\/)[^\s]+$/i.test(bgRaw)) {
+      throw new Error('Banner 背景图需为 http(s) 图片链接，或站内 / 开头的路径');
+    }
+    bg = bgRaw;
+  }
+  const avatars = !(
+    src.avatars === false ||
+    src.avatars === 0 ||
+    src.avatars === '0' ||
+    src.avatars === 'false'
+  );
+  return { kicker, title, desc: descRaw, button_text: buttonText, button_icon: buttonIconRaw, button_url: buttonUrl, bg, avatars };
+}
+
+function momentsBannerConfig() {
+  const raw = getSetting('friend_moments_banner');
+  if (!raw) return defaultMomentsBannerConfig();
+  try {
+    return cleanMomentsBannerConfig(JSON.parse(raw));
+  } catch {
+    return defaultMomentsBannerConfig();
+  }
+}
+
+function saveMomentsBannerConfig(input) {
+  const cfg = cleanMomentsBannerConfig(input);
+  setSetting('friend_moments_banner', JSON.stringify(cfg));
+  return cfg;
+}
+
 /** 分组标题 / 描述：未分组（或留空）时用站点设置里的默认分组标题与描述 */
 function groupMeta(group) {
   const customName = String(getSetting('friend_group_name') || '').trim();
@@ -1213,6 +1297,61 @@ function latestPosts(limit = 40, linkId = null) {
     publishedAt: r.published_at || r.fetched_at,
     friend: { name: r.friend_name, url: r.friend_url, avatar: r.friend_avatar },
   }));
+}
+
+/** 在线朋友圈：公开的文章检索 + 分页拉取（支持关键字 / 按朋友名筛选，滚动加载用） */
+function momentArticles({ offset = 0, limit = 12, q = '', friend = '' } = {}) {
+  const size = Math.min(40, Math.max(1, Math.floor(Number(limit)) || 12));
+  const start = Math.max(0, Math.floor(Number(offset)) || 0);
+  const keyword = String(q || '').trim().toLowerCase().slice(0, 60);
+  const author = String(friend || '').trim().slice(0, 80);
+
+  const where = ["l.status = 'approved'"];
+  const params = [];
+  if (author) {
+    where.push('l.name = ?');
+    params.push(author);
+  }
+  if (keyword) {
+    const like = '%' + keyword.replace(/[\\%_]/g, '\\$&') + '%';
+    where.push("(lower(COALESCE(p.title, '')) LIKE ? ESCAPE '\\' OR lower(COALESCE(p.summary, '')) LIKE ? ESCAPE '\\')");
+    params.push(like, like);
+  }
+  const whereSql = where.join(' AND ');
+
+  const total = db
+    .prepare(`SELECT COUNT(*) AS n FROM friend_post p JOIN friend_link l ON l.id = p.link_id WHERE ${whereSql}`)
+    .get(...params).n;
+
+  const rows =
+    start >= total
+      ? []
+      : db
+          .prepare(
+            `SELECT p.*, l.name AS friend_name, l.url AS friend_url, l.avatar AS friend_avatar
+               FROM friend_post p JOIN friend_link l ON l.id = p.link_id
+              WHERE ${whereSql}
+              ORDER BY COALESCE(p.published_at, p.fetched_at) DESC, p.id DESC
+              LIMIT ? OFFSET ?`
+          )
+          .all(...params, size, start);
+
+  const items = rows.map((r) => ({
+    id: r.id,
+    title: r.title,
+    url: r.url,
+    summary: r.summary,
+    publishedAt: r.published_at || r.fetched_at,
+    friend: { name: r.friend_name, url: r.friend_url, avatar: r.friend_avatar },
+  }));
+
+  return {
+    items,
+    total,
+    offset: start,
+    limit: size,
+    hasMore: start + items.length < total,
+  };
 }
 
 /** 后台友圈文章分页（按时间倒序，稳定排序带 id 兜底） */
@@ -1365,9 +1504,12 @@ module.exports = {
   linkGroups,
   wallConfig,
   saveWallConfig,
+  momentsBannerConfig,
+  saveMomentsBannerConfig,
   exportLinks,
   downDays,
   latestPosts,
+  momentArticles,
   postsPage,
   deletePost,
   momentCards,

@@ -1,0 +1,218 @@
+'use strict';
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-moments-banner-test-'));
+process.env.DATA_DIR = TMP_DIR;
+
+const friends = require('../server/friends');
+require('../server/migrations').runMigrations();
+
+test.after(() => {
+  try {
+    fs.rmSync(TMP_DIR, { recursive: true, force: true });
+  } catch {
+    /* Windows 下 SQLite 文件可能仍被占用，忽略 */
+  }
+});
+
+test('momentsBannerConfig: 默认值与参考图一致', () => {
+  assert.deepEqual(friends.momentsBannerConfig(), {
+    kicker: '友链',
+    title: '朋友圈',
+    desc: '订阅友链最新文章',
+    button_text: '友情链接',
+    button_icon: '',
+    button_url: '/apply',
+    bg: '',
+    avatars: false,
+  });
+});
+
+test('saveMomentsBannerConfig: 可自定义并持久化', () => {
+  const saved = friends.saveMomentsBannerConfig({
+    kicker: '友链',
+    title: '我的朋友圈',
+    desc: '一起看世界',
+    button_text: '申请友链',
+    button_icon: '✈',
+    button_url: 'https://blog.example.com/friends',
+    bg: '/uploads/hero-1234567890abcdef.jpg',
+    avatars: true,
+  });
+  assert.equal(saved.title, '我的朋友圈');
+  assert.equal(saved.button_icon, '✈');
+  assert.equal(saved.avatars, true);
+  assert.deepEqual(friends.momentsBannerConfig(), saved);
+  assert.notDeepEqual(friends.momentsBannerConfig(), friends.wallConfig());
+});
+
+test('saveMomentsBannerConfig: 留空回退默认，背景支持 none 与地址校验', () => {
+  const cfg = friends.saveMomentsBannerConfig({
+    kicker: '',
+    title: '   ',
+    desc: '',
+    button_text: '',
+    button_icon: '',
+    button_url: '',
+    bg: 'none',
+    avatars: '0',
+  });
+  assert.equal(cfg.kicker, '友链');
+  assert.equal(cfg.title, '朋友圈');
+  assert.equal(cfg.desc, '');
+  assert.equal(cfg.button_text, '友情链接');
+  assert.equal(cfg.button_url, '/apply');
+  assert.equal(cfg.bg, 'none');
+  assert.equal(cfg.avatars, false);
+});
+
+test('saveMomentsBannerConfig: 非法输入返回可读错误', () => {
+  assert.throws(() => friends.saveMomentsBannerConfig({ title: 'x'.repeat(31) }), /大标题/);
+  assert.throws(() => friends.saveMomentsBannerConfig({ button_url: 'javascript:alert(1)' }), /按钮链接/);
+  assert.throws(() => friends.saveMomentsBannerConfig({ bg: 'javascript:alert(1)' }), /背景图/);
+  assert.throws(() => friends.saveMomentsBannerConfig({ button_icon: '12345' }), /按钮图标/);
+});
+
+test('后台朋友动态页倒数第二行含 Banner 设置卡片，在线朋友圈页面已就位', () => {
+  const admin = fs.readFileSync(path.join(__dirname, '..', 'public', 'admin.html'), 'utf8');
+  const panel = admin.slice(admin.indexOf('id="panel-moments"'), admin.indexOf('id="panel-settings"'));
+  const bannerPos = panel.indexOf('id="momentsBannerCard"');
+  const descPos = panel.indexOf('>说明</div>');
+  assert.ok(bannerPos > 0, '朋友动态面板缺少 Banner 设置卡片');
+  assert.ok(descPos > bannerPos, 'Banner 设置卡片应位于说明卡片之前（倒数第二行）');
+  ['mbBgThumb', 'mbBgEditBtn', 'mbKicker', 'mbTitle', 'mbDesc', 'mbBtnText', 'mbBtnIcon', 'mbBtnUrl', 'mbAvatars', 'mbSaveBtn', 'mbResetBtn'].forEach(
+    (id) => assert.ok(panel.includes('id="' + id + '"'), '缺少控件 ' + id)
+  );
+
+  const pub = path.join(__dirname, '..', 'public');
+  assert.ok(fs.existsSync(path.join(pub, 'moments.html')));
+  assert.ok(fs.existsSync(path.join(pub, 'assets', 'js', 'moments-page.js')));
+  assert.ok(fs.existsSync(path.join(pub, 'assets', 'style', 'moments-page.css')));
+});
+
+test('朋友圈在线页面按安知鱼 fcircle 结构复刻，默认壁纸为 moments-banner.jpg', () => {
+  const pub = path.join(__dirname, '..', 'public');
+  const html = fs.readFileSync(path.join(pub, 'moments.html'), 'utf8');
+  const css = fs.readFileSync(path.join(pub, 'assets', 'style', 'moments-page.css'), 'utf8');
+  const js = fs.readFileSync(path.join(pub, 'assets', 'js', 'moments-page.js'), 'utf8');
+  [
+    'class="author-content author-content-item fcirclePage single"',
+    'class="banner-button"',
+    'class="title-h2-a"',
+    'id="random-post"',
+    'id="hexo-circle-of-friends-root"',
+    'class="fish-pond"',
+    'id="cf-overlay"',
+    'id="cf-overshow"',
+    'assets/style/moments-page.css',
+    'assets/js/moments-page.js',
+  ].forEach((marker) => assert.ok(html.includes(marker), '朋友圈页面缺少结构 ' + marker));
+  assert.ok(!/(href|src)="\/assets\//.test(html), '静态资源应使用相对路径，便于预览与 /moments 两处加载');
+  assert.ok(fs.existsSync(path.join(pub, 'assets', 'images', 'moments-banner.jpg')), '缺少默认壁纸 moments-banner.jpg');
+  assert.ok(/assets\/images\/moments-banner\.jpg/.test(js), '默认壁纸未设为页面 banner 背景');
+  ['moments-grid', 'moment-card', 'moment-title', 'moment-summary', 'moment-bottom', 'moment-avatar', 'moment-author', 'moment-time', 'cf-loading', 'cf-sentinel', 'cf-overshow', 'author-content-item.fcirclePage'].forEach((cls) =>
+    assert.ok(css.includes(cls), '缺少主题样式 ' + cls)
+  );
+});
+
+test('朋友圈卡片对齐线上新版：标题 + 摘要 + 头像/作者/时间底栏，三列栅格', () => {
+  const pub = path.join(__dirname, '..', 'public');
+  const html = fs.readFileSync(path.join(pub, 'moments.html'), 'utf8');
+  const css = fs.readFileSync(path.join(pub, 'assets', 'style', 'moments-page.css'), 'utf8');
+  const js = fs.readFileSync(path.join(pub, 'assets', 'js', 'moments-page.js'), 'utf8');
+  assert.ok(html.includes('class="moments-grid"'), '卡片容器应为 moments-grid');
+  assert.ok(!/fish-pond-item|cf-article-bottom/.test(css + js), '旧卡片结构样式应移除');
+  ['moment-item', 'moment-card', 'moment-title', 'moment-summary', 'moment-bottom', 'moment-avatar', 'moment-author', 'moment-time'].forEach((cls) =>
+    assert.ok(js.includes(cls), '卡片模板缺少 ' + cls)
+  );
+  assert.ok(/moment-card .moment-title[^{]*\{[^}]*-webkit-line-clamp: 1/.test(css), '标题应单行截断');
+  assert.ok(/moment-card .moment-summary[^{]*\{[^}]*-webkit-line-clamp: 2/.test(css), '摘要应两行截断');
+  assert.ok(/\.moment-item\s*\{\s*width: 33\.3333%/.test(css), '卡片应为三列');
+  assert.ok(js.includes('summary: String(p.summary'), '卡片数据应带摘要');
+  assert.ok(!css.includes('width: 120px'), '不再使用 120px 头像水印');
+});
+
+test('朋友圈页面移除页脚设置区，改用自建分页检索 + 滚动加载', () => {
+  const pub = path.join(__dirname, '..', 'public');
+  const html = fs.readFileSync(path.join(pub, 'moments.html'), 'utf8');
+  const css = fs.readFileSync(path.join(pub, 'assets', 'style', 'moments-page.css'), 'utf8');
+  const js = fs.readFileSync(path.join(pub, 'assets', 'js', 'moments-page.js'), 'utf8');
+
+  assert.ok(!/setting-info|cfLastUpdated|>设置</.test(html), '页脚不应再有设置区');
+  assert.ok(!/fish-footer|cf-footer|cf-footer-info|cfFriendsNum|cfActiveNum|cfArticleNum|Powered by|FriendCircle|Design by|FrontEnd by/.test(html + css + js), '整块 FriendCircle 页脚（版权署名 + 统计）应移除');
+  assert.ok(!/setting-info|cf-data-lastupdated/.test(css), '页脚设置区样式应移除');
+  assert.ok(html.includes('id="cfSentinel"'), '缺少滚动加载哨兵');
+  assert.ok(js.includes("'/api/e/moments/articles'"), '页面应调用自建文章分页接口');
+  assert.ok(js.includes('IntersectionObserver'), '应使用滚动触底自动加载');
+  assert.ok(!/id="cf-more"|cf-new-add/.test(html + js), '不应再出现"查看更多"按钮');
+  assert.ok(!/cf-more-container #cf-more/.test(css), '查看更多按钮样式应移除');
+});
+
+test('momentArticles: 自建分页检索，分页不重不漏，支持关键字与按朋友筛选', () => {
+  const { db } = require('../server/db');
+  const now = Date.now();
+  const insLink = db.prepare("INSERT INTO friend_link (name, url, status, created_at) VALUES (?, ?, 'approved', ?)");
+  const jia = insLink.run('阿甲', 'https://jia.example.com', now).lastInsertRowid;
+  const yi = insLink.run('阿乙', 'https://yi.example.com', now).lastInsertRowid;
+  const insPost = db.prepare('INSERT INTO friend_post (link_id, title, url, summary, published_at, fetched_at) VALUES (?, ?, ?, ?, ?, ?)');
+  for (let i = 0; i < 7; i += 1) insPost.run(jia, '甲的文章 ' + i, 'https://jia.example.com/p' + i, '摘要 ' + i, now - i * 1000, now);
+  for (let i = 0; i < 3; i += 1) insPost.run(yi, '乙的笔记 ' + i, 'https://yi.example.com/p' + i, null, now - (i + 10) * 1000, now);
+
+  const p1 = friends.momentArticles({ offset: 0, limit: 4 });
+  const p2 = friends.momentArticles({ offset: 4, limit: 4 });
+  const p3 = friends.momentArticles({ offset: 8, limit: 4 });
+  assert.equal(p1.total, 10);
+  assert.equal(p1.items.length, 4);
+  assert.equal(p1.hasMore, true);
+  assert.equal(p2.items.length, 4);
+  assert.equal(p2.hasMore, true);
+  assert.equal(p3.items.length, 2);
+  assert.equal(p3.hasMore, false);
+  const times = [...p1.items, ...p2.items, ...p3.items].map((it) => it.publishedAt);
+  assert.equal(new Set(times).size, 10, '分页结果不应重复');
+  for (let i = 1; i < times.length; i += 1) assert.ok(times[i - 1] >= times[i], '应按发布时间倒序');
+  assert.ok(p1.items[0].friend && p1.items[0].friend.name, '应带朋友信息');
+
+  const q = friends.momentArticles({ offset: 0, limit: 20, q: '笔记' });
+  assert.equal(q.total, 3);
+  assert.ok(q.items.every((it) => it.title.includes('笔记')));
+  const byFriend = friends.momentArticles({ offset: 0, limit: 20, friend: '阿乙' });
+  assert.equal(byFriend.total, 3);
+  assert.equal(byFriend.items[0].friend.name, '阿乙');
+  const out = friends.momentArticles({ offset: 999, limit: 5 });
+  assert.equal(out.items.length, 0);
+  assert.equal(out.hasMore, false);
+});
+
+test('滚动加载特效升级：骨架屏、错峰入场、空闲预取、进度条与回顶', () => {
+  const pub = path.join(__dirname, '..', 'public');
+  const html = fs.readFileSync(path.join(pub, 'moments.html'), 'utf8');
+  const css = fs.readFileSync(path.join(pub, 'assets', 'style', 'moments-page.css'), 'utf8');
+  const js = fs.readFileSync(path.join(pub, 'assets', 'js', 'moments-page.js'), 'utf8');
+
+  ['id="mpProgress"', 'id="mpProgressBar"', 'id="cfSkeleton"', 'id="mpBackTop"', 'id="mpBackTopRing"'].forEach((m) =>
+    assert.ok(html.includes(m), '页面缺少升级节点 ' + m)
+  );
+  ['showSkeletons', 'clearSkeletons', 'sk-title', 'sk-shimmer', '--enter-i', 'prefetchNext', 'requestIdleCallback',
+    'SCROLL_AHEAD_FAST', 'IntersectionObserver', 'aria-busy', 'mpBackTopRing', 'cf-end-text', 'cf-status'].forEach((m) =>
+    assert.ok((js + css).includes(m), '缺少升级实现 ' + m)
+  );
+  ['.mp-progress', '.mp-backtop', '.mp-ring-fg', '.mp-skeleton-grid', '.sk-title', '@keyframes sk-shimmer',
+    '@keyframes moment-card-sheen', '.moment-item.is-new', '@keyframes cf-bounce', '.cf-end-line', '.cf-retry'].forEach((m) =>
+    assert.ok(css.includes(m), '缺少升级样式 ' + m)
+  );
+  assert.ok(!/moment-item:nth-child/.test(css), '旧的整体错峰延迟应替换为按批次 --enter-i');
+  assert.ok(prefersReducedMotion(css), '应声明减少动态效果时禁用新动效');
+});
+
+function prefersReducedMotion(css) {
+  const i = css.indexOf('@media (prefers-reduced-motion: reduce)');
+  if (i < 0) return false;
+  const block = css.slice(i, i + 900);
+  return block.includes('.moment-item.is-new') && block.includes('.cf-dots i') && block.includes('.mp-backtop');
+}

@@ -177,6 +177,7 @@ async function main() {
       '/api/e/link.json',
       '/api/e/link.json?random=1',
       '/api/e/moments.json',
+      '/api/e/moments/articles',
       '/api/e/site-info',
       '/api/e/maintenance.json',
     ]) {

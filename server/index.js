@@ -156,6 +156,10 @@ app.get('/admin', (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.sendFile(path.join(PUBLIC_DIR, 'admin.html'));
 });
+app.get('/moments', (req, res) => {
+  res.set('Cache-Control', 'no-cache');
+  res.sendFile(path.join(PUBLIC_DIR, 'moments.html'));
+});
 app.get('/healthz', (req, res) => res.json({ ok: true, uptime: process.uptime() }));
 
 app.use((req, res) => {
