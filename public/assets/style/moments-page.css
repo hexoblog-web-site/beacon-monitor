@@ -512,13 +512,19 @@ body.mp-show-overlay { overflow: hidden; }
 /* ---------- 列表样式：后台「列表样式」选择框，body[data-mp-style] ---------- */
 /* list：图文列表（1:1 复刻 thyuu.com 文章列表卡片）
    结构：圆角白卡 → 顶部信息行（头像+作者 …… 日期 + 圆形外链按钮）→
-   左侧标题/两行摘要 + 右侧 100×100 圆角缩略图（无图时主题色渐变 + 作者首字占位） */
-body[data-mp-style="list"] .moments-grid,
-body[data-mp-style="list"] .mp-skeleton-grid { max-width: 860px; margin-left: auto; margin-right: auto; }
-body[data-mp-style="list"] .fish-pond .title-h2-a,
-body[data-mp-style="list"] .cf-more-container { max-width: 860px; margin-left: auto; margin-right: auto; }
-body[data-mp-style="list"] .moment-item { width: 100%; }
+   左侧标题/两行摘要 + 右侧 100×100 圆角缩略图（无图时主题色渐变 + 作者首字占位）
+
+   布局规范（与 card 三列样式共用同一边界，不再收窄成 860px 居中单列）：
+   - 容器：沿用 .moments-grid（.fcircle_page 内，max-width 1400px），
+     标题行 / 卡片网格 / 加载栏的左右边缘与头图、三列卡片样式完全对齐
+   - ≥961px：一行两列（每列 50%；1400 容器下约 676px，1024 宽屏幕下约 480px，仍不挤压阅读），
+     同一行两张卡等高、间距 16px
+   - ≤960px：单列通栏（100%，左右贴齐容器内边距）
+   - ≤640px：紧凑单列（缩略图 84px） */
+body[data-mp-style="list"] .moment-item { width: 50%; display: flex; }
 body[data-mp-style="list"] .moment-item .moment-card {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   flex-flow: row wrap;
   align-items: flex-start;
@@ -748,6 +754,9 @@ body[data-mp-style="list"] .sk.sk-thumb {
   border-radius: 14px;
 }
 
+@media (max-width: 960px) {
+  body[data-mp-style="list"] .moment-item { width: 100%; }
+}
 @media (max-width: 640px) {
   body[data-mp-style="list"] .moment-item .moment-card { gap: 12px; padding: 14px; border-radius: 16px; }
   body[data-mp-style="list"] .moment-item .moment-main {

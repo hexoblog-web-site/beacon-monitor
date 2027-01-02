@@ -415,6 +415,31 @@ test('列表样式第二项：thyuu 风格图文列表（后台预览、页面�
   const route = fs.readFileSync(path.join(__dirname, '..', 'server', 'routes', 'friends.js'), 'utf8');
   assert.ok(route.includes("router.get('/api/e/moments/cover'"), '缺少封面接口路由');
   assert.ok(route.includes('friends.momentCover'), '封面接口应调用 momentCover');
+
+  // 布局规范：list 样式一行两列（≥961px）与单列通栏（≤960px），左右边界与 card 三列样式一致，不再收窄居中
+  assert.ok(
+    css.includes('body[data-mp-style="list"] .moment-item { width: 50%; display: flex; }'),
+    'list 样式桌面端应为一行两列（每列 50%）且等高拉伸'
+  );
+  assert.ok(
+    !/data-mp-style="list"[^{}]*\{[^}]*max-width:\s*860px/.test(css),
+    'list 样式不应再把网格 / 标题行收窄成 860px 居中'
+  );
+  const listNarrow = css.slice(css.indexOf('@media (max-width: 960px)'));
+  assert.ok(
+    /body\[data-mp-style="list"\] \.moment-item \{ width: 100%; \}/.test(listNarrow.slice(0, 120)),
+    '≤960px 时 list 样式应切为单列通栏'
+  );
+  assert.ok(
+    !/@media \(max-width: 1024px\) \{\s*body\[data-mp-style="list"\]/.test(css),
+    '旧的 1024px 单列断点应已移除'
+  );
+  assert.ok(
+    /body\[data-mp-style="list"\] \.moment-item \.moment-card \{\r?\n  flex: 1 1 auto;/.test(css),
+    'list 卡片应在同行内等高拉伸'
+  );
+  const page = fs.readFileSync(path.join(pub, 'moments.html'), 'utf8');
+  assert.ok(page.includes('moments-page.css?v=20270102e'), '页面应引用新版样式（防缓存）');
 });
 
 function prefersReducedMotion(css) {
