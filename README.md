@@ -13,10 +13,10 @@ curl -fsSL https://raw.githubusercontent.com/hexoblog-web-site/beacon-monitor/ma
 
 > GitHub 访问慢的机器可以换成 jsDelivr 镜像（分支缓存可能延迟几分钟，建议以 raw 为准）：`curl -fsSL https://cdn.jsdelivr.net/gh/hexoblog-web-site/beacon-monitor@main/install.sh | bash`
 
-挂到博客上也只要一行：
+挂到博客上也只要一行（统一出口，状态灯 / 点赞 / 流量 / 友链 / 朋友圈都从这一个脚本按需装配）：
 
 ```html
-<script src="https://你的状态页域名/status.js"></script>
+<script src="https://你的状态页域名/beacon.js" defer></script>
 ```
 
 ![状态页](docs/preview-status.png)
@@ -37,7 +37,7 @@ curl -fsSL https://raw.githubusercontent.com/hexoblog-web-site/beacon-monitor/ma
 - [配置项](#配置项)
 - [通知](#通知)
 - [证书到期](#证书到期)
-- [内容自动化](#内容自动化收录提交友链巡检运营周报)
+- [内容自动化](#内容自动化收录提交运营周报)
 - [从 Glue 迁移](#从-glue-迁移)
 - [升级与运维](#升级与运维)
 - [常见问题](#常见问题)
@@ -250,33 +250,43 @@ Beacon Monitor（你的服务器）  ──GET https://www.manimblog.cn/──�
 ### 1. 一行 script（推荐）
 
 ```html
-<script src="https://status.manimblog.cn/status.js"></script>
+<script src="https://status.manimblog.cn/beacon.js" defer></script>
 ```
 
-贴到哪，它就在哪渲染出 `● 所有业务正常`，点击跳转到状态页。就这样，没有别的配置。
+**统一出口**：`beacon.js` 只做调度——按页面里的元素自动装配状态灯（独立的 `/status-widget.js`）、点赞、流量、友链、朋友圈，没有对应元素就不下载对应模块；贴到哪就渲染在哪（状态灯在脚本原位置）。只想展示状态灯、不要其他能力时加 `data-no-engage data-no-traffic` 即可；也可以单独引 `/status-widget.js` 只渲染状态灯。
 
-- 颜色跟随博客正文，**浅色/深色主题都自动适配**，不用写 CSS
-- 每 60 秒自己刷新，失败时保留上一次的结果，不会闪成空白
-- 全部正常是绿点、有异常变红点、响应慢变黄点，文字同步变成「2 项服务异常」
-- 脚本只有 4 KB，无依赖，不用等 DOM ready
+> 旧脚本名 `/status.js`、`/s.js`、`/api/status.js`、`/b.js`、`/api/beacon.js` 仍指向 `beacon.js`；`/status-widget.js` 指向独立状态灯渲染器，之前单独引它只显示状态灯的站点不用改；经 `beacon.js` 接入的站点，状态灯参数（`data-href` / `data-monitor` / `data-size` / `data-text-*` 等）会原样透传给 `status-widget.js`。
+
+- 状态灯的判定、文案、tooltip、跳转地址、刷新频率**全部由程序下发**（`/api/summary.json` 的 `level / text / tooltip / href / refreshInterval`），改文案 / 刷新频率在后台「站点设置 → 状态灯展示」，不用改主题、不用重新部署博客
+- 颜色跟随博客正文，**浅色/深色主题都自动适配**，不用写 CSS；主题给 `a` 加的下划线 / hover 变色会被压掉
+- 粘在页脚就出现在页脚；粘在 `<head>`（主题的「自定义头部代码」）会等页面就绪后自动挂到 `footer` / `body` 末尾
+- 加载时先显示「正在检测」，首次请求失败退成「状态未知」，不会一直卡在检测中
+- 轮询间隔听接口的 `refreshInterval`；失败指数退避（60→120→240 秒，封顶 10 分钟）并保留上一次结果；后台标签页暂停、回前台立即刷新
+- 全部正常是绿点、有异常变红点、响应慢变黄点、维护蓝点，语义等级由程序给（`ok / warn / danger / maintenance / unknown`）
+- 统一入口 `beacon.js` 约 5 KB（纯调度加载器），状态灯 `status-widget.js` 约 11 KB（含内联样式，默认按需加载），其余模块按需加载，无依赖，`defer` 粘贴即可
 
 ![浅色主题下的效果](docs/preview-dot-light.png)
 ![深色主题下的效果](docs/preview-dot-dark.png)
 
-可选参数（不加就用默认值）：
+统一入口的可选开关（状态灯相关参数）：
 
 | 属性 | 作用 |
 | --- | --- |
-| `data-href="https://..."` | 点击后跳转的地址，默认跳状态页首页 |
+| `data-no-status` | 不装配状态灯（只要流量 / 点赞时） |
+| `data-no-engage` | 不装配点赞与浏览上报 |
+| `data-no-traffic` | 不装配流量统计 |
+| `data-href="https://..."` | 状态灯点击后跳转的地址，默认用接口给的 `href`（状态页首页） |
 | `data-monitor="1"` | 只反映某个监控项，ID 在后台列表看 |
-| `data-text-ok="全站正常"` | 自定义正常时的文案（还有 `data-text-slow` / `data-text-down`） |
+| `data-text-ok="全站正常"` | 自定义正常时的文案，优先于接口文案（还有 `data-text-slow` / `data-text-down` / `data-text-pending` / `data-text-unknown`，`down` 可用 `{n}` 代表异常项数；通常不用写，后台可改） |
+| `data-size="13"` | 文字字号（px，10–20），不填默认 12，可对齐页脚字号 |
+| `data-target="self"` | 在当前页打开状态页（默认新标签页） |
 | `data-base="https://..."` | 状态页挂在反向代理子目录时，手动指定根地址 |
 
 想让圆点出现在页脚的指定位置，也可以在目标处放一个空标签，脚本会优先填进去：
 
 ```html
 <span data-beacon-status></span>
-<script src="https://status.manimblog.cn/status.js"></script>
+<script src="https://status.manimblog.cn/beacon.js" defer></script>
 ```
 
 ### 2. 一张图片（完全不用 JS）
@@ -319,10 +329,23 @@ Markdown、邮件、任何不能跑脚本的地方都能用：
 ```
 
 ```json
-{ "total": 3, "up": 3, "down": 0, "slow": 0, "state": "ok", "text": "所有业务正常", "title": "站点服务状态", "updatedAt": 1794720000000 }
+{
+  "apiVersion": 1,
+  "total": 3, "up": 3, "down": 0, "slow": 0, "maintenance": 0,
+  "state": "ok",
+  "level": "ok",
+  "text": "所有业务正常",
+  "tooltip": "所有业务正常 · 更新于 13:28",
+  "href": "https://status.manimblog.cn/",
+  "refreshInterval": 60,
+  "title": "站点服务状态",
+  "updatedAt": 1794720000000
+}
 ```
 
-`state` 取值：`ok` / `slow` / `down` / `unknown`。加 `?monitor=1` 只看单项。
+- `level`：语义等级 `ok / warn / danger / maintenance / unknown`，客户端自己映射颜色
+- `text` / `tooltip` / `href` / `refreshInterval`：展示契约，后台「站点设置 → 状态灯展示」可改文案与间隔，客户端不用改
+- `state` 取值：`ok` / `slow` / `down` / `unknown`（兼容旧组件）。加 `?monitor=1` 只看单项。
 
 需要更细的数据（每个监控项的延迟、可用率、心跳）再用 `/api/status`：
 
@@ -366,7 +389,7 @@ Markdown、邮件、任何不能跑脚本的地方都能用：
 ### 三个容易踩的坑
 
 1. **HTTPS 混合内容**：博客是 `https://`，状态页就必须也是 `https://`，否则脚本和图片会被浏览器拦掉。给 `status.manimblog.cn` 配证书（见上一节）。
-2. **CDN 缓存**：状态页套了 CDN 的话，对 `/api/*`、`/status.js`、`/*.svg` 排除缓存或设短 TTL（响应已带 `Cache-Control: max-age=30~600`）。
+2. **CDN 缓存**：状态页套了 CDN 的话，对 `/api/*`、`/beacon.js`、`/*.svg` 排除缓存或设短 TTL（响应已带 `Cache-Control: max-age=30~600`；旧名 `/status.js`、`/status-widget.js` 同理）。
 3. **监控被当成爬虫**：Cloudflare 的 Bot Fight Mode 会拦非常规 UA，放行 `BeaconMonitor/1.0` 或对监控域名关掉该功能。
 
 ## 四个博客功能
@@ -377,10 +400,10 @@ Markdown、邮件、任何不能跑脚本的地方都能用：
 | --- | --- | --- |
 | 流量概览 | 全站流量统计：站点浏览 / 访客、最近 14 天浏览趋势、文章浏览明细，以及搜索词监控、关键词词库、会话分析与爬虫识别 | — |
 | 点赞 | 只负责互动点赞计数：赞、收藏、有用、没用、有用率与文章互动明细 | 浏览、访客、浏览趋势、文章浏览排行（已并入流量概览） |
-| 友链 | 只负责添加和删减友情链接的博客：申请审核、友链墙、互链检测、申请页 | 朋友圈展示 |
+| 友情链接 | 添加和检测友情链接：申请审核、友链墙、申请页、单条检测与自动巡检、对外 JSON | 朋友动态展示 |
 | 朋友圈 | 只负责调用友链博客的网站内容：抓取已通过友链的 RSS，聚合成朋友圈 | 友链的增删与审核 |
 
-> 四个功能共用同一份全站引入脚本 `e.js`（见下文），接入方式不变。
+> 四个功能共用同一份全站引入脚本 `beacon.js`（统一出口，旧 `status.js`、`e.js` 仍兼容），接入方式不变。
 
 ## 点赞：互动计数
 
@@ -400,19 +423,20 @@ Markdown、邮件、任何不能跑脚本的地方都能用：
 放在所有页面的底部（主题的 footer 片段里）：
 
 ```html
-<script src="https://status.你的域名/e.js" data-server="https://status.你的域名" defer></script>
+<script src="https://status.你的域名/beacon.js" defer></script>
 ```
 
-这一行负责**全部**前台能力，不需要再引第二个脚本：
+这一行是**统一出口**，负责全部前台能力，不需要再引第二个脚本：
 
 | 页面上有 | 它就做 |
 | --- | --- |
+| （默认） | 按需加载 `/status-widget.js` 在脚本原位置渲染状态灯；要放别处就留一个 `[data-beacon-status]` 挂载位 |
 | `[data-engage]` | 绑定点赞 / 收藏 / 有用 / 没用，点击上报 |
 | `[data-engage-count]` | 回填只读数字 |
 | `[data-moments]` 或 `#fcircle` | 按需加载朋友圈模块并渲染卡片墙 |
 | `[data-friends]` | 按需加载友链墙（可以直接取代主题的 `link.yml`） |
 | `[data-friend-apply]` | 按需加载友链申请表单 |
-| 其余页面 | 自动加载 `/t.js` 流量概览埋点（与点赞并行，独立数据表；`e.js` 标签加 `data-no-traffic` 可关闭） |
+| 其余页面 | 自动加载 `/t.js` 流量概览埋点（与点赞并行，独立数据表；`data-no-traffic` 可关闭，`data-no-status` / `data-no-engage` 可关掉对应模块） |
 | 无 | 只上报浏览量，什么都不画 |
 
 页面上没有对应元素就不下载对应模块，文章页不会白拉朋友圈那一坨代码。同域部署时 `data-server` 可以省略。
@@ -489,11 +513,11 @@ Markdown、邮件、任何不能跑脚本的地方都能用：
 - **站点浏览与访客**：来自全站 `e.js` 上报的 `page_view` / `page_visitor`——今日浏览与访客、累计浏览与访客、最近 14 天浏览柱状图、按浏览 / 访客排序的文章浏览明细（支持最近 7 / 30 / 90 天与全部）。
 - **流量引擎**：来自 `/t.js` 埋点，回答「谁从哪来、看了什么、站内搜了什么、搜不到什么、哪些词值得写、哪些该屏蔽、蜘蛛和 AI 爬虫都干了啥」。
 
-### 接入 Hexo：已经引了 e.js 的话，不需要改主题
+### 接入 Hexo：已经引了 beacon.js（或旧 status.js / e.js）的话，不需要改主题
 
-> **全站已经按上文引了 `e.js` 的博客，升级服务端后流量统计自动生效**——新版 `e.js` 会自动加载 `/t.js` 并继承同一个 `data-server`，主题模板、主题 `_config.yml` 都不用动。想关闭自动加载就在 `e.js` 标签上加 `data-no-traffic`；想指定搜索结果条目的选择器就加 `data-traffic-results=".search-result"`。
+> **全站已经按上文引了 `beacon.js` / `status.js` / `e.js` 的博客，升级服务端后流量统计自动生效**——脚本会自动加载 `/t.js` 并继承同一个 `data-server`，主题模板、主题 `_config.yml` 都不用动。想关闭自动加载就加 `data-no-traffic`；想指定搜索结果条目的选择器就加 `data-traffic-results=".search-result"`。
 
-如果还没有引 `e.js`（或不想自动加载），也可以单独引入 `t.js`，放到主题 `layout/_partial/footer.ejs`（或 `after_footer.ejs`）的 `</body>` 之前：
+如果还没有引统一入口（或不想自动加载），也可以单独引入 `t.js`，放到主题 `layout/_partial/footer.ejs`（或 `after_footer.ejs`）的 `</body>` 之前：
 
 ```html
 <script src="https://你的统计服务域名/t.js"
@@ -655,7 +679,7 @@ curl -H "X-Traffic-Token: 令牌" "https://你的统计服务域名/api/t/api?ac
 
 - 这是给 **Hexo 静态博客**用的：`t.js` 必须在访客浏览器里能访问统计服务（已放行跨域与 `text/plain`，不触发预检），加载失败时静默失败，不影响博客。
 - HTTPS 博客请加载 HTTPS 的统计地址，否则脚本会被浏览器按混合内容拦截。
-- 静态站没有后端搜索：只有主题使用前端搜索（如 `hexo-generator-searchdb` 本地搜索）且 URL 带搜索参数或命中常见搜索框时才会记录搜索词；更多搜索框可在 `public/assets/traffic.js` 顶部的 `SEARCH_INPUT_SEL` 里补充选择器。
+- 静态站没有后端搜索：只有主题使用前端搜索（如 `hexo-generator-searchdb` 本地搜索）且 URL 带搜索参数或命中常见搜索框时才会记录搜索词；更多搜索框可在 `public/assets/js/traffic.js` 顶部的 `SEARCH_INPUT_SEL` 里补充选择器。
 - 广告拦截插件可能按路径拦截 `t.js` / `beacon`，介意可自行反向代理改名。
 - 数据只写本机 SQLite，不依赖任何第三方统计服务。
 
@@ -663,7 +687,7 @@ curl -H "X-Traffic-Token: 令牌" "https://你的统计服务域名/api/t/api?ac
 
 > 模块版本 1.1.0
 
-两个面板各管一摊：**友链**只负责添加和删减友情链接的博客（申请审核、友链墙、互链检测、申请页），**朋友圈**只负责调用友链博客的网站内容（抓取已通过友链的 RSS 并聚合成朋友圈）。把「写好友链 → 提交 JSON 给朋友圈程序 → 它去抓 RSS」这套流程，收进同一个程序里。
+两个面板各管一摊：**友情链接**负责添加和检测友情链接（申请审核、友链墙、申请页、单条检测与自动巡检、对外 JSON），**朋友动态**只负责调用友链博客的网站内容（抓取已通过友链的 RSS 并聚合成朋友动态）。把「写好友链 → 提交 JSON 给朋友圈程序 → 它去抓 RSS」这套流程，收进同一个程序里。
 
 ### 四种来源，可以混用
 
@@ -693,6 +717,15 @@ curl -H "X-Traffic-Token: 令牌" "https://你的统计服务域名/api/t/api?ac
 
 > 互链检测需要先在「站点设置 → 友链设置」里填**站点域名**（博客主域名，例如 `https://www.manimblog.cn`），否则跳过这一步。
 
+### 自动巡检与列表里的检测
+
+「友情链接」面板把添加与检测合在一页：顶部 6 个统计（待审核 / 待更新 / 已通过 / 无法访问 / 未互链 / 证书临期），列表带「证书」「异常原因」两列；筛选「异常」的口径为 **无法访问 / 未互链 / 证书临期 / RSS 抓取失败**（未检测不算异常）。
+
+- 单条「检测」：站点可达 + 互链 + 证书 + 抓 RSS 文章（一次到位）
+- 列表工具条与「自动巡检」卡里的「立即巡检」：检测全部友链的可达 + 互链 + 证书，并把**新出现**的异常（上次不是 down 现在打不开 / 上次已互链现在找不到本站链接 / 证书首次进入阈值）通过已配置的通知渠道（范围需为「全部」，邮件 / Webhook 等）发一条 `friend.alert` 汇总；持续存在的问题不反复打扰，恢复后只在「同期恢复 N 项」里体现
+- 自动巡检：默认每 24 小时（可设 6 / 12 / 24 / 72 / 168 小时），证书阈值默认 14 天（1–60），保存写 `friend_inspect_enabled` / `friend_inspect_hours` / `friend_cert_alert_days`；原侧边栏「友链巡检」已并入本面板，旧书签 `#friendinspect` 自动跳到 `#friends`
+- 接口：`GET /api/admin/friend-inspect`、`PUT /api/admin/friend-inspect/config`、`POST /api/admin/friend-inspect/run`
+
 ### 友链页：可以不写 link.yml 了
 
 Hexo 主题的友链页基本都靠 `_data/link.yml` 渲染，问题是每加一个友链就要改文件、重新 `hexo g`、再部署一次。改成从接口取就不用管这些。
@@ -721,7 +754,7 @@ flink_url: https://status.你的域名/api/e/link.json
 <div data-friends data-apply></div>
 ```
 
-上面那行 `e.js` 会自动发现并渲染。参数都写在容器上：
+上面那行 `beacon.js` 会自动发现并渲染。参数都写在容器上：
 
 | 参数 | 作用 |
 | --- | --- |
@@ -740,7 +773,7 @@ flink_url: https://status.你的域名/api/e/link.json
 
 1. 找到主题里渲染友链的模板，通常叫 `link.ejs` / `links.ejs` / `flink.pug` / `flink.ejs`，里面会有一句 `site.data.link` 之类的循环
 2. 把那个循环整段删掉，换成 `<div data-friends data-apply></div>`
-3. 确认页面已经引了 `e.js`（就是全站那一行）
+3. 确认页面已经引了 `beacon.js`（就是全站那一行）
 
 **最省事的改法**：这类模板通常有一个「还没有添加友链」的空分支，直接把它换成容器即可。以 mint 主题为例，`layout/includes/widget/flink.ejs` 里：
 
@@ -759,7 +792,7 @@ flink_url: https://status.你的域名/api/e/link.json
 
 ### 朋友圈页面
 
-在 Hexo 里建一个独立页面，**只放一个容器**——上面那一行 `e.js` 会自动发现它并渲染：
+在 Hexo 里建一个独立页面，**只放一个容器**——上面那一行 `beacon.js` 会自动发现它并渲染：
 
 ```html
 <div data-moments></div>
@@ -772,7 +805,7 @@ flink_url: https://status.你的域名/api/e/link.json
 
 可选参数写在容器上：`data-per="3"`（每站几篇）、`data-limit="30"`（最多几张卡）。
 
-> 老写法 `<div id="fcircle"></div>` 仍然有效；如果你的主题没引 `e.js`，也可以单独引 `/e/moments.js`，参数是 `data-target` / `data-per` / `data-limit`。
+> 老写法 `<div id="fcircle"></div>` 仍然有效；如果你的主题没引 `beacon.js`，也可以单独引 `/e/moments.js`，参数是 `data-target` / `data-per` / `data-limit`。
 
 样式全部带 `bmfc-` 前缀，颜色用 `currentColor` 和半透明灰，**不写死颜色**，所以浅色、深色主题都能自动贴合，也不会污染你的博客样式。
 
@@ -967,9 +1000,9 @@ https://status.你的域名/apply
   - 概览环、顶部主域名卡片都固定展示主域名证书（不再被其他更早到期的域名顶掉）
   - 主域名顶部卡片自带状态环、剩余天数、到期时间、证书类型、覆盖域名与一键续签；其余项目以环形进度卡展示（剩余天数、状态、到期时间、签发机构、关联监控、上次巡检）
 
-## 内容自动化（收录提交、友链巡检、运营周报）
+## 内容自动化（收录提交、运营周报）
 
-后台侧边栏「内容运营」下是三个各管一摊的独立页面——**收录提交**、**友链巡检**、**运营周报**，互不依赖，全部零侵入，不需要改 Hexo 主题或加部署钩子：
+后台侧边栏「内容运营」下是两个各管一摊的独立页面——**收录提交**、**运营周报**，互不依赖，全部零侵入，不需要改 Hexo 主题或加部署钩子（原「友链巡检」页面已并入「友情链接」面板，见「自动巡检与列表里的检测」）：
 
 ### 1. 收录提交：新文章自动推给搜索引擎
 
@@ -984,14 +1017,7 @@ https://status.你的域名/apply
 - 接口：`GET /api/admin/index`、`PUT /api/admin/index/config`、`POST /api/admin/index/scan`、`POST /api/admin/index/submit`
 - 说明：收录提交只能加快搜索引擎发现，不保证收录结果；扫描与推送失败都会给出可读原因（例如 sitemap 404、百度 token 失效 `401`、IndexNow Key 校验失败 `403`）
 
-### 2. 友链巡检：定时检查 + 只报新异常
-
-- 定时（默认每 24 小时）检测所有**已通过**友链：站点能否访问、首页和 `/links` `/friends` `/link` 是否还带本站链接、HTTPS 证书剩余天数（`friend_link.cert_days` / `cert_expires_at`）
-- 与上一次结果比对，**只汇总新出现的异常**：上次不是 down 现在打不开 / 上次已互链现在找不到本站链接 / 证书首次进入阈值（默认 14 天，可调 1–60）；持续存在的问题不反复打扰，恢复后只在下次通知的「同期恢复 N 项」里体现
-- 异常通过已配置的通知渠道（范围需为「全部」的渠道，邮件 / Webhook 等）发一条 `friend.alert` 汇总；后台「友链巡检」页可看 KPI、异常列表与「重新检测」「立即巡检」，保存设置写 `friend_inspect_enabled` / `friend_inspect_hours` / `friend_cert_alert_days`
-- 接口：`GET /api/admin/friend-inspect`、`PUT /api/admin/friend-inspect/config`、`POST /api/admin/friend-inspect/run`；原有「友情链接」页的「一键检测」保持不变（手动单条检测也会刷新证书信息）
-
-### 3. 运营周报：每周一封
+### 2. 运营周报：每周一封
 
 - 统计上一个完整自然周（昨天往前 7 天，不含今天）并与再往前 7 天对比，按 `maint_timezone`（默认 `Asia/Shanghai`）切日
 - 内容：流量（PV / UV / 真人浏览及环比、会话、平均停留、跳出率、蜘蛛/AI）、热门文章 Top 5、点赞互动（赞/收藏/有用/没用）、sitemap 中本周零访问页面、收录提交情况、友链异常与证书临期；后台「运营周报」页以卡片板块预览这些内容（流量概览、热门文章、点赞互动、零访问页面、收录提交、友链与证书，底部可展开实际发送的纯文本版本）
@@ -1159,8 +1185,12 @@ beacon-monitor/
 ├── public/
 │   ├── index.html    # 公开状态页
 │   ├── admin.html    # 管理后台
-│   └── assets/       # app.css / app.js / admin.css / admin.js / admin-shared.js（后台公共工具）
-│                     # traffic.js（Hexo 埋点）/ traffic-admin.js + .css（流量概览面板）
+│   ├── apply.html    # 友链申请页
+│   └── assets/       # 静态资源（style 样式 / js 脚本 / images 图片）
+│       ├── style/    # app.css（状态页）/ admin.css + traffic-admin.css（后台）
+│       ├── js/       # app.js（状态页）/ admin.js、admin-shared.js、content-admin.js、traffic-admin.js（后台）
+│       │             # beacon.js（纯调度入口）、status-widget.js（状态灯渲染器）、engage.js、friends.js、moments.js、apply.js、traffic.js（嵌入脚本）
+│       └── images/   # friend-bg.webp 等
 ├── docs/             # 截图
 ├── install.sh        # 一键安装（宝塔风格向导：Node + systemd + nginx + HTTPS）
 ├── update.sh         # 一条命令升级（拉代码 + 装依赖 + 备份数据库 + 重启）
@@ -1172,12 +1202,13 @@ beacon-monitor/
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/status` | 状态页聚合数据（公开，CORS） |
-| GET | `/api/summary.json?monitor=` | 极简状态摘要，给博客圆点用（公开，CORS，30s 缓存） |
-| GET | `/status.js` | 可嵌入状态圆点脚本（公开，另有 `/api/status.js` 同义路径） |
+| GET | `/api/summary.json?monitor=` | 状态展示契约：`level / text / tooltip / href / refreshInterval` + 旧字段（公开，CORS，30s 缓存） |
+| GET | `/beacon.js` | **统一接入脚本（只做调度）**：按页面元素自动装配状态灯 `/status-widget.js`、点赞 / 流量 / 友链 / 朋友圈（公开，CORS；别名 `/status.js`、`/s.js`、`/api/status.js`、`/b.js`、`/api/beacon.js`） |
+| GET | `/status-widget.js` | **状态灯渲染器**：请求 `/api/summary.json` 渲染状态圆点与文案，可单独引入，默认由 `/beacon.js` 按需加载（公开，CORS，60s 缓存） |
 | GET | `/dot.svg?monitor=&text=&color=` | 圆点 + 文字 SVG，零 JS（公开，CORS，30s 缓存） |
 | GET | `/api/badge.svg?label=&monitor=` | 盾牌徽章 SVG（公开，CORS，60s 缓存） |
 | GET | `/api/monitors/:id/history?range=24h\|7d\|30d` | 响应时间曲线（公开，CORS） |
-| GET | `/e.js` | 唯一接入脚本，按页面元素自动装配全部前台能力（公开，CORS） |
+| GET | `/e.js` | 互动 / 友链 / 朋友圈模块加载器（公开，CORS；旧入口，统一入口见 `/beacon.js`） |
 | GET | `/apply` | 独立的友链申请页，自带表单和已收录站点墙 |
 | POST | `/api/e/collect` | 上报一次浏览（公开，CORS，静默返回 204） |
 | POST | `/api/e/act` | 点赞 / 收藏 / 有用 / 没用，再点即撤销 |
@@ -1210,7 +1241,7 @@ beacon-monitor/
 | GET/PUT | `/api/admin/settings` | 站点设置 |
 | GET | `/api/version` | 当前版本号（公开） |
 | GET | `/api/admin/update?force=1` | 检查新版本（需登录，结果缓存 30 分钟） |
-| GET | `/t.js` | 流量统计埋点脚本（公开，CORS；与 `/assets/traffic.js` 同一份） |
+| GET | `/t.js` | 流量统计埋点脚本（公开，CORS；与 `/assets/js/traffic.js` 同一份） |
 | POST | `/api/t/beacon` | 流量埋点上报：`arrive / engage / event / search`（公开，CORS，静默 204） |
 | POST | `/api/t/search-check` | 搜索词拦截检查，返回 `{blocked, reason}`（公开，CORS） |
 | GET/POST | `/api/t/api?action=` | 流量统计开放接口（请求头令牌鉴权，见上文「开放接口」） |

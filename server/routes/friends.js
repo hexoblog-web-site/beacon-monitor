@@ -122,7 +122,7 @@ router.get('/e/moments.js', (req, res) => {
     'content-type': 'application/javascript; charset=utf-8',
     'cache-control': 'public, max-age=600',
   });
-  res.sendFile(path.join(PUBLIC_DIR, 'assets', 'moments.js'));
+  res.sendFile(path.join(PUBLIC_DIR, 'assets', 'js', 'moments.js'));
 });
 
 router.get('/e/apply.js', (req, res) => {
@@ -130,7 +130,7 @@ router.get('/e/apply.js', (req, res) => {
     'content-type': 'application/javascript; charset=utf-8',
     'cache-control': 'public, max-age=600',
   });
-  res.sendFile(path.join(PUBLIC_DIR, 'assets', 'apply.js'));
+  res.sendFile(path.join(PUBLIC_DIR, 'assets', 'js', 'apply.js'));
 });
 
 router.get('/e/friends.js', (req, res) => {
@@ -138,7 +138,7 @@ router.get('/e/friends.js', (req, res) => {
     'content-type': 'application/javascript; charset=utf-8',
     'cache-control': 'public, max-age=600',
   });
-  res.sendFile(path.join(PUBLIC_DIR, 'assets', 'friends.js'));
+  res.sendFile(path.join(PUBLIC_DIR, 'assets', 'js', 'friends.js'));
 });
 
 router.get('/api/admin/friends', requireAdmin, (req, res) => {

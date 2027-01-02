@@ -92,7 +92,9 @@ async function main() {
     for (const [name, url, type] of [
       ['状态页 /', '/', 'text/html'],
       ['管理后台 /admin', '/admin', 'text/html'],
-      ['嵌入脚本 /status.js', '/status.js', 'javascript'],
+      ['统一接入脚本 /beacon.js', '/beacon.js', 'javascript'],
+      ['旧入口兼容 /status.js', '/status.js', 'javascript'],
+      ['状态灯渲染器 /status-widget.js', '/status-widget.js', 'javascript'],
       ['博客脚本 /e.js', '/e.js', 'javascript'],
       ['流量埋点 /t.js', '/t.js', 'javascript'],
     ]) {
@@ -100,6 +102,23 @@ async function main() {
       const ct = res.headers.get('content-type') || '';
       record(`GET ${url}`, res.status === 200 && ct.includes(type), `${res.status} ${ct}`);
     }
+
+    const beaconBody = await (await req('GET', '/beacon.js')).text();
+    const aliasStatus = await (await req('GET', '/status.js')).text();
+    const widgetBody = await (await req('GET', '/status-widget.js')).text();
+    record(
+      '旧入口 /status.js 与 /beacon.js 返回同一脚本',
+      beaconBody === aliasStatus && beaconBody.includes('__beaconUnified'),
+      `bytes=${beaconBody.length}`
+    );
+    record(
+      '/status-widget.js 是独立状态灯脚本，由 /beacon.js 按需装配',
+      widgetBody !== beaconBody &&
+        widgetBody.includes('__bmStatusWidget') &&
+        widgetBody.includes('/api/summary.json') &&
+        beaconBody.includes("'/status-widget.js'"),
+      `widget=${widgetBody.length}B beacon=${beaconBody.length}B`
+    );
 
     const sec = await req('GET', '/');
     const secHeaders = ['x-content-type-options', 'x-frame-options', 'content-security-policy', 'referrer-policy'];
@@ -113,7 +132,21 @@ async function main() {
     const statusJson = await statusRes.json();
     record('GET /api/status', statusRes.status === 200 && Array.isArray(statusJson.groups), `groups=${statusJson.groups?.length}`);
 
-    const traverse = await req('GET', '/assets/../server/index.js');
+    const sumRes = await req('GET', '/api/summary.json');
+    const sum = await sumRes.json();
+    record(
+      'GET /api/summary.json 展示契约',
+      sumRes.status === 200 &&
+        sum.apiVersion === 1 &&
+        ['ok', 'warn', 'danger', 'maintenance', 'unknown'].includes(sum.level) &&
+        typeof sum.text === 'string' &&
+        typeof sum.tooltip === 'string' &&
+        typeof sum.href === 'string' &&
+        Number(sum.refreshInterval) >= 15,
+      `level=${sum.level} text=${sum.text} interval=${sum.refreshInterval}`
+    );
+
+    const traverse = await req('GET', '/assets/js/../server/index.js');
     record('静态目录路径穿越被拒', traverse.status === 404, `HTTP ${traverse.status}`);
 
     const noApi = await req('GET', '/api/not-exist');

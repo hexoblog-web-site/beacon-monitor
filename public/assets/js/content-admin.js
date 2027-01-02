@@ -1,15 +1,15 @@
 'use strict';
 
 /**
- * 内容运营三个独立面板（独立脚本）
- * 收录提交（indexpush）/ 友链巡检（friendinspect）/ 运营周报（report）
+ * 内容运营两个独立面板（独立脚本）
+ * 收录提交（indexpush）/ 运营周报（report）；友链巡检已并入「友情链接」面板（admin.js）
  * 入口：window.BmContentAdmin.show(panelKey)（admin.js 的 activatePanel 切到对应面板时调用）
  */
 (() => {
   const { $, esc, fmtNum, toast, api } = window.BmAdminShared;
-  if (!$('#panel-indexpush') || !$('#panel-friendinspect') || !$('#panel-report')) return;
+  if (!$('#panel-indexpush') || !$('#panel-report')) return;
 
-  const state = { idx: null, ins: null, rep: null, busy: false };
+  const state = { idx: null, rep: null, busy: false };
 
   const pad2 = (x) => String(x).padStart(2, '0');
   function fmtTimeMs(ms) {
@@ -226,183 +226,6 @@
     } finally {
       state.busy = false;
       btn.disabled = false;
-    }
-  });
-
-  // ---------- 友链巡检 ----------
-
-  async function loadIns() {
-    try {
-      state.ins = await api('/api/admin/friend-inspect');
-      renderIns();
-    } catch (err) {
-      toast(err.message, true);
-    }
-  }
-
-  function certCell(l, threshold) {
-    if (l.cert_days == null) return tag('—', '#94a3b8', '非 HTTPS 或未读到证书');
-    const days = Number(l.cert_days);
-    const color = days <= 0 ? '#dc2626' : days <= threshold ? '#d97706' : '#16a34a';
-    return tag(days <= 0 ? `已过期 ${Math.abs(days)} 天` : `剩余 ${days} 天`, color, l.cert_expires_at ? `到期：${fmtTimeMs(l.cert_expires_at)}` : '');
-  }
-
-  function renderIns() {
-    const d = state.ins;
-    if (!d) return;
-    const s = d.stats || {};
-    const cfg = d.config || {};
-    $('#insKpis').innerHTML = [
-      kpi('已通过友链', fmtNum(s.total || 0), `正常 ${fmtNum(s.alive || 0)} 个`),
-      kpi('无法访问', fmtNum(s.down || 0), s.down ? '对方站点打不开' : '都能访问', s.down ? 'down' : ''),
-      kpi('未互链', fmtNum(s.unlinked || 0), s.unlinked ? '对方首页找不到本站' : '互链正常', s.unlinked ? 'down' : ''),
-      kpi('证书临期', fmtNum(s.cert_expiring || 0), `${cfg.cert_alert_days || 14} 天内到期`),
-      kpi(
-        '上次巡检',
-        cfg.last ? fmtAgo(cfg.last) : '未巡检',
-        d.last && d.last.ok ? `检查 ${d.last.checked || 0} 个 · 新异常 ${d.last.new_issues || 0} 个` : '开启后自动巡检',
-        '',
-        true
-      ),
-    ].join('');
-
-    $('#insEnabled').checked = cfg.enabled !== false;
-    setSelect($('#insHours'), cfg.hours || 24);
-    $('#insCertDays').value = cfg.cert_alert_days || 14;
-
-    const parts = [];
-    if (d.last) {
-      if (d.last.ok) {
-        parts.push(
-          `${fmtTimeMs(d.last.at)} 巡检 ${d.last.checked} 个：无法访问 ${d.last.down} 个，新异常 ${d.last.new_issues} 个` +
-            (d.last.recovered ? `，恢复 ${d.last.recovered} 项` : '')
-        );
-        if (d.last.new_issues) {
-          parts.push(d.last.notify_error ? `通知失败：${d.last.notify_error}` : `已通知 ${d.last.notified} 个渠道`);
-        }
-      } else {
-        parts.push(`上次巡检失败：${d.last.error || '未知错误'}`);
-      }
-    } else {
-      parts.push(cfg.enabled !== false ? `开启后每 ${cfg.hours || 24} 小时自动巡检一次` : '自动巡检已关闭，可手动点「立即巡检」');
-    }
-    if (!s.total) parts.push('还没有已通过的友链');
-    $('#insLastHint').textContent = parts.join(' · ');
-
-    const links = (d.links || []).slice().sort((a, b) => {
-      const ai = (a.issues && a.issues.length ? 0 : 1) - (b.issues && b.issues.length ? 0 : 1);
-      if (ai) return ai;
-      if (a.site_state === 'down' && b.site_state !== 'down') return -1;
-      if (b.site_state === 'down' && a.site_state !== 'down') return 1;
-      return (a.checked_at || 0) - (b.checked_at || 0);
-    });
-    const tbody = $('#insRows');
-    if (!links.length) {
-      tbody.innerHTML =
-        '<tr><td colspan="6" class="table-empty">还没有已通过的友链；到「友情链接」通过审核后这里会自动纳入巡检</td></tr>';
-      return;
-    }
-    tbody.innerHTML = links
-      .map((l) => {
-        const site =
-          l.site_state === 'ok'
-            ? tag('可访问', '#16a34a')
-            : l.site_state === 'down'
-              ? tag('无法访问', '#dc2626', l.site_error || '')
-              : tag('未检测', '#94a3b8');
-        const mutual =
-          l.mutual === 1
-            ? tag('已互链', '#16a34a')
-            : l.mutual === 0
-              ? tag('未互链', '#dc2626')
-              : tag('未检测', '#94a3b8');
-        const issues = (l.issues || []).map((i) => i.text).join('；');
-        return `<tr>
-          <td>
-            <div class="sgt-kwcell"><b>${esc(l.name)}</b></div>
-            <a class="sgt-url" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.url)}</a>
-          </td>
-          <td>${site}</td>
-          <td>${mutual}</td>
-          <td>${certCell(l, Number(cfg.cert_alert_days) || 14)}</td>
-          <td>${issues ? `<span class="content-issue">${esc(issues)}</span>` : '<span class="content-ok-text">正常</span>'}</td>
-          <td style="text-align:right"><button class="sgt-mini-btn" type="button" data-ins-check="${l.id}">重新检测</button></td>
-        </tr>`;
-      })
-      .join('');
-  }
-
-  $('#insRows').addEventListener('click', async (e) => {
-    const btn = e.target.closest('[data-ins-check]');
-    if (!btn || btn.disabled) return;
-    const id = btn.dataset.insCheck;
-    btn.disabled = true;
-    btn.textContent = '检测中…';
-    try {
-      const res = await api(`/api/admin/friends/${id}/check`, { method: 'POST' });
-      toast(res.site === 'ok' ? (res.mutual === 0 ? '可访问，但未找到本站链接' : '检测完成') : `无法访问：${res.siteError || '请稍后重试'}`, res.site !== 'ok');
-      await loadIns();
-    } catch (err) {
-      toast(err.message, true);
-      btn.disabled = false;
-      btn.textContent = '重新检测';
-    }
-  });
-
-  $('#insSaveBtn').addEventListener('click', async () => {
-    try {
-      state.ins = await api('/api/admin/friend-inspect/config', {
-        method: 'PUT',
-        body: {
-          enabled: $('#insEnabled').checked,
-          hours: Number($('#insHours').value) || 24,
-          cert_alert_days: Number($('#insCertDays').value) || 14,
-        },
-      });
-      renderIns();
-      toast('巡检设置已保存');
-    } catch (err) {
-      toast(err.message, true);
-    }
-  });
-
-  $('#insRunBtn').addEventListener('click', async (e) => {
-    if (state.busy) return;
-    const btn = e.currentTarget;
-    state.busy = true;
-    btn.disabled = true;
-    const old = btn.textContent;
-    btn.textContent = '巡检中…';
-    try {
-      const res = await api('/api/admin/friend-inspect/run', { method: 'POST' });
-      const r = res.result || {};
-      if (r.busy) {
-        toast('已有巡检正在进行，请稍候', true);
-      } else if (!r.ok) {
-        toast(r.error || '巡检失败', true);
-      } else {
-        const bits = [`检查 ${r.checked} 个友链`];
-        if (r.new_issues) {
-          bits.push(`发现 ${r.new_issues} 个新异常`);
-          bits.push(r.notify_error ? `通知失败：${r.notify_error}` : r.notified ? `已通知 ${r.notified} 个渠道` : '未配置通知渠道');
-        } else {
-          bits.push('没有新异常');
-        }
-        if (r.recovered) bits.push(`恢复 ${r.recovered} 项`);
-        toast(bits.join('，'));
-      }
-      if (res.overview) {
-        state.ins = res.overview;
-        renderIns();
-      } else {
-        await loadIns();
-      }
-    } catch (err) {
-      toast(err.message, true);
-    } finally {
-      state.busy = false;
-      btn.disabled = false;
-      btn.textContent = old;
     }
   });
 
@@ -658,7 +481,6 @@
 
   function show(panelKey) {
     if (panelKey === 'indexpush') loadIndex();
-    else if (panelKey === 'friendinspect') loadIns();
     else if (panelKey === 'report') loadRep();
   }
 

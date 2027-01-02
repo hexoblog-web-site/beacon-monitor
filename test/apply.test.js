@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 
 function loadParser() {
-  const code = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'apply.js'), 'utf8');
+  const code = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'js', 'apply.js'), 'utf8');
   const ctx = { setTimeout, clearTimeout, URL, console };
   ctx.window = ctx;
   ctx.location = { origin: 'https://example.com' };

@@ -195,6 +195,11 @@ const DEFAULT_SETTINGS = {
   cert_alert_enabled: '1',
   cert_alert_days: '30,14,7,3,1',
   cert_check_hours: '6',
+  // ---- 状态灯展示（博客侧圆点 / 状态卡的文案与刷新频率，改这里不用动主题） ----
+  widget_text_ok: process.env.WIDGET_TEXT_OK || '所有业务正常',
+  widget_text_slow: process.env.WIDGET_TEXT_SLOW || '部分服务较慢',
+  widget_text_down: process.env.WIDGET_TEXT_DOWN || '{n} 项服务异常',
+  widget_refresh_seconds: process.env.WIDGET_REFRESH_SECONDS || '60',
   // ---- 维护窗口 ----
   maint_timezone: process.env.TZ || 'Asia/Shanghai',
 };

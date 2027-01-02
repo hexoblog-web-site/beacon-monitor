@@ -63,8 +63,46 @@ router.get('/api/badge.svg', (req, res) => {
   res.send(badgeSvg(label, value, color));
 });
 
+/** 状态灯展示契约：程序给出 level / text / tooltip / href / refreshInterval，客户端只照着画 */
+function formatClock(ts, tz) {
+  try {
+    return new Intl.DateTimeFormat('zh-CN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      timeZone: tz || 'Asia/Shanghai',
+    }).format(new Date(ts));
+  } catch {
+    return '';
+  }
+}
+
+function displayPayload(req, settings, result, onlyId, updatedAt) {
+  const siteUrl = String(settings.site_url || '').trim().replace(/\/+$/, '');
+  const origin = siteUrl || `${req.protocol}://${req.get('host') || ''}`.replace(/\/+$/, '');
+  const href = origin ? origin + '/' : '/';
+
+  // 汇总结论文案可在后台改（程序负责文案）；单监控项保持 summarize 自带文案
+  let text = result.text;
+  if (!onlyId) {
+    const tpl = { ok: settings.widget_text_ok, slow: settings.widget_text_slow, down: settings.widget_text_down }[result.state];
+    if (tpl && String(tpl).trim()) text = String(tpl).trim().replace(/\{n\}/g, String(result.down || 0));
+  }
+
+  const refreshInterval = Math.min(3600, Math.max(15, Math.round(Number(settings.widget_refresh_seconds)) || 60));
+  const clock = formatClock(updatedAt, settings.maint_timezone);
+  return {
+    level: result.level || 'unknown',
+    text,
+    tooltip: clock ? `${text} · 更新于 ${clock}` : text,
+    href,
+    refreshInterval,
+  };
+}
+
 router.get('/api/summary.json', (req, res) => {
   const onlyId = req.query.monitor ? Number(req.query.monitor) : null;
+  const settings = db.getSettings();
   let monitors = db.listMonitors(true);
   let item = null;
   if (onlyId) {
@@ -73,14 +111,18 @@ router.get('/api/summary.json', (req, res) => {
   }
 
   const result = summarize(monitors, onlyId);
+  const updatedAt = Date.now();
+  const display = displayPayload(req, settings, result, onlyId, updatedAt);
   res.set({
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'public, max-age=30',
   });
   res.json({
+    apiVersion: 1,
     ...result,
-    title: item ? item.name : db.getSettings().site_title,
-    updatedAt: Date.now(),
+    ...display,
+    title: item ? item.name : settings.site_title,
+    updatedAt,
   });
 });
 
@@ -107,14 +149,27 @@ router.get(['/api/dot.svg', '/dot.svg'], (req, res) => {
   res.send(dotSvg(text, dotColor, textColor));
 });
 
-// ---------- 可嵌入脚本：博客底部「● 所有业务正常」 ----------
-router.get(['/api/status.js', '/s.js', '/status.js'], (req, res) => {
+// ---------- 状态灯渲染器：独立脚本 /status-widget.js（默认由 /beacon.js 按需装配，也可单独引入） ----------
+router.get(['/status-widget.js'], (req, res) => {
   res.set({
     'content-type': 'application/javascript; charset=utf-8',
     'cache-control': 'public, max-age=600',
   });
-  res.sendFile(path.join(PUBLIC_DIR, 'assets', 'status-widget.js'));
+  res.sendFile(path.join(PUBLIC_DIR, 'assets', 'js', 'status-widget.js'));
 });
+
+// ---------- 统一入口（唯一推荐）：/beacon.js 只做调度，装配状态灯 / 点赞 / 流量 / 友链 / 朋友圈 ----------
+// 旧名 /status.js、/s.js、/api/status.js、/b.js、/api/beacon.js 指向同一脚本
+router.get(
+  ['/beacon.js', '/status.js', '/s.js', '/api/status.js', '/b.js', '/api/beacon.js'],
+  (req, res) => {
+    res.set({
+      'content-type': 'application/javascript; charset=utf-8',
+      'cache-control': 'public, max-age=600',
+    });
+    res.sendFile(path.join(PUBLIC_DIR, 'assets', 'js', 'beacon.js'));
+  }
+);
 
 router.get('/api/version', (req, res) => {
   res.set('cache-control', 'public, max-age=300');

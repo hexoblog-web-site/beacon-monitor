@@ -96,7 +96,7 @@ router.get(['/e.js', '/engage.js'], (req, res) => {
     'content-type': 'application/javascript; charset=utf-8',
     'cache-control': 'public, max-age=600',
   });
-  res.sendFile(path.join(PUBLIC_DIR, 'assets', 'engage.js'));
+  res.sendFile(path.join(PUBLIC_DIR, 'assets', 'js', 'engage.js'));
 });
 
 // ---------- 互动统计：后台明细 ----------

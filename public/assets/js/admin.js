@@ -11,13 +11,12 @@
     monitors: { title: '项目监控', desc: '添加、分组并查看各项服务的实时可用性' },
     stats: { title: '点赞互动', desc: '只负责点赞互动统计：赞、收藏、有用、没用与文章互动明细' },
     traffic: { title: '流量概览', desc: '负责全站流量统计：站点浏览与访客、搜索词监控、关键词词库、会话与访问明细' },
-    friends: { title: '友情链接', desc: '只负责添加和删减友情链接的博客，含申请审核与互链检测' },
+    friends: { title: '友情链接', desc: '添加、检测友情链接，并对外输出友链数据' },
     moments: { title: '朋友动态', desc: '只负责调用友情链接博客的网站内容，聚合成朋友动态' },
     maintenance: { title: '计划维护', desc: '维护期内照常检测，但不再告警，也不计入可用率' },
     notify: { title: '邮件通知', desc: '设置收件邮箱与 SMTP，站点异常、恢复、证书到期和每日流量日报都会发到这个邮箱' },
     cert: { title: '证书到期', desc: 'HTTPS 证书巡检、到期提醒与一键续签；同一域名只查一次，续期后自动重置' },
     indexpush: { title: '收录提交', desc: '新文章自动提交搜索引擎收录：定时读 sitemap，发现新文章推送百度与 IndexNow' },
-    friendinspect: { title: '友链巡检', desc: '定时检查已通过友链的访问、互链与 HTTPS 证书，新出现的异常汇总通知' },
     report: { title: '运营周报', desc: '每周汇总流量、热门文章、互动与异常，发到已配置的通知渠道' },
     settings: { title: '站点设置', desc: '程序站点信息、友链名片、统计开关与告警策略' },
     embed: { title: '博客接入', desc: '复制粘贴到博客即可，无需改后端' },
@@ -35,8 +34,6 @@
     notify: '<path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9Z" /><path d="M10 21h4" />',
     cert: '<path d="M12 3 4 6v6c0 5 3.2 8 8 9 4.8-1 8-4 8-9V6l-8-3Z" /><path d="m9 12 2 2 4-4" />',
     indexpush: '<path d="M21 3 10.5 13.5" /><path d="M21 3l-6.5 18-4-8.5L2 8.5 21 3Z" />',
-    friendinspect:
-      '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" /><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />',
     report: '<rect x="3.5" y="4" width="17" height="16" rx="2.5" /><path d="M8 16v-4M12 16V8M16 16v-6" />',
     settings:
       '<path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h6M14 18h6" /><circle cx="16" cy="6" r="2" /><circle cx="8" cy="12" r="2" /><circle cx="12" cy="18" r="2" />',
@@ -56,13 +53,18 @@
     if (sidebarToggle) sidebarToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
 
-  const CONTENT_PANELS = ['indexpush', 'friendinspect', 'report'];
+  const CONTENT_PANELS = ['indexpush', 'report'];
 
   function activatePanel(name, opts = {}) {
     // 兼容旧书签 #content：内容自动化拆分后落到「收录提交」
     if (name === 'content') {
       name = 'indexpush';
       if (location.hash === '#content') history.replaceState(null, '', '#indexpush');
+    }
+    // 兼容旧书签 #friendinspect：友链巡检已并入「友情链接」
+    if (name === 'friendinspect') {
+      name = 'friends';
+      if (location.hash === '#friendinspect') history.replaceState(null, '', '#friends');
     }
     const key = PANELS[name] ? name : 'monitors';
     document.querySelectorAll('[data-panel]').forEach((el) => {
@@ -110,6 +112,10 @@
     if (name === 'content') {
       name = 'indexpush';
       history.replaceState(null, '', '#indexpush');
+    }
+    if (name === 'friendinspect') {
+      name = 'friends';
+      history.replaceState(null, '', '#friends');
     }
     if (PANELS[name]) activatePanel(name, { hash: false });
   });
@@ -665,21 +671,43 @@
     approved: '已通过',
     rejected: '已拒绝',
   };
-  const FRIEND_ABN_ORDER = ['无法访问', '未检测', '未互链', '互链未检测', 'RSS 失败'];
+  const FRIEND_ABN_ORDER = ['无法访问', '未互链', '证书临期', 'RSS 抓取失败'];
   let friendFilter = 'all';
   let friendListTotal = 0;
+  let friendInspect = null;
+  let inspectThreshold = 14;
 
-  /** 已通过友情链接的异常原因：无法访问 / 未检测 / 未互链 / 互链未检测 / RSS 抓取失败 */
-  function friendAbnReasons(f) {
-    const reasons = [];
-    if (f.site_state === 'down') reasons.push('无法访问');
-    else if (!f.site_state) reasons.push('未检测');
-    else if (f.site_state === 'ok') {
-      if (f.mutual === 0) reasons.push('未互链');
-      else if (f.mutual == null) reasons.push('互链未检测');
+  /** 已通过友情链接的异常项：无法访问 / 未互链 / 证书临期 / RSS 抓取失败（与巡检口径一致，未检测不算异常） */
+  function friendIssues(f) {
+    if (f.status !== 'approved') return [];
+    const items = [];
+    if (f.site_state === 'down') {
+      items.push({ key: 'down', label: '无法访问', text: `无法访问${f.site_error ? '：' + f.site_error : ''}` });
     }
-    if (f.feed_state === 'error') reasons.push('RSS 失败');
-    return reasons;
+    if (f.site_state === 'ok' && f.mutual === 0) {
+      items.push({ key: 'unlinked', label: '未互链', text: '首页和友链页没有找到本站链接' });
+    }
+    const days = f.cert_days;
+    if (days != null && Number.isFinite(Number(days)) && Number(days) <= inspectThreshold) {
+      items.push({
+        key: 'cert',
+        label: '证书临期',
+        text: Number(days) < 0 ? `HTTPS 证书已过期 ${Math.abs(Number(days))} 天` : `HTTPS 证书仅剩 ${Number(days)} 天`,
+      });
+    }
+    if (f.feed_state === 'error') {
+      items.push({ key: 'feed', label: 'RSS 抓取失败', text: 'RSS 抓取失败' });
+    }
+    return items;
+  }
+
+  function certTag(f) {
+    if (f.cert_days == null) return '<span class="sgt-fhint" title="非 HTTPS 或未读到证书">—</span>';
+    const days = Number(f.cert_days);
+    const title = f.cert_expires_at ? `到期：${fmtDate(f.cert_expires_at)}` : '';
+    if (days < 0) return sgtTag(`已过期 ${Math.abs(days)} 天`, '#dc2626', title);
+    if (days <= inspectThreshold) return sgtTag(`剩余 ${days} 天`, '#d97706', title);
+    return sgtTag(`剩余 ${days} 天`, '#16a34a', title);
   }
 
   const sgtTag = (text, bg, title) =>
@@ -695,28 +723,89 @@
 
   async function loadFriends() {
     try {
-      const data = await api('/api/admin/friends');
+      const [data, ins] = await Promise.all([
+        api('/api/admin/friends'),
+        api('/api/admin/friend-inspect').catch(() => null),
+      ]);
       friends = data.links || [];
       pendingUpdates = data.updates || [];
       friendSiteUrl = String(data.siteUrl || '').trim();
+      friendInspect = ins || null;
+      const cfg = (ins && ins.config) || {};
+      inspectThreshold = Number(cfg.cert_alert_days) > 0 ? Number(cfg.cert_alert_days) : 14;
       const siteHint = $('#friendSiteHint');
       if (siteHint) siteHint.hidden = !!friendSiteUrl;
       renderFriendStats(data.stats || {});
+      renderInspectCard(ins);
       renderFriends();
     } catch (err) {
       toast(err.message, true);
     }
   }
 
+  function fmtTime(ts) {
+    if (!ts) return '—';
+    const d = new Date(Number(ts));
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(
+      d.getHours()
+    ).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+
+  function renderInspectCard(ins) {
+    const cfg = (ins && ins.config) || {};
+    const last = ins && ins.last;
+    if ($('#insEnabled')) $('#insEnabled').checked = cfg.enabled !== false;
+    const hoursSel = $('#insHours');
+    if (hoursSel) hoursSel.value = String([6, 12, 24, 72, 168].includes(Number(cfg.hours)) ? Number(cfg.hours) : 24);
+    if ($('#insCertDays')) $('#insCertDays').value = cfg.cert_alert_days || 14;
+    const hint = $('#insLastHint');
+    if (!hint) return;
+    const parts = [];
+    if (last) {
+      if (last.ok) {
+        parts.push(
+          `${fmtTime(last.at)} 巡检 ${last.checked || 0} 个：无法访问 ${last.down || 0} 个，新异常 ${last.new_issues || 0} 个` +
+            (last.recovered ? `，恢复 ${last.recovered} 项` : '')
+        );
+        if (last.new_issues) {
+          parts.push(
+            last.notify_error
+              ? `通知失败：${last.notify_error}`
+              : last.notified
+                ? `已通知 ${last.notified} 个渠道`
+                : '未配置通知渠道'
+          );
+        }
+      } else {
+        parts.push(`上次巡检失败：${last.error || '未知错误'}`);
+      }
+    } else {
+      parts.push(cfg.enabled !== false ? `开启后每 ${cfg.hours || 24} 小时自动巡检一次` : '自动巡检已关闭，可手动点「立即巡检」');
+    }
+    if (!friends.some((f) => f.status === 'approved')) parts.push('还没有已通过的友链');
+    hint.textContent = parts.join(' · ');
+  }
+
   function renderFriendStats(stats) {
-    const cell = ([label, value]) =>
-      `<div class="sgt-kpi"><div class="sgt-kpi-name">${label}</div><div class="sgt-kpi-val">${fmtNum(value)}</div></div>`;
+    const approved = friends.filter((f) => f.status === 'approved');
+    const down = approved.filter((f) => f.site_state === 'down').length;
+    const unlinked = approved.filter((f) => f.site_state === 'ok' && f.mutual === 0).length;
+    const certExpiring = approved.filter(
+      (f) => f.cert_days != null && Number.isFinite(Number(f.cert_days)) && Number(f.cert_days) <= inspectThreshold
+    ).length;
+    const cell = ([label, value, tone]) =>
+      `<div class="sgt-kpi"><div class="sgt-kpi-name">${label}</div><div class="sgt-kpi-val${
+        tone ? ' is-' + tone : ''
+      }">${fmtNum(value)}</div></div>`;
     const linkStats = $('#friendStats');
     if (linkStats) {
       linkStats.innerHTML = [
         ['待审核', stats.pending || 0],
         ['待更新', stats.updates || 0],
         ['已通过', stats.approved || 0],
+        ['无法访问', down, down ? 'down' : ''],
+        ['未互链', unlinked, unlinked ? 'warn' : ''],
+        ['证书临期', certExpiring, certExpiring ? 'warn' : ''],
       ]
         .map(cell)
         .join('');
@@ -756,6 +845,8 @@
           <div class="sgt-sub-cell" style="margin-top:3px">${esc(diffText(u))}</div>
         </td>
         <td>${sgtTag('待确认更新', '#f59e0b')}</td>
+        <td>—</td>
+        <td>—</td>
         <td>—</td>
         <td>—</td>
         <td>—</td>
@@ -819,12 +910,11 @@
       if (f.status === 'pending') counts.pending += 1;
       else if (f.status === 'approved') counts.approved += 1;
       else if (f.status === 'rejected') counts.rejected += 1;
-      if (f.status !== 'approved') continue;
-      const reasons = friendAbnReasons(f);
-      if (reasons.length) {
+      const issues = friendIssues(f);
+      if (issues.length) {
         counts.abnormal += 1;
         abnormalSet.add(f);
-        for (const r of reasons) reasonCounts[r] = (reasonCounts[r] || 0) + 1;
+        for (const it of issues) reasonCounts[it.label] = (reasonCounts[it.label] || 0) + 1;
       }
     }
 
@@ -865,10 +955,10 @@
     if (!list.length && !updHtml) {
       tbody.innerHTML =
         friendFilter === 'all'
-          ? '<tr><td colspan="6" class="table-empty">还没有友情链接，点右上角「添加友情链接」开始</td></tr>'
+          ? '<tr><td colspan="8" class="table-empty">还没有友情链接，点右上角「添加友情链接」开始</td></tr>'
           : friendFilter === 'abnormal'
-            ? '<tr><td colspan="6" class="table-empty">没有异常的友情链接，状态都正常</td></tr>'
-            : '<tr><td colspan="6" class="table-empty">当前筛选下没有友情链接</td></tr>';
+            ? '<tr><td colspan="8" class="table-empty">没有异常的友情链接，状态都正常</td></tr>'
+            : '<tr><td colspan="8" class="table-empty">当前筛选下没有友情链接</td></tr>';
       return;
     }
 
@@ -904,6 +994,13 @@
         const metaLine = [f.group_name && f.group_name !== '未分组' ? f.group_name : '', f.tag || '']
           .filter(Boolean)
           .join(' · ');
+        const issues = friendIssues(f);
+        const issueText = issues.map((i) => i.text).join('；');
+        const issuesHtml = issues.length
+          ? `<span class="content-issue" title="${esc(issueText)}">${esc(issueText)}</span>`
+          : f.status === 'approved' && f.site_state
+            ? '<span class="content-ok-text">正常</span>'
+            : '<span class="content-ok-text">—</span>';
 
         const actions = [];
         if (f.status === 'pending') {
@@ -925,11 +1022,14 @@
               <div class="sgt-kwcell"><b>${esc(f.name)}</b></div>
               <a class="sgt-url" href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.url)}</a>
               ${metaLine ? `<div class="sgt-fhint" style="margin:3px 0 0">${esc(metaLine)}</div>` : ''}
+              ${downNote}
             </td>
             <td>${sgtTag(status.text, status.bg)}</td>
-            <td>${site}${downNote}</td>
+            <td>${site}</td>
             <td>${mutual}</td>
             <td>${sgtTag(feed.text, feed.bg, f.feed_error || '')}</td>
+            <td>${certTag(f)}</td>
+            <td>${issuesHtml}</td>
             <td style="text-align:right"><div class="sgt-actions">${actions.join('')}</div></td>
           </tr>`;
       })
@@ -1026,28 +1126,69 @@
     }
   });
 
-  $('#friendCheckAllBtn').addEventListener('click', async (e) => {
-    const btn = e.currentTarget;
+  let inspectBusy = false;
+
+  async function runInspect(btn) {
+    if (inspectBusy) return;
+    inspectBusy = true;
     const original = btn.textContent;
     btn.disabled = true;
-    btn.textContent = '检测中…';
+    btn.textContent = '巡检中…';
     try {
-      const result = await api('/api/admin/friends/check-all', { method: 'POST' });
-      if (result.busy) {
-        toast('已经在检测了，稍等一下');
-      } else if (!result.total) {
-        toast('列表里还没有友情链接可检测');
+      const res = await api('/api/admin/friend-inspect/run', { method: 'POST' });
+      const r = res.result || {};
+      if (r.busy) {
+        toast('已有巡检正在进行，请稍候', true);
+      } else if (!r.ok) {
+        toast(r.error || '巡检失败', true);
       } else {
-        const summary = `检测完成：${result.total} 个站点，${result.alive} 个可访问，${result.down} 个无法访问，${result.mutual} 个已互链`;
-        if (result.hostMissing) toast(`${summary}；未填写「站点网址」，互链未检测`, true);
-        else toast(summary, result.down > 0);
+        const bits = [`检查 ${r.checked || 0} 个友链`];
+        if (r.new_issues) {
+          bits.push(`发现 ${r.new_issues} 个新异常`);
+          bits.push(
+            r.notify_error
+              ? `通知失败：${r.notify_error}`
+              : r.notified
+                ? `已通知 ${r.notified} 个渠道`
+                : '未配置通知渠道'
+          );
+        } else {
+          bits.push('没有新异常');
+        }
+        if (r.recovered) bits.push(`恢复 ${r.recovered} 项`);
+        toast(bits.join('，'));
       }
       await loadFriends();
     } catch (err) {
       toast(err.message, true);
     } finally {
+      inspectBusy = false;
       btn.disabled = false;
       btn.textContent = original;
+    }
+  }
+
+  $('#friendCheckAllBtn').addEventListener('click', (e) => runInspect(e.currentTarget));
+  $('#insRunBtn').addEventListener('click', (e) => runInspect(e.currentTarget));
+
+  $('#insSaveBtn').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      await api('/api/admin/friend-inspect/config', {
+        method: 'PUT',
+        body: {
+          enabled: $('#insEnabled').checked,
+          hours: Number($('#insHours').value) || 24,
+          cert_alert_days: Number($('#insCertDays').value) || 14,
+        },
+      });
+      toast('巡检设置已保存');
+      await loadFriends();
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      btn.disabled = false;
     }
   });
 
@@ -2693,6 +2834,10 @@
     const { settings } = await api('/api/admin/settings');
     $('#programUrlInput').value = settings.site_url || '';
     $('#programTitleInput').value = settings.site_title || '';
+    $('#widgetTextOkInput').value = settings.widget_text_ok || '';
+    $('#widgetTextSlowInput').value = settings.widget_text_slow || '';
+    $('#widgetTextDownInput').value = settings.widget_text_down || '';
+    $('#widgetRefreshInput').value = settings.widget_refresh_seconds || 60;
     $('#ownerNameInput').value = settings.owner_name || '';
     $('#ownerDescInput').value = settings.owner_desc || '';
     $('#ownerUrlInput').value = settings.owner_url || '';
@@ -2725,6 +2870,11 @@
           // 程序自身站点设置
           site_title: $('#programTitleInput').value.trim() || '站点服务状态',
           site_url: $('#programUrlInput').value.trim(),
+          // 状态灯展示：文案与刷新频率（程序下发，主题不用改）
+          widget_text_ok: $('#widgetTextOkInput').value.trim(),
+          widget_text_slow: $('#widgetTextSlowInput').value.trim(),
+          widget_text_down: $('#widgetTextDownInput').value.trim(),
+          widget_refresh_seconds: Number($('#widgetRefreshInput').value) || 60,
           // 友链设置（我的博客名片）
           owner_name: $('#ownerNameInput').value.trim(),
           owner_desc: $('#ownerDescInput').value.trim(),
@@ -2758,6 +2908,7 @@
 
   $('#saveSettingsBtn').addEventListener('click', (e) => saveSettings(e.currentTarget));
   $('#saveProgramBtn').addEventListener('click', (e) => saveSettings(e.currentTarget));
+  $('#saveWidgetBtn').addEventListener('click', (e) => saveSettings(e.currentTarget));
 
   // ---------- 博客接入代码 ----------
 
@@ -2777,12 +2928,13 @@
   function renderSnippets() {
     const base = location.origin;
     const code = {
-      snipDot: `<script src="${base}/status.js"></script>`,
+      // 统一出口：一个 beacon.js 调度 状态灯 / 点赞 / 流量 / 友链 / 朋友圈 各模块
+      snipDot: `<script src="${base}/beacon.js" defer></script>`,
       snipImg: `<a href="${base}/"><img src="${base}/dot.svg" alt="所有业务正常"></a>`,
       snipIframe: `<iframe src="${base}/?embed=1" loading="lazy"
   style="width:100%;height:460px;border:0;border-radius:12px"></iframe>`,
-      snipEngage: `<script src="${base}/e.js" data-server="${base}" defer></script>`,
-      tfSnippet: `<script src="${base}/t.js" data-server="${base}" data-results-selector=".search-result" defer><` + `/script>`,
+      snipEngage: `<script src="${base}/beacon.js" defer></script>`,
+      tfSnippet: `<script src="${base}/beacon.js" data-traffic-results=".search-result" defer><` + `/script>`,
       snipEngageBtn: `<div class="post-actions">
   <button data-engage="like"></button>
   <button data-engage="collect"></button>

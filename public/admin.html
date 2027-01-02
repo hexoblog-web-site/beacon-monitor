@@ -7,9 +7,9 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>管理后台 · 服务状态</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ctext y='19' font-size='19'%3E%F0%9F%97%BC%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/assets/app.css" />
-  <link rel="stylesheet" href="/assets/admin.css" />
-  <link rel="stylesheet" href="/assets/traffic-admin.css" />
+  <link rel="stylesheet" href="/assets/style/app.css" />
+  <link rel="stylesheet" href="/assets/style/admin.css" />
+  <link rel="stylesheet" href="/assets/style/traffic-admin.css" />
 </head>
 <body>
   <div class="bg-glow" aria-hidden="true"></div>
@@ -90,10 +90,6 @@
           <button class="sidebar-item" type="button" data-panel-btn="indexpush">
             <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3 10.5 13.5" /><path d="M21 3l-6.5 18-4-8.5L2 8.5 21 3Z" /></svg>
             <span>收录提交</span>
-          </button>
-          <button class="sidebar-item" type="button" data-panel-btn="friendinspect">
-            <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" /><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" /></svg>
-            <span>友链巡检</span>
           </button>
           <button class="sidebar-item" type="button" data-panel-btn="report">
             <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4" width="17" height="16" rx="2.5" /><path d="M8 16v-4M12 16V8M16 16v-6" /></svg>
@@ -785,16 +781,16 @@
 
     <section class="admin-panel" data-panel="friends" id="panel-friends" hidden>
       <div class="sgt-wrap">
-        <div class="sgt-kpis sgt-kpis-3" id="friendStats"></div>
+        <div class="sgt-kpis sgt-kpis-6" id="friendStats"></div>
 
         <div class="sgt-warn" id="friendSiteHint" hidden>
-          还没有填写「站点网址」，互链检测无法进行。请先到 <a href="#settings">站点设置</a> 填写你的博客地址（如 https://www.example.com）并保存。
+          还没有填写「站点域名」，互链检测无法进行。请先到 <a href="#settings">站点设置</a> 的「友链设置」填写你的博客地址（如 https://www.example.com）并保存。
         </div>
 
         <div class="sgt-card sgt-nopad">
-          <div class="sgt-card-title sgt-padtitle" id="friendListHead">友情链接列表 <small>待审核优先 · 通过后出现在友情链接墙</small>
+          <div class="sgt-card-title sgt-padtitle" id="friendListHead">友情链接列表 <small>待审核优先 · 通过后出现在友链墙和 JSON 接口</small>
             <div class="sgt-head-act">
-              <button class="sgt-btn sgt-btn-sm" id="friendCheckAllBtn" type="button">一键检测</button>
+              <button class="sgt-btn sgt-btn-sm" id="friendCheckAllBtn" type="button">立即巡检</button>
               <a class="sgt-btn sgt-btn-ghost sgt-btn-sm" id="applyLink" href="/apply" target="_blank" rel="noopener">申请页</a>
               <button class="sgt-btn sgt-btn-sm" id="addFriendBtn" type="button">添加友情链接</button>
               <button class="sgt-btn sgt-btn-sm" id="friendImportOpenBtn" type="button">批量导入友链</button>
@@ -820,11 +816,13 @@
                   <th>访问</th>
                   <th>互链</th>
                   <th>RSS</th>
+                  <th>证书</th>
+                  <th>异常原因</th>
                   <th style="text-align:right">操作</th>
                 </tr>
               </thead>
               <tbody id="friendRows">
-                <tr><td colspan="6" class="table-empty">加载中…</td></tr>
+                <tr><td colspan="8" class="table-empty">加载中…</td></tr>
               </tbody>
             </table>
           </div>
@@ -836,12 +834,40 @@
           </div>
         </div>
 
-        <div class="sgt-card">
-          <div class="sgt-card-title">说明</div>
-          <div class="sgt-kwhint" style="margin:0">申请会先进入待审核，通过后才出现在友情链接墙和数据接口里；互链检测只抓对方首页与 /links /friends /link，不会打扰对方。申请表单、友链墙、申请页直链与 JSON 接口的接入代码统一在侧边栏「博客接入 → 友情链接」中复制。</div>
+        <div class="sgt-card" id="friendInspectCard">
+          <div class="sgt-card-title">自动巡检
+            <small>定时检查已通过友链：能否访问、是否互链、HTTPS 证书剩余天数</small>
+            <div class="sgt-head-act">
+              <button class="sgt-btn sgt-btn-sm" id="insSaveBtn" type="button">保存设置</button>
+              <button class="sgt-btn sgt-btn-primary sgt-btn-sm" id="insRunBtn" type="button">立即巡检</button>
+            </div>
+          </div>
+          <div class="content-switch-row">
+            <label class="content-check"><input type="checkbox" id="insEnabled" /> 开启自动巡检</label>
+            <label class="content-inline">
+              <span>巡检间隔</span>
+              <select id="insHours">
+                <option value="6">每 6 小时</option>
+                <option value="12">每 12 小时</option>
+                <option value="24">每 24 小时</option>
+                <option value="72">每 3 天</option>
+                <option value="168">每 7 天</option>
+              </select>
+            </label>
+            <label class="content-inline">
+              <span>证书临期阈值</span>
+              <input type="number" id="insCertDays" min="1" max="60" step="1" /> <span>天内算异常</span>
+            </label>
+          </div>
+          <p class="sgt-kwhint content-hint" id="insLastHint" style="padding:12px 0 0"></p>
         </div>
 
-        <div class="sgt-foot">Beacon 友情链接管理 · 申请先审核后展示 · 互链检测不打扰对方</div>
+        <div class="sgt-card">
+          <div class="sgt-card-title">说明</div>
+          <div class="sgt-kwhint" style="margin:0">申请会先进入待审核，通过后才出现在友情链接墙和数据接口里；检测只抓对方首页与 /links、/friends、/link 三个常见友链页，证书只读 TLS 有效期，不打扰对方。新出现的「无法访问 / 互链丢失 / 证书临期」会通过已配置的通知渠道（范围需为「全部」）汇总成一条消息；恢复不单独通知，只在下次巡检里体现。行内「检测」是单条检测，会顺带抓取 RSS 文章。申请表单、友链墙、申请页直链与 JSON 接口的接入代码统一在侧边栏「博客接入 → 友情链接」中复制。</div>
+        </div>
+
+        <div class="sgt-foot">Beacon 友情链接管理 · 申请先审核后展示 · 检测不打扰对方</div>
       </div>
     </section>
 
@@ -905,6 +931,34 @@
         <label class="field">
           <span>当前程序站点标题</span>
           <input type="text" id="programTitleInput" maxlength="60" placeholder="站点服务状态" />
+        </label>
+      </div>
+    </section>
+
+    <section class="settings-card" id="widgetCard">
+      <div class="settings-head">
+        <div>
+          <h2>状态灯展示</h2>
+          <p>博客状态灯的文案与刷新频率全部由程序下发；改这里不用改主题、不用重新部署博客</p>
+        </div>
+        <button class="btn btn-primary" id="saveWidgetBtn" type="button">保存设置</button>
+      </div>
+      <div class="form-grid">
+        <label class="field">
+          <span>正常文案</span>
+          <input type="text" id="widgetTextOkInput" maxlength="60" placeholder="所有业务正常" />
+        </label>
+        <label class="field">
+          <span>较慢文案</span>
+          <input type="text" id="widgetTextSlowInput" maxlength="60" placeholder="部分服务较慢" />
+        </label>
+        <label class="field">
+          <span>异常文案（{n} 会替换成异常项数）</span>
+          <input type="text" id="widgetTextDownInput" maxlength="60" placeholder="{n} 项服务异常" />
+        </label>
+        <label class="field">
+          <span>刷新间隔（秒，15–3600）</span>
+          <input type="number" id="widgetRefreshInput" min="15" max="3600" step="5" placeholder="60" />
         </label>
       </div>
     </section>
@@ -1248,11 +1302,11 @@
             <div class="snippet-code">
               <header>
                 <div class="snippet-title">
-                  <b>① 一行 script</b>
+                  <b>① 一行 script（统一入口）</b>
                   <span class="tag-rec">推荐</span>
                 </div>
                 <button class="btn btn-sm" type="button" data-copy="snipDot">复制</button>
-                <p>自动在当前位置渲染「● 所有业务正常」，跟随博客文字颜色</p>
+                <p>放在页脚：在当前位置渲染「● 所有业务正常」，同时按页面元素自动装配点赞、流量、友链、朋友圈（没有对应元素就不加载；可用 data-no-status / data-no-engage / data-no-traffic 单独关闭）</p>
               </header>
               <pre><code id="snipDot"></code></pre>
             </div>
@@ -1339,7 +1393,7 @@
                   <span class="tag-rec">全站</span>
                 </div>
                 <button class="btn btn-sm" type="button" data-copy="tfSnippet">复制</button>
-                <p>放到主题底部即可开始统计全站流量</p>
+                <p>放到主题底部即可开始统计全站流量（同一个统一入口；只想要流量可加 data-no-status data-no-engage）</p>
               </header>
               <pre><code id="tfSnippet"></code></pre>
             </div>
@@ -1375,7 +1429,7 @@
             </div>
           </article>
         </div>
-        <p class="embed-note">放在主题 <code>layout/_partial/footer.ejs</code>（或 <code>after_footer.ejs</code>）的 <code>&lt;/body&gt;</code> 之前；<code>data-server</code> 填本统计服务地址；<code>data-results-selector</code> 填主题搜索结果条目的 CSS 选择器（如 <code>.search-result</code>），用来判断「搜索无结果」的关键词。PJAX / SPA 主题会自动跟随路由切换。</p>
+        <p class="embed-note">放在主题 <code>layout/_partial/footer.ejs</code>（或 <code>after_footer.ejs</code>）的 <code>&lt;/body&gt;</code> 之前；<code>data-server</code> 可省（默认取脚本地址）；<code>data-traffic-results</code> 填主题搜索结果条目的 CSS 选择器（如 <code>.search-result</code>），用来判断「搜索无结果」的关键词。PJAX / SPA 主题会自动跟随路由切换。</p>
       </div>
 
       <div class="embed-pane" data-embed-pane="engage" hidden>
@@ -1388,7 +1442,7 @@
                   <span class="tag-rec">推荐</span>
                 </div>
                 <button class="btn btn-sm" type="button" data-copy="snipEngage">复制</button>
-                <p>放在所有页面底部。点赞互动、流量概览、朋友动态、友情链接申请全部由它按需接管，不用再引别的脚本</p>
+                <p>放在所有页面底部。状态灯、点赞互动、流量概览、朋友动态、友情链接申请全部由它按需接管，不用再引别的脚本</p>
               </header>
               <pre><code id="snipEngage"></code></pre>
             </div>
@@ -1396,7 +1450,7 @@
               <span class="demo-tag">效果预览</span>
               <div class="demo-stage">
                 <div class="dz-card dz-hub">
-                  <div class="dz-hub-core"><i class="dz-dot"></i><code>e.js</code><span>一个脚本接管全站</span></div>
+                  <div class="dz-hub-core"><i class="dz-dot"></i><code>beacon.js</code><span>一个脚本调度全站</span></div>
                   <div class="dz-hub-grid">
                     <div class="dz-hub-item">
                       <span class="dz-hub-ico i-heart"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-7.4-4.5-9.5-9.1C.9 8.2 3 4.9 6.4 4.9c2 0 3.5 1 4.6 2.4 1.1-1.4 2.6-2.4 4.6-2.4 3.4 0 5.5 3.3 4 7C19.4 16.5 12 21 12 21z"/></svg></span>
@@ -1646,7 +1700,7 @@
               <header>
                 <div class="snippet-title"><b>朋友动态页面</b></div>
                 <button class="btn btn-sm" type="button" data-copy="snipMoments">复制</button>
-                <p>放到 Hexo 的独立页面里。不要再引脚本，全站引入的 e.js（在「点赞互动」标签页复制）会自动发现这个容器并渲染</p>
+                <p>放到 Hexo 的独立页面里。不要再引脚本，全站引入的 beacon.js（在「状态展示」标签页复制）会自动发现这个容器并渲染</p>
               </header>
               <pre><code id="snipMoments"></code></pre>
             </div>
@@ -1756,70 +1810,6 @@
       </div>
     </section>
 
-    <section class="admin-panel" data-panel="friendinspect" id="panel-friendinspect" hidden>
-      <div class="sgt-wrap">
-        <div class="sgt-kpis sgt-kpis-5" id="insKpis"></div>
-
-          <div class="sgt-card">
-            <div class="sgt-card-title">自动巡检设置
-              <small>定时检查已通过友链：能否访问、是否互链、HTTPS 证书剩余天数</small>
-              <div class="sgt-head-act">
-                <button class="sgt-btn sgt-btn-sm" id="insSaveBtn" type="button">保存设置</button>
-                <button class="sgt-btn sgt-btn-primary sgt-btn-sm" id="insRunBtn" type="button">立即巡检</button>
-              </div>
-            </div>
-            <div class="content-switch-row">
-              <label class="content-check"><input type="checkbox" id="insEnabled" /> 开启自动巡检</label>
-              <label class="content-inline">
-                <span>巡检间隔</span>
-                <select id="insHours">
-                  <option value="6">每 6 小时</option>
-                  <option value="12">每 12 小时</option>
-                  <option value="24">每 24 小时</option>
-                  <option value="72">每 3 天</option>
-                  <option value="168">每 7 天</option>
-                </select>
-              </label>
-              <label class="content-inline">
-                <span>证书临期阈值</span>
-                <input type="number" id="insCertDays" min="1" max="60" step="1" /> <span>天内算异常</span>
-              </label>
-            </div>
-            <p class="sgt-kwhint content-hint" id="insLastHint" style="padding:12px 0 0"></p>
-          </div>
-
-          <div class="sgt-card sgt-nopad">
-            <div class="sgt-card-title sgt-padtitle">已通过友链状态
-              <small>异常排在前面；只把「新出现」的异常汇总通知，避免反复打扰</small>
-              <div class="sgt-head-act">
-                <a class="sgt-btn sgt-btn-ghost sgt-btn-sm" href="#friends">去友情链接管理</a>
-              </div>
-            </div>
-            <div class="sgt-scroll">
-              <table class="sgt-table">
-                <thead>
-                  <tr>
-                    <th>站点</th>
-                    <th>访问</th>
-                    <th>互链</th>
-                    <th>证书</th>
-                    <th>异常原因</th>
-                    <th style="text-align:right">操作</th>
-                  </tr>
-                </thead>
-                <tbody id="insRows">
-                  <tr><td colspan="6" class="table-empty">加载中…</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="sgt-card">
-            <div class="sgt-card-title">说明</div>
-            <div class="sgt-kwhint" style="margin:0;padding:0">巡检只抓取对方首页与 /links、/friends、/link 三个常见友链页，不会打扰对方；证书检测只读取 TLS 证书有效期，不校验证书链。新出现的「无法访问 / 互链丢失 / 证书临期」会通过已配置的通知渠道（邮件、Webhook 等，范围需为「全部」）汇总成一条消息；恢复后不会单独通知，只在下次报告里体现实时状态。</div>
-          </div>
-      </div>
-    </section>
 
     <section class="admin-panel" data-panel="report" id="panel-report" hidden>
       <div class="sgt-wrap">
@@ -2095,9 +2085,9 @@
     <span class="toast-bar" aria-hidden="true"></span>
   </div>
 
-  <script src="/assets/admin-shared.js"></script>
-  <script src="/assets/admin.js"></script>
-  <script src="/assets/traffic-admin.js"></script>
-  <script src="/assets/content-admin.js"></script>
+  <script src="/assets/js/admin-shared.js"></script>
+  <script src="/assets/js/admin.js"></script>
+  <script src="/assets/js/traffic-admin.js"></script>
+  <script src="/assets/js/content-admin.js"></script>
 </body>
 </html>

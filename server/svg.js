@@ -82,9 +82,12 @@ function dotSvg(text, dotColor, textColor) {
 </svg>`;
 }
 
+// 语义等级（展示契约）：程序只给语义，颜色 / 样式由客户端按自己的主题映射
+const LEVEL_BY_STATE = { ok: 'ok', slow: 'warn', down: 'danger', maintenance: 'maintenance', unknown: 'unknown' };
+
 function summarize(monitors, onlyId) {
   if (!monitors.length) {
-    return { state: 'unknown', text: onlyId ? '监控不存在' : '暂无监控项', total: 0, up: 0, down: 0, slow: 0, maintenance: 0 };
+    return { state: 'unknown', level: 'unknown', text: onlyId ? '监控不存在' : '暂无监控项', total: 0, up: 0, down: 0, slow: 0, maintenance: 0 };
   }
 
   const maintMap = maintenance.activeWindowsFor(monitors);
@@ -98,15 +101,15 @@ function summarize(monitors, onlyId) {
   const base = { total: monitors.length, up, down, slow, maintenance: maint };
 
   if (down > 0) {
-    return { ...base, state: 'down', text: onlyId ? '访问异常' : `${down} 项服务异常` };
+    return { ...base, state: 'down', level: 'danger', text: onlyId ? '访问异常' : `${down} 项服务异常` };
   }
   if (pending === monitors.length) {
-    return { ...base, state: 'unknown', text: '正在检测' };
+    return { ...base, state: 'unknown', level: 'unknown', text: '正在检测' };
   }
   if (slow > 0) {
-    return { ...base, state: 'slow', text: onlyId ? '响应较慢' : '部分服务较慢' };
+    return { ...base, state: 'slow', level: 'warn', text: onlyId ? '响应较慢' : '部分服务较慢' };
   }
-  return { ...base, state: 'ok', text: onlyId ? '运行正常' : '所有业务正常' };
+  return { ...base, state: 'ok', level: 'ok', text: onlyId ? '运行正常' : '所有业务正常' };
 }
 
-module.exports = { BADGE_COLORS, xmlEscape, sanitizeColor, badgeSvg, dotSvg, summarize };
+module.exports = { BADGE_COLORS, xmlEscape, sanitizeColor, badgeSvg, dotSvg, summarize, LEVEL_BY_STATE };

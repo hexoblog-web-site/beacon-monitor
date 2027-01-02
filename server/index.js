@@ -73,6 +73,10 @@ const PUBLIC_API = [
   '/dot.svg',
   '/s.js',
   '/status.js',
+  '/status-widget.js',
+  '/beacon.js',
+  '/b.js',
+  '/api/beacon.js',
 ];
 
 // 公开写接口：只接收计数，不返回明细

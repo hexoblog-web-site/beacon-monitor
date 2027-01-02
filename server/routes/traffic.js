@@ -120,7 +120,7 @@ router.post('/api/t/api', trafficTextBody, trafficApi);
 router.get(['/t.js', '/traffic.js'], (req, res) => {
   res.set('content-type', 'application/javascript; charset=utf-8');
   res.set('cache-control', 'public, max-age=600');
-  res.sendFile(path.join(PUBLIC_DIR, 'assets', 'traffic.js'));
+  res.sendFile(path.join(PUBLIC_DIR, 'assets', 'js', 'traffic.js'));
 });
 
 // 后台接口统一包装：no-store + 错误转 JSON + 无 ok 字段时补 ok（登录校验在路由上用 requireAdmin）

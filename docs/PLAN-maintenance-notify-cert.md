@@ -577,10 +577,10 @@ async function scanCertificates({ force = false } = {}) {
 | `server/scheduler.js` | 接入维护判定与抑制、持续故障重复提醒、调用 `dispatch`、启动 certwatch |
 | `server/index.js` | 新增 12 个后台路由 + `/api/e/maintenance.json`；`buildPublicMonitor` 注入 `maintenance`/`rawStatus`；`statusOf` 结果叠加维护态；badge 加色 |
 | `public/admin.html` | 3 张卡片：维护窗口（列表+表单）、通知渠道（列表+表单+测试按钮）、证书（列表+立即检查） |
-| `public/assets/admin.js` | 对应 CRUD 与渲染；导航增加三个锚点 |
-| `public/assets/admin.css` | `.mw-active` / `.ch-bad` / `.cert-warn` / `.cert-bad` 等状态样式 |
-| `public/assets/app.js` | `STATUS_TEXT` 加 `maintenance: '计划维护'`；卡片加 `is-maint` 类；hero 统计加维护计数 |
-| `public/assets/app.css` | `.pill-maintenance` / `.card.is-maint` / `.hb-bar.maint` |
+| `public/assets/js/admin.js` | 对应 CRUD 与渲染；导航增加三个锚点 |
+| `public/assets/style/admin.css` | `.mw-active` / `.ch-bad` / `.cert-warn` / `.cert-bad` 等状态样式 |
+| `public/assets/js/app.js` | `STATUS_TEXT` 加 `maintenance: '计划维护'`；卡片加 `is-maint` 类；hero 统计加维护计数 |
+| `public/assets/style/app.css` | `.pill-maintenance` / `.card.is-maint` / `.hb-bar.maint` |
 | `package.json` | `version` → `1.4.0` |
 | `README.md` | 功能表 + 新配置项 + `/api/e/maintenance.json` 用法 |
 

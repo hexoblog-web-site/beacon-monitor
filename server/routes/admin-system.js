@@ -61,11 +61,19 @@ router.put('/api/admin/settings', requireAdmin, (req, res) => {
     'cert_alert_days',
     'cert_check_hours',
     'maint_timezone',
+    'widget_text_ok',
+    'widget_text_slow',
+    'widget_text_down',
+    'widget_refresh_seconds',
   ];
   for (const key of allowed) {
     if (req.body && Object.prototype.hasOwnProperty.call(req.body, key)) {
       let value = req.body[key];
-      if (key === 'retention_days') {
+      if (key === 'widget_refresh_seconds') {
+        value = Math.min(3600, Math.max(15, Math.round(Number(value)) || 60));
+      } else if (['widget_text_ok', 'widget_text_slow', 'widget_text_down'].includes(key)) {
+        value = String(value ?? '').trim().slice(0, 60);
+      } else if (key === 'retention_days') {
         value = Math.min(3650, Math.max(7, Number(value) || 90));
       } else if (key === 'alert_repeat_min') {
         value = Math.min(1440, Math.max(0, Math.round(Number(value) || 0)));
