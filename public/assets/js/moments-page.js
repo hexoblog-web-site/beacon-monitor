@@ -798,7 +798,7 @@
       banner: {
         kicker: '友链',
         title: '朋友圈',
-        desc: '使用 友链朋友圈 订阅友链最新文章',
+        desc: '订阅友链最新文章',
         button_text: '关于本人',
         button_icon: '',
         button_url: '/apply',
