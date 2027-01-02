@@ -1764,7 +1764,7 @@
                   <input type="text" id="idxBing" placeholder="8-128 位字母数字或连字符" autocomplete="off" />
                   <button class="sgt-btn sgt-btn-sm" id="idxBingGenBtn" type="button" title="生成 32 位 Key 并保存设置">自动生成并保存</button>
                 </div>
-                <small>Bing / Yandex 等：把 <code>&lt;Key&gt;.txt</code> 放到站点根目录，内容就是这串 Key；点「自动生成并保存」会生成并写入设置</small>
+                <small>Bing / Yandex 等：点「自动生成并保存」会生成 Key、写入设置，并自动把 <code>&lt;Key&gt;.txt</code> 写进站点根目录（同机 nginx 静态站自动识别，可用 <code>BLOG_ROOT</code> 指定）；保存设置时也会补写缺失的校验文件</small>
               </div>
             </div>
             <div class="content-switch-row">

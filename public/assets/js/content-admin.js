@@ -100,6 +100,13 @@
     } else {
       parts.push('尚未确定站点地址：请到「友链设置」填写站点域名，或先添加一个 HTTPS 监控');
     }
+    if (d.key_file) {
+      parts.push(
+        d.key_file.ok
+          ? `IndexNow 校验文件已写入：${d.key_file.file}`
+          : `IndexNow 校验文件未写入：${d.key_file.error || '未知原因'}`
+      );
+    }
     if (d.last) {
       if (d.last.ok) {
         parts.push(
@@ -168,7 +175,7 @@
     };
   }
 
-  async function saveIndexConfig(okMsg) {
+  async function saveIndexConfig(kind) {
     const data = await api('/api/admin/index/config', {
       method: 'PUT',
       body: indexConfigBody(),
@@ -176,7 +183,17 @@
     idxSeq += 1; // 丢弃保存前发出的旧 loadIndex 响应，避免回填过期值
     state.idx = data;
     renderIndex();
-    toast(okMsg || '收录设置已保存');
+    const kf = data.key_file || {};
+    if (kind === 'generated') {
+      if (kf.ok) toast(`已生成并保存 IndexNow Key，并自动写入站点根目录：${kf.file}`);
+      else toast(`IndexNow Key 已保存，但校验文件未写入：${kf.error || '未知原因'}`, true);
+    } else if (kind === 'saved') {
+      if (data.config && data.config.bing_key && !kf.ok) {
+        toast(`设置已保存，但 IndexNow 校验文件未写入：${kf.error || '未知原因'}`, true);
+      } else toast('收录设置已保存');
+    } else {
+      toast('收录设置已保存');
+    }
   }
 
   /** 生成 32 位小写十六进制 Key（符合 IndexNow 8-128 位字母数字要求） */
@@ -189,7 +206,7 @@
 
   $('#idxSaveBtn').addEventListener('click', async () => {
     try {
-      await saveIndexConfig();
+      await saveIndexConfig('saved');
     } catch (err) {
       toast(err.message, true);
     }
@@ -199,7 +216,7 @@
     const key = generateIndexNowKey();
     $('#idxBing').value = key;
     try {
-      await saveIndexConfig(`已生成并保存 IndexNow Key，记得把 ${key}.txt 放到站点根目录`);
+      await saveIndexConfig('generated');
     } catch (err) {
       toast(err.message, true);
     }

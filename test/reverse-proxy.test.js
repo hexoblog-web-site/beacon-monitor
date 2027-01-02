@@ -227,3 +227,44 @@ test('scan: 静态站与反代站混合时去重并保留 https', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('siteRoot: 按域名返回 nginx 静态站 root（反代站忽略，www 与非 www 互相兼容）', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-rp-root-'));
+  try {
+    const webroot = path.join(dir, 'wwwroot');
+    fs.mkdirSync(webroot);
+    const conf = path.join(dir, 'conf');
+    fs.mkdirSync(conf);
+    fs.writeFileSync(
+      path.join(conf, 'site.conf'),
+      `
+      server {
+        listen 80;
+        server_name www.example.com;
+        root ${webroot};
+        location / { try_files $uri $uri/ =404; }
+      }
+      server {
+        listen 443 ssl;
+        server_name beacon.example.com;
+        location /.well-known/acme-challenge/ { root ${webroot}; }
+        location / { proxy_pass http://127.0.0.1:8090; }
+      }
+      `
+    );
+    const oldEnv = process.env.NGINX_HOST_DIR;
+    process.env.NGINX_HOST_DIR = conf;
+    try {
+      const rp = require(rpPath);
+      assert.equal(rp.siteRoot('www.example.com'), webroot.replace(/[\\/]+$/, ''));
+      assert.equal(rp.siteRoot('example.com'), webroot.replace(/[\\/]+$/, ''));
+      assert.equal(rp.siteRoot('app.example.com'), null);
+      assert.equal(rp.siteRoot('beacon.example.com'), null);
+    } finally {
+      if (oldEnv === undefined) delete process.env.NGINX_HOST_DIR;
+      else process.env.NGINX_HOST_DIR = oldEnv;
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

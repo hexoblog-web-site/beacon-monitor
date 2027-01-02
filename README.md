@@ -891,6 +891,7 @@ https://status.你的域名/apply
 | `NGINX_HOST_DIR` | 自动探测 | nginx 站点配置目录（install.sh 会写入探测结果；证书巡检也用它发现服务器上的 HTTPS 站点） |
 | `PUBLIC_HOST` | 空 | 统计程序对外访问域名；后台请求的 Host 不是域名（如用 IP 访问）、且站点没有 `www.<根域>` 证书时，用它作为主域名兜底 |
 | `HOST_GATEWAY` | `127.0.0.1` | 探测本机端口时访问的地址，一般不用改 |
+| `BLOG_ROOT` | 从 nginx 自动识别 | 博客静态站根目录；IndexNow 校验文件 `<Key>.txt` 自动写入这里。默认按站点域名在本机 nginx 配置里找 `root`，识别不到时手动指定（如 `/www/wwwroot/htdocs`） |
 | `TRUST_PROXY` | `auto` | 是否信任 `X-Forwarded-For`：`auto` 只信来自本机反代/内网的请求 |
 | `ALLOW_PRIVATE_FETCH` | 空 | 允许访问内网 / 保留地址（内网互推场景才开） |
 | `SITE_TITLE` | `站点服务状态` | 状态页标题（后台也能改，改后以数据库为准） |
@@ -1016,7 +1017,7 @@ https://status.你的域名/apply
 - **第一次扫描**到的存量文章记为「基线」（`baseline=1`），不提交，避免开通当天把历史文章全部推一遍；之后新出现的 URL 才会推送
 - 推送引擎：
   - **百度普通收录**：在百度搜索资源平台 → 普通收录 → API 提交拿到 token 填到后台；按 50 条一批调用 `http://data.zz.baidu.com/urls?site=<站点>&token=<token>`
-  - **IndexNow**（Bing / Yandex 等）：填 8–128 位字母数字 Key，并把 `<Key>.txt`（内容就是 Key）放到站点根目录（例如 Hexo 的 `source/<Key>.txt`）；请求带 `keyLocation` 指向 `https://<站点>/<Key>.txt`。Key 可点输入框旁「自动生成并保存」一键生成 32 位十六进制值并写入设置（仍需把 txt 放到站点根目录）
+  - **IndexNow**（Bing / Yandex 等）：填 8–128 位字母数字 Key，`<Key>.txt`（内容就是 Key）需放在站点根目录，请求带 `keyLocation` 指向 `https://<站点>/<Key>.txt`。同机部署时无需手工放置：保存 Key 或点「自动生成并保存」会按站点域从本机 nginx 静态站配置识别 `root`，自动写入 / 同步 `<Key>.txt`（换 Key 自动删旧文件、清空 Key 一并移除）；识别不到时可在 `.env` 用 `BLOG_ROOT` 直接指定站点根目录
 - 每条 URL 的百度 / IndexNow 提交状态、失败原因都落库，可看列表并「重试待提交 / 失败项」；只配置一个引擎也能用
 - 站点地址直接取「友链设置 → 站点域名」（不再在收录页单独填写），未填写时回退到第一个启用中的 HTTPS 监控；sitemap 可选填，留空默认 `站点域名/sitemap.xml`
 - 记录按站点归属（`index_url.site`）：切换站点后，列表、统计、待提交推送与运营周报只针对当前站点，旧站点记录保留不删也不串台；新站点第一次扫描同样记为基线不提交

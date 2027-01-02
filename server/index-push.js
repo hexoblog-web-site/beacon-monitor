@@ -11,8 +11,11 @@
  * 所有状态落库 index_url，后台可以看每条 URL 的提交结果并手动重试。
  */
 
+const fs = require('fs');
+const path = require('path');
 const { db, getSetting, setSetting } = require('./db');
 const feed = require('./feed');
+const reverseProxy = require('./reverse-proxy');
 const { VERSION } = require('./version');
 
 const HOUR = 3600 * 1000;
@@ -99,6 +102,7 @@ function parseJson(raw) {
 }
 
 function saveConfig(input = {}) {
+  const prevKey = config().bing_key;
   if (input.sitemap !== undefined) {
     const raw = String(input.sitemap || '').trim().slice(0, 500);
     if (raw) {
@@ -127,7 +131,105 @@ function saveConfig(input = {}) {
   if (input.interval_hours !== undefined) {
     setSetting('index_interval_hours', String(clampInt(input.interval_hours, 1, 168, 6)));
   }
-  return config();
+  const out = config();
+  // 保存了 IndexNow Key（或同一次保存里带着 Key）时，自动同步站点根目录的 <Key>.txt
+  if (input.bing_key !== undefined) {
+    const site = resolveSite();
+    if (out.bing_key) out.key_file = ensureKeyFile(out.bing_key, prevKey, site);
+    else {
+      removeKeyFile(prevKey, site);
+      out.key_file = null;
+    }
+  }
+  return out;
+}
+
+// ---------- IndexNow 校验文件（<Key>.txt 自动写入站点根目录） ----------
+
+const KEY_RE = /^[A-Za-z0-9-]{8,128}$/;
+
+/** 站点根目录：优先 .env 的 BLOG_ROOT，否则按站点域名从本机 nginx 静态站配置识别 */
+function keyFileDir(site) {
+  const envDir = String(process.env.BLOG_ROOT || '').trim();
+  if (envDir) return envDir.replace(/\/+$/, '') || '/';
+  if (!site || !site.host) return '';
+  try {
+    return reverseProxy.siteRoot(site.host) || '';
+  } catch {
+    return '';
+  }
+}
+
+function keyFileError(err) {
+  const code = err && err.code ? `${err.code}` : '';
+  return `${code || (err && err.message) || '写入失败'}`;
+}
+
+/** 写入（或纠正）<Key>.txt；换 Key 时清理内容仍是旧 Key 的旧文件 */
+function ensureKeyFile(key, prevKey, site) {
+  if (!KEY_RE.test(String(key || ''))) return null;
+  const dir = keyFileDir(site);
+  if (!dir) {
+    return { ok: false, dir: '', file: '', exists: false, error: '未找到站点根目录（可在 .env 设置 BLOG_ROOT 指定）' };
+  }
+  const file = path.join(dir, `${key}.txt`);
+  try {
+    let current = null;
+    try {
+      current = fs.readFileSync(file, 'utf8');
+    } catch {
+      /* 文件还不存在 */
+    }
+    if (current !== key) {
+      fs.writeFileSync(file, key, { mode: 0o644 });
+      try {
+        // 与站点首页保持同一属主，方便 nginx 读取
+        const st = fs.statSync(path.join(dir, 'index.html'));
+        fs.chownSync(file, st.uid, st.gid);
+      } catch {
+        /* 非 root 或没有 index.html 时忽略 */
+      }
+    }
+    if (prevKey && prevKey !== key && KEY_RE.test(prevKey)) {
+      const old = path.join(dir, `${prevKey}.txt`);
+      try {
+        if (fs.readFileSync(old, 'utf8') === prevKey) fs.unlinkSync(old);
+      } catch {
+        /* 旧文件不存在则忽略 */
+      }
+    }
+    return { ok: true, dir, file, exists: true, error: null };
+  } catch (err) {
+    return { ok: false, dir, file, exists: false, error: keyFileError(err) };
+  }
+}
+
+function removeKeyFile(prevKey, site) {
+  if (!prevKey || !KEY_RE.test(prevKey)) return;
+  const dir = keyFileDir(site);
+  if (!dir) return;
+  const file = path.join(dir, `${prevKey}.txt`);
+  try {
+    if (fs.readFileSync(file, 'utf8') === prevKey) fs.unlinkSync(file);
+  } catch {
+    /* 忽略 */
+  }
+}
+
+/** 当前 Key 的校验文件状态（供后台展示） */
+function keyFileStatus(site) {
+  const cfg = config();
+  if (!cfg.bing_key) return null;
+  const dir = keyFileDir(site);
+  if (!dir) return { ok: false, dir: '', file: '', exists: false, error: '未找到站点根目录（可在 .env 设置 BLOG_ROOT 指定）' };
+  const file = path.join(dir, `${cfg.bing_key}.txt`);
+  let exists = false;
+  try {
+    exists = fs.readFileSync(file, 'utf8') === cfg.bing_key;
+  } catch {
+    /* 未写入 */
+  }
+  return { ok: exists, dir, file, exists, error: exists ? null : '校验文件尚未写入站点根目录' };
 }
 
 /** 站点地址解析顺序：友链设置里的博客主域名（owner_url）→ 第一个启用中的 HTTPS 监控 */
@@ -554,6 +656,7 @@ function overview() {
       bing_fail: Number(agg.bing_fail) || 0,
     },
     last: cfg.last_result,
+    key_file: keyFileStatus(site),
     rows,
   };
 }

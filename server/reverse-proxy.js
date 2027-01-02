@@ -55,6 +55,79 @@ function stripComments(text) {
   return text.replace(/#[^\n]*/g, '');
 }
 
+/** server 块里所有 server_name（小写） */
+function serverNames(block) {
+  const m = block.match(/\bserver_name\s+([^;]+);/);
+  if (!m) return [];
+  return m[1]
+    .trim()
+    .split(/\s+/)
+    .map((s) => s.replace(/^["']|["']$/g, '').toLowerCase())
+    .filter(Boolean);
+}
+
+/** server 块直属的 root / alias（忽略 location / if 等子块里的） */
+function serverLevelRoot(block) {
+  let depth = 0;
+  let flat = '';
+  for (let i = 0; i < block.length; i++) {
+    const ch = block[i];
+    if (ch === '{') depth += 1;
+    else if (ch === '}') depth = Math.max(0, depth - 1);
+    else if (depth === 0) flat += ch;
+  }
+  const m = flat.match(/\b(?:root|alias)\s+([^;]+);/);
+  return m ? m[1].trim() : null;
+}
+
+function normalizeRootDir(raw) {
+  let s = String(raw || '')
+    .trim()
+    .replace(/^["']|["']$/g, '');
+  if (!s || /[$*]/.test(s) || !/^(\/|[A-Za-z]:[\\/])/.test(s)) return null;
+  s = s.replace(/\/+$/, '') || '/';
+  try {
+    return fs.statSync(s).isDirectory() ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+function hostVariants(host) {
+  const h = String(host || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\.$/, '');
+  if (!h) return [];
+  const set = new Set([h]);
+  if (h.startsWith('www.')) set.add(h.slice(4));
+  else set.add(`www.${h}`);
+  return [...set];
+}
+
+/**
+ * 从本机 nginx 静态站配置里找出某域名对应的 root 目录（已存在才返回）。
+ * 用于同机部署时自动写入站点根目录文件（如 IndexNow 校验文件）；反代站不参与。
+ */
+function siteRoot(host) {
+  const wanted = new Set(hostVariants(host));
+  if (!wanted.size) return null;
+  const files = [];
+  for (const root of roots()) collectFiles(root, 0, files);
+  for (const f of files) {
+    const clean = stripComments(f.text);
+    if (!/\b(?:root|alias)\s+/.test(clean) || !/server_name\s+/.test(clean)) continue;
+    for (const block of serverBlocks(clean)) {
+      if (!/\b(?:root|alias)\s+/.test(block) || /\bproxy_pass\b/.test(block)) continue;
+      const names = serverNames(block).map((n) => n.replace(/^\*\./, ''));
+      if (!names.some((n) => wanted.has(n))) continue;
+      const dir = normalizeRootDir(serverLevelRoot(block) || '');
+      if (dir) return dir;
+    }
+  }
+  return null;
+}
+
 function collectFiles(dir, depth, out) {
   if (depth > MAX_DEPTH || out.length >= MAX_FILES) return;
   let entries;
@@ -217,4 +290,4 @@ function scan() {
   return out;
 }
 
-module.exports = { scan, parse, roots, ROOT };
+module.exports = { scan, parse, roots, ROOT, siteRoot };

@@ -9,7 +9,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-index-push-'));
+const KEY_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-blog-root-'));
 process.env.DATA_DIR = TMP_DIR;
+process.env.BLOG_ROOT = KEY_DIR;
 process.env.ALLOW_PRIVATE_FETCH = '1';
 
 let sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -96,6 +98,30 @@ test('IndexNow Key 格式校验', () => {
   assert.throws(() => indexPush.saveConfig({ sitemap: 'ftp://example.com/sitemap.xml' }), /sitemap 地址格式不正确/);
   assert.doesNotThrow(() => indexPush.saveConfig({ bing_key: 'abcd-1234-efgh' }));
   indexPush.saveConfig({ bing_key: '' });
+});
+
+test('IndexNow Key 保存时自动写入站点根目录 <Key>.txt，换 Key 清理旧文件', () => {
+  indexPush.saveConfig({ bing_key: '' });
+  const saved = indexPush.saveConfig({ bing_key: 'key-aaaa-1111' });
+  const fileA = path.join(KEY_DIR, 'key-aaaa-1111.txt');
+  assert.equal(fs.readFileSync(fileA, 'utf8'), 'key-aaaa-1111');
+  assert.equal(saved.key_file.ok, true);
+  assert.equal(saved.key_file.file, fileA);
+  const info = indexPush.overview().key_file;
+  assert.equal(info.ok, true);
+  assert.equal(info.file, fileA);
+
+  // 换 Key：写入新文件并删除旧校验文件
+  indexPush.saveConfig({ bing_key: 'key-bbbb-2222' });
+  const fileB = path.join(KEY_DIR, 'key-bbbb-2222.txt');
+  assert.equal(fs.readFileSync(fileB, 'utf8'), 'key-bbbb-2222');
+  assert.equal(fs.existsSync(fileA), false);
+
+  // 清空 Key：校验文件一并移除
+  const cleared = indexPush.saveConfig({ bing_key: '' });
+  assert.equal(cleared.key_file, null);
+  assert.equal(fs.existsSync(fileB), false);
+  assert.equal(indexPush.overview().key_file, null);
 });
 
 test('首次扫描记为 baseline 不提交；新 URL 自动提交到百度与 IndexNow', async () => {
