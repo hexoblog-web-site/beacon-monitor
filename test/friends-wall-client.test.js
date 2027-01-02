@@ -281,19 +281,10 @@ test('「🎣 钓鱼」：随机友链文章与刷新按钮，可按容器参数
   assert.match(html, /<div class="bf-fishing-card" data-bf-fish-card>[^<]*它是来自友链 <b>甲站<\/b> 的文章：/);
   assert.ok(html.includes('来自友链 <b>甲站</b> 的文章：'));
   assert.ok(html.includes('href="https://a.example.com/p1"'));
-  // 行尾有「全部友链」锚点，指向第一个分组
-  assert.match(html, /<a class="bf-fishing-all" href="#flink-g1" data-bf-all>全部友链<\/a>/);
-  assert.ok(html.indexOf('flink-g1') > html.indexOf('bf-fishing-all'));
   // 文章标题转义输出，不会注入标签
   assert.ok(html.includes('>A&lt;b&gt;篇</a>'));
-
-  // 有分组才显示「全部友链」：所有友链都在小黑屋时不出现
-  const holeOnly = w.buildHtml(
-    { links: [link({ name: '洞底站', site_state: 'down', down_days: 30 })], fishing: payload.fishing },
-    OPTS
-  );
-  assert.ok(holeOnly.includes('bf-fishing'));
-  assert.ok(!holeOnly.includes('bf-fishing-all'));
+  // 行尾「全部友链」是跳博客朋友圈页的普通链接
+  assert.match(html, /<a class="bf-fishing-all" href="\/friends\/" data-bf-all>全部友链<\/a>/);
 
   // 关掉头图时「钓鱼」照常出现；data-no-fishing 时整个区块不渲染
   const plain = w.buildHtml(payload, { ...OPTS, noHero: true });

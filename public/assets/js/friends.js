@@ -1,7 +1,7 @@
 /*!
  * Beacon 友链墙 0.9.0 — 渲染后台里的友链，按「近一年发文数」自动分组；
  * 顶部是安知鱼风头图（渐变标题 + 随机访问 / 申请友链 + 两排头像滚动墙），下面是「🎣 钓鱼」随机友链文章
- * （标题旁有刷新按钮与「全部友链」锚点；点刷新先转圈显示「钓鱼中…」，约 0.65s 后换一篇、换一句开场白），
+ * （标题旁有刷新按钮与「全部友链」入口，后者跳博客的朋友圈页 /friends/；点刷新先转圈显示「钓鱼中…」，约 0.65s 后换一篇、换一句开场白），
  * 再往下是带 emoji 与副文案的分组卡片，页尾是内嵌的申请表单
  *
  * 设计原则：DOM 与主题的友链模板逐字对齐（mint / Butterfly 5.7.2 的 flink.ejs），
@@ -74,6 +74,7 @@
    * 每句都以「它是 / 看了 / 读 / 发现了…」这类动词或判断收尾，后面直接接统一后缀「来自友链 X 的文章：标题」 */
   var FISHING_TITLE = '🎣 钓鱼';
   var FISHING_ALL_TEXT = '全部友链';
+  var FISHING_ALL_HREF = '/friends/';
   var FISHING_LOADING_TEXT = '钓鱼中…';
   var FISHING_DELAY = 650;
   var FISHING_LINES = [
@@ -665,7 +666,7 @@
     );
   }
 
-  function fishingHtml(payload, opts, hasGroups) {
+  function fishingHtml(payload, opts) {
     if (opts.noFishing) return '';
     var list = (payload && payload.fishing) || [];
     if (!list.length) return '';
@@ -675,9 +676,7 @@
       '<h2 class="bf-fishing-title">' + esc(FISHING_TITLE) + '</h2>' +
       '<button type="button" class="bf-fishing-refresh" data-bf-fish title="换一篇" aria-label="换一篇">' +
       REFRESH_ICON + '</button></div>' +
-      (hasGroups === false
-        ? ''
-        : '<a class="bf-fishing-all" href="#flink-g1" data-bf-all>' + esc(FISHING_ALL_TEXT) + '</a>') +
+      '<a class="bf-fishing-all" href="' + esc(FISHING_ALL_HREF) + '" data-bf-all>' + esc(FISHING_ALL_TEXT) + '</a>' +
       '</div>' +
       '<div class="bf-fishing-card" data-bf-fish-card>' + fishText(list[0], FISHING_LINES[0]) + '</div>' +
       '</section>'
@@ -746,10 +745,7 @@
     descOf[wall.roam] = wall.roam_desc || '';
 
     var remaining = opts.limit > 0 ? opts.limit : Infinity;
-    var hasGroups = order.some(function (g) {
-      return (buckets[g] || []).length > 0;
-    });
-    var html = '<div class="flink beacon-flink">' + heroHtml(visible, opts) + fishingHtml(payload, opts, hasGroups);
+    var html = '<div class="flink beacon-flink">' + heroHtml(visible, opts) + fishingHtml(payload, opts);
     var groupIndex = 0;
     order.forEach(function (name) {
       var list = buckets[name] || [];
@@ -894,15 +890,6 @@
             }, FISHING_DELAY);
           });
         }
-        var allBtn = root.querySelector('[data-bf-all]');
-        if (allBtn) {
-          allBtn.addEventListener('click', function (e) {
-            var target = root.querySelector('#flink-g1');
-            if (!target) return;
-            e.preventDefault();
-            target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          });
-        }
         var jumps = root.querySelectorAll('[data-bf-jump]');
         for (var j = 0; j < jumps.length; j += 1) {
           jumps[j].addEventListener('click', function (e) {
@@ -928,7 +915,7 @@
   }
 
   window.BeaconFriends = {
-    version: '0.9.0',
+    version: '0.9.1',
     server: SERVER,
     style: detectTheme(),
     defaultWall: WALL_DEFAULT,
