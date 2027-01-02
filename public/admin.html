@@ -873,6 +873,45 @@
             </div>
           </div>
 
+          <div class="wall-panel wall-hero-panel">
+            <div class="wall-panel-title">头图</div>
+            <div class="wall-bg-row">
+              <div class="wall-bg-thumb" id="wallBgThumb" aria-hidden="true"></div>
+              <div class="wall-bg-meta">
+                <div class="wall-bg-name">背景图片</div>
+                <div class="wall-bg-now" id="wallBgNow">内置默认背景</div>
+              </div>
+              <button class="sgt-btn sgt-btn-sm" id="wallBgEditBtn" type="button">修改图片</button>
+            </div>
+            <div class="wall-hero-grid">
+              <div class="wall-field wall-hero-c2">
+                <label class="wall-label" for="wallHeroKicker">小字</label>
+                <input type="text" id="wallHeroKicker" maxlength="16" placeholder="友情链接" aria-label="头图小字" />
+              </div>
+              <div class="wall-field wall-hero-c4">
+                <label class="wall-label" for="wallHeroTitle">大标题</label>
+                <input type="text" id="wallHeroTitle" maxlength="30" placeholder="与数百名博主无限进步" aria-label="头图大标题" />
+              </div>
+              <div class="wall-field wall-hero-c2">
+                <label class="wall-label" for="wallHeroRandomText">「随机访问」按钮文字</label>
+                <input type="text" id="wallHeroRandomText" maxlength="10" placeholder="随机访问" aria-label="随机访问按钮文字" />
+              </div>
+              <div class="wall-field wall-hero-c2">
+                <label class="wall-label" for="wallHeroApplyText">「申请友链」按钮文字</label>
+                <input type="text" id="wallHeroApplyText" maxlength="10" placeholder="申请友链" aria-label="申请友链按钮文字" />
+              </div>
+              <div class="wall-field wall-hero-c2">
+                <label class="wall-label" for="wallHeroApplyUrl">申请友链按钮链接</label>
+                <input type="text" id="wallHeroApplyUrl" maxlength="300" placeholder="留空 = 页内表单 / 独立申请页" aria-label="申请友链按钮链接" />
+              </div>
+              <label class="wall-switch wall-hero-c6">
+                <input type="checkbox" id="wallHeroAvatars" />
+                <span>显示头像走马灯</span>
+                <span class="wall-switch-hint">关掉后头图只保留标题和两个按钮</span>
+              </label>
+            </div>
+          </div>
+
           <div class="wall-block">
             <div class="wall-block-head">
               <div class="wall-block-title">分组阶梯</div>
@@ -900,53 +939,6 @@
                 <input type="text" id="wallHoleEmoji" maxlength="16" class="wall-emoji" placeholder="图标" aria-label="第 7 档图标" />
                 <input type="text" id="wallHoleName" value="小黑屋" readonly title="小黑屋组名固定" aria-label="第 7 档组名" />
                 <input type="text" id="wallHoleDesc" value="未满天数留在原组并标「失联 N 天」" readonly title="连续失联超过设定天数自动移入小黑屋；未满天数留在原组并标「失联 N 天」" aria-label="第 7 档说明" />
-              </div>
-            </div>
-          </div>
-
-          <div class="wall-panel wall-hero-panel">
-            <div class="wall-panel-title">头图</div>
-            <div class="wall-hero-layout">
-              <div class="wall-hero-side">
-                <div class="wall-bg-row">
-                  <div class="wall-bg-thumb" id="wallBgThumb" aria-hidden="true"></div>
-                  <div class="wall-bg-meta">
-                    <div class="wall-bg-name">背景图片</div>
-                    <div class="wall-bg-now" id="wallBgNow">内置默认背景</div>
-                  </div>
-                  <button class="sgt-btn sgt-btn-sm" id="wallBgEditBtn" type="button">修改图片</button>
-                </div>
-                <label class="wall-switch">
-                  <input type="checkbox" id="wallHeroAvatars" />
-                  <span>显示头像走马灯</span>
-                  <span class="wall-switch-hint">关掉后头图只保留标题和两个按钮</span>
-                </label>
-              </div>
-              <div class="wall-hero-main">
-                <div class="wall-hero-fields">
-                  <div class="wall-field">
-                    <label class="wall-label" for="wallHeroKicker">小字</label>
-                    <input type="text" id="wallHeroKicker" maxlength="16" placeholder="友情链接" aria-label="头图小字" />
-                  </div>
-                  <div class="wall-field">
-                    <label class="wall-label" for="wallHeroTitle">大标题</label>
-                    <input type="text" id="wallHeroTitle" maxlength="30" placeholder="与数百名博主无限进步" aria-label="头图大标题" />
-                  </div>
-                </div>
-                <div class="wall-hero-btns">
-                  <div class="wall-field">
-                    <label class="wall-label" for="wallHeroRandomText">「随机访问」按钮文字</label>
-                    <input type="text" id="wallHeroRandomText" maxlength="10" placeholder="随机访问" aria-label="随机访问按钮文字" />
-                  </div>
-                  <div class="wall-field">
-                    <label class="wall-label" for="wallHeroApplyText">「申请友链」按钮文字</label>
-                    <input type="text" id="wallHeroApplyText" maxlength="10" placeholder="申请友链" aria-label="申请友链按钮文字" />
-                  </div>
-                </div>
-                <div class="wall-field wall-hero-url">
-                  <label class="wall-label" for="wallHeroApplyUrl">申请友链按钮链接</label>
-                  <input type="text" id="wallHeroApplyUrl" maxlength="300" placeholder="留空 = 页内申请表单 / 独立申请页" aria-label="申请友链按钮链接" />
-                </div>
               </div>
             </div>
           </div>
