@@ -1,5 +1,5 @@
 /*!
- * Beacon 友链墙 0.6.0 — 渲染后台里的友链，按「近一年发文数」自动分组；
+ * Beacon 友链墙 0.7.0 — 渲染后台里的友链，按「近一年发文数」自动分组；
  * 顶部是安知鱼风头图（渐变标题 + 随机访问 / 申请友链 + 两排头像滚动墙），每个分组带 emoji 图标
  *
  * 设计原则：DOM 与主题的友链模板逐字对齐（mint / Butterfly 5.7.2 的 flink.ejs），
@@ -11,7 +11,8 @@
  * 上面那一行 beacon.js 会自动发现并渲染。
  *
  * 可选参数：
- *   data-apply              （头图右上角多一个「申请友链」按钮，指向 /apply；关掉头图时退回底部一行）
+ *   data-apply              （头图右上角加「申请友链」按钮，并在友链墙底部渲染申请表单；点按钮滚动到表单）
+ *   data-apply-link         （只加按钮，按钮打开独立的 /apply 页面，不在页内渲染表单）
  *   data-title="..."        头图大标题，默认「与数百名博主无限进步」
  *   data-kicker="..."       头图小字，默认「友情链接」；写 data-kicker=" " 可隐藏
  *   data-no-hero            不要顶部头图（只渲染分组卡片，恢复旧版朴素样式）
@@ -307,10 +308,13 @@
       '.beacon-flink .bf-avatar img{display:block;width:100%;height:100%;object-fit:cover}' +
       '.beacon-flink .bf-avatar-mark{display:grid;place-items:center;width:100%;height:100%;font-size:20px;font-weight:700;color:rgba(42,45,74,.55);' +
       'background-image:linear-gradient(135deg,var(--gen-a,#E9E6FF),var(--gen-b,#DCF5FA))}' +
+      '.beacon-flink .bf-apply{margin:26px 0 0;padding:24px 26px 22px;border-radius:var(--radius-card,16px);' +
+      'background:var(--bg-card,#fff);border:1px solid var(--line,rgba(128,128,128,.14));box-shadow:0 10px 30px rgba(31,41,55,.06);scroll-margin-top:86px}' +
       '@keyframes bf-marquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}' +
       '@media (max-width:689px){.beacon-flink .bf-hero{padding:20px 18px 14px;margin-bottom:22px}' +
       '.beacon-flink .bf-avatars{margin:16px -18px 0;gap:10px}.beacon-flink .bf-avatar{width:46px;height:46px}' +
-      '.beacon-flink .bf-half{gap:10px;padding-right:10px}}' +
+      '.beacon-flink .bf-half{gap:10px;padding-right:10px}' +
+      '.beacon-flink .bf-apply{padding:20px 18px 18px;margin-top:22px}}' +
       '@media (prefers-reduced-motion:reduce){.beacon-flink .bf-avatars-track{animation:none}}';
     var tag = document.createElement('style');
     tag.id = EXTRA_STYLE_ID;
@@ -557,6 +561,14 @@
     if (opts.noHero) return '';
     var title = opts.title || HERO_TITLE_DEFAULT;
     var kicker = opts.kicker || HERO_KICKER_DEFAULT;
+    var inlineApply = opts.apply && !opts.applyLink;
+    var applyBtn = '';
+    if (opts.apply || opts.applyLink) {
+      applyBtn = inlineApply
+        ? '<a class="bf-hero-btn is-primary" href="#bf-apply" data-bf-jump>' + PLANE_ICON + '<span>申请友链</span></a>'
+        : '<a class="bf-hero-btn is-primary" href="' + esc(SERVER) + '/apply" target="_blank" rel="noopener">' +
+          PLANE_ICON + '<span>申请友链</span></a>';
+    }
     var html =
       '<section class="bf-hero">' +
       '<div class="bf-hero-head"><div class="bf-hero-text">' +
@@ -566,11 +578,7 @@
       '<button type="button" class="bf-hero-btn" data-bf-random>' +
       PLANE_ICON +
       '<span>随机访问</span></button>' +
-      (opts.apply
-        ? '<a class="bf-hero-btn is-primary" href="' + esc(SERVER) + '/apply" target="_blank" rel="noopener">' +
-          PLANE_ICON +
-          '<span>申请友链</span></a>'
-        : '') +
+      applyBtn +
       '</div></div>';
     if (links.length) {
       var rowA = [];
@@ -583,12 +591,27 @@
     return html + '</section>';
   }
 
+  /** 页尾申请表单：内嵌 [data-friend-apply]，apply.js 加载后渲染表单，提交走 /api/e/friend-apply 写后台待审队列 */
+  function applyHtml(opts) {
+    if (!(opts.apply && !opts.applyLink)) return '';
+    return (
+      '<section class="bf-apply" id="bf-apply">' +
+      '<div data-friend-apply data-title="申请友链" data-note="先加本站为友链，再提交你的站点信息，审核通过后会出现在这个页面"></div>' +
+      '</section>'
+    );
+  }
+
   /** 生成整面友链墙 HTML（纯函数，方便调试） */
   function buildHtml(payload, opts) {
     var links = (payload && payload.links) || [];
     var wall = normalizeWall(payload && payload.wall);
+    var inlineApply = !!(opts.apply && !opts.applyLink);
     if (!links.length) {
-      return '<div class="flink beacon-flink"><p class="flink-empty">还没有添加友链</p></div>';
+      return (
+        '<div class="flink beacon-flink"><p class="flink-empty">还没有添加友链</p>' +
+        applyHtml(opts) +
+        '</div>'
+      );
     }
 
     var visible = [];
@@ -673,15 +696,34 @@
         '</ul></details>';
     }
 
-    // 头图里已有「申请友链」按钮；只有关掉头图（data-no-hero）时才退回底部那一行
+    // 头图里已有「申请友链」按钮；关掉头图（data-no-hero）时退回底部一行锚点文字
     if (opts.apply && opts.noHero) {
-      html +=
-        '<p class="flink-apply"><a href="' + esc(SERVER) + '/apply" target="_blank" rel="noopener">' +
-        '申请友链</a></p>';
+      html += inlineApply
+        ? '<p class="flink-apply"><a href="#bf-apply" data-bf-jump>申请友链</a></p>'
+        : '<p class="flink-apply"><a href="' + esc(SERVER) + '/apply" target="_blank" rel="noopener">申请友链</a></p>';
     }
+    // 页尾内嵌申请表单（data-apply）
+    html += applyHtml(opts);
 
     html += '</div>';
     return html;
+  }
+
+  /** 按需加载 /e/apply.js（页内 [data-friend-apply] 表单用）；已加载则直接让表单挂载 */
+  function loadApply() {
+    if (window.BeaconApply) {
+      if (window.BeaconApply.reload) window.BeaconApply.reload();
+      return;
+    }
+    if (document.getElementById('beacon-apply-script')) return;
+    var s = document.createElement('script');
+    s.id = 'beacon-apply-script';
+    s.src = SERVER + '/e/apply.js';
+    s.async = true;
+    s.onload = function () {
+      if (window.BeaconApply && window.BeaconApply.reload) window.BeaconApply.reload();
+    };
+    (document.head || document.body).appendChild(s);
   }
 
   function mount(root) {
@@ -691,6 +733,7 @@
     var opts = {
       limit: Number(root.getAttribute('data-limit')) || 0,
       apply: root.hasAttribute('data-apply'),
+      applyLink: root.hasAttribute('data-apply-link'),
       layout: root.getAttribute('data-layout') === 'card' ? 'card' : 'list',
       palette: parsePalette(root.getAttribute('data-palette')),
       title: (root.getAttribute('data-title') || '').trim(),
@@ -721,6 +764,16 @@
             if (href) window.open(href, '_blank', 'noopener');
           });
         }
+        var jumps = root.querySelectorAll('[data-bf-jump]');
+        for (var j = 0; j < jumps.length; j += 1) {
+          jumps[j].addEventListener('click', function (e) {
+            var target = root.querySelector('#bf-apply');
+            if (!target) return;
+            e.preventDefault();
+            target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          });
+        }
+        if (root.querySelector('[data-friend-apply]')) loadApply();
         if (window.lazyLoadInstance && window.lazyLoadInstance.update) window.lazyLoadInstance.update();
       })
       .catch(function () {
@@ -736,7 +789,7 @@
   }
 
   window.BeaconFriends = {
-    version: '0.6.0',
+    version: '0.7.0',
     server: SERVER,
     style: detectTheme(),
     defaultWall: WALL_DEFAULT,

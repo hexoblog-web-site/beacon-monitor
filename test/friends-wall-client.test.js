@@ -78,8 +78,10 @@ test('默认阶梯：按近一年发文数自动分组，组顺序固定，组�
   // 无 RSS 即使 posts_365 很多也进「周游列国中」，组标题带默认 emoji
   assert.ok(body.indexOf('周游列国中') < body.indexOf('无RSS'));
   assert.match(html, /<h2 class="flink-group-title">🌍 周游列国中/);
-  // 申请友链按钮
-  assert.match(html, /href="https:\/\/beacon\.example\.com\/apply"/);
+  // 申请友链按钮：data-apply 默认在页尾内嵌表单，按钮锚定到表单
+  assert.match(html, /href="#bf-apply" data-bf-jump/);
+  assert.match(html, /data-friend-apply/);
+  assert.ok(html.includes('id="bf-apply"'));
 });
 
 test('自定义分组标准：门槛与组名都按接口下发走', () => {
@@ -210,8 +212,11 @@ test('顶部头图：渐变标题、随机访问/申请按钮、两排头像墙�
   assert.match(html, /data-bf-random/);
   assert.match(html, /随机访问/);
   assert.ok(html.indexOf('class="bf-hero-btn is-primary"') > -1);
-  assert.ok(html.indexOf('href="https://beacon.example.com/apply"') > -1);
+  assert.ok(html.indexOf('href="#bf-apply" data-bf-jump') > -1);
   assert.ok(html.indexOf('申请友链') > -1);
+  // 页尾内嵌申请表单（data-apply）
+  assert.ok(html.indexOf('id="bf-apply"') > -1);
+  assert.ok(html.indexOf('data-friend-apply') > -1);
   // 两排头像墙：3 个站 × 每排两份无缝复制
   assert.equal((html.match(/class="bf-avatars-row"/g) || []).length, 2);
   assert.equal((html.match(/class="bf-avatar"/g) || []).length, 6);
@@ -229,6 +234,13 @@ test('顶部头图：渐变标题、随机访问/申请按钮、两排头像墙�
   const plain = w.buildHtml({ links }, { ...OPTS, noHero: true });
   assert.ok(!plain.includes('bf-hero'));
   assert.ok(plain.includes('flink-apply'));
+  assert.ok(plain.includes('href="#bf-apply"'));
+
+  // data-apply-link：只放按钮、打开独立 /apply 页，不在页内渲染表单
+  const ext = w.buildHtml({ links }, { ...OPTS, applyLink: true });
+  assert.ok(ext.indexOf('href="https://beacon.example.com/apply"') > -1);
+  assert.ok(!ext.includes('bf-apply'));
+  assert.ok(!ext.includes('data-friend-apply'));
 
   // 自定义 emoji 跟着分组标准走；小黑屋里的站不进头像墙和随机访问
   const withHole = w.buildHtml(

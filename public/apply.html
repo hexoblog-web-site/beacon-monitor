@@ -154,55 +154,6 @@
   }
   .tips b{color:var(--text);font-weight:500}
 
-  /* ----- 已收录站点 ----- */
-  .links-sec{margin-top:26px}
-  .links-title{display:flex;align-items:baseline;gap:8px;margin:0 0 14px}
-  .links-title h2{margin:0;font-size:16px;font-weight:650}
-  .links-title span{font-size:12.5px;color:var(--muted)}
-  .links{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}
-  .link{
-    position:relative;display:flex;align-items:center;gap:13px;padding:15px 16px;min-width:0;
-    border-radius:16px;border:1px solid var(--line);background:var(--card);
-    text-decoration:none;color:inherit;box-shadow:0 1px 2px rgba(15,23,42,.02),
-      0 6px 18px rgba(15,23,42,.04);transition:border-color .18s,transform .12s,box-shadow .18s;
-  }
-  .link:hover{
-    border-color:rgba(24,169,153,.45);transform:translateY(-2px);
-    box-shadow:0 10px 24px rgba(15,23,42,.08);
-  }
-  .link-avatar{
-    width:52px;height:52px;flex:none;border-radius:13px;overflow:hidden;
-    display:grid;place-items:center;font-style:normal;font-size:19px;font-weight:700;color:#fff;
-    background:#94a3b8;
-  }
-  .link-avatar img{width:100%;height:100%;object-fit:cover;display:block}
-  .link-body{flex:1;min-width:0}
-  .link-name{display:block;font-size:15px;font-weight:700;line-height:1.4;
-    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .link-meta{display:flex;align-items:center;gap:6px;min-width:0;margin-top:1px}
-  .link-host{display:block;flex:1;min-width:0;margin-top:0;font-size:12px;color:var(--muted);
-    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .link-flag{
-    flex:none;padding:1px 6px;border-radius:6px;font-size:11px;line-height:1.5;
-    color:#7b8698;background:rgba(148,163,184,.14);border:1px solid rgba(148,163,184,.22);
-    white-space:nowrap;
-  }
-  .link-desc{display:block;margin-top:2px;font-size:12.5px;color:var(--muted);line-height:1.5;
-    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .link-dot{
-    position:absolute;top:14px;right:14px;width:7px;height:7px;border-radius:50%;
-    background:#2bb3a3;box-shadow:0 0 0 3px rgba(43,179,163,.16);
-  }
-  .link.is-unknown .link-dot{background:#c3ccd8;box-shadow:0 0 0 3px rgba(195,204,216,.18)}
-  .link.is-down{opacity:.74}
-  .link.is-down:hover{opacity:1}
-  .link.is-down .link-avatar{filter:grayscale(1);opacity:.8}
-  .link.is-down .link-dot{background:#a3adbb;box-shadow:0 0 0 3px rgba(148,163,184,.18)}
-  .link.is-down .link-name{color:var(--muted)}
-  .empty{
-    grid-column:1/-1;padding:20px;text-align:center;font-size:12.5px;color:var(--muted);
-    border:1px dashed var(--line);border-radius:14px;
-  }
   .foot{margin-top:26px;text-align:center;font-size:12px;color:var(--muted)}
   /* ----- 樱花飘落 ----- */
   .sakura{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:40}
@@ -221,7 +172,6 @@
     .copy-all{width:100%;justify-content:center}
     .assets,.apply-card{padding-left:18px;padding-right:18px}
     .apply-card{padding-top:20px}
-    .links{grid-template-columns:minmax(0,1fr)}
   }
 </style>
 </head>
@@ -282,14 +232,6 @@
       </section>
     </main>
   </div>
-
-  <section class="links-sec">
-    <div class="links-title">
-      <h2>已经收录的站点</h2>
-      <span id="linksCount"></span>
-    </div>
-    <div class="links" id="links"></div>
-  </section>
 
   <p class="foot">由 Beacon Monitor 提供</p>
 </div>
@@ -464,51 +406,6 @@
     document.getElementById('assetsCard').hidden = false;
   }
 
-  function renderLinks(links) {
-    var box = document.getElementById('links');
-    var count = document.getElementById('linksCount');
-    if (!links.length) {
-      box.innerHTML = '<div class="empty">还没有收录任何站点</div>';
-      return;
-    }
-    var downCount = links.filter(function (l) { return l.site_state === 'down'; }).length;
-    count.textContent = links.length + ' 个' + (downCount ? ' · ' + downCount + ' 个暂时无法访问' : '');
-    box.innerHTML = links.map(function (l) {
-      var name = l.name || l.url || '未命名';
-      var avatar = l.avatar
-        ? '<span class="link-avatar"><img src="' + esc(l.avatar) + '" alt="" loading="lazy" referrerpolicy="no-referrer"></span>'
-        : '<i class="link-avatar" style="background:linear-gradient(135deg,hsl(' + hueOf(name) + ',55%,58%),hsl(' +
-          ((hueOf(name) + 40) % 360) + ',60%,62%))">' + esc(String(name).slice(0, 1)) + '</i>';
-      var state = l.site_state === 'down' ? 'down' : (l.site_state === 'ok' ? 'ok' : 'unknown');
-      var stateText = state === 'down' ? '暂时无法访问' : (state === 'ok' ? '运行正常' : '暂未检测');
-      return '<a class="link' + (state === 'down' ? ' is-down' : state === 'unknown' ? ' is-unknown' : '') + '" href="' + esc(l.url) + '" target="_blank" rel="noopener">' +
-        avatar +
-        '<span class="link-body">' +
-        '<strong class="link-name">' + esc(l.name) + '</strong>' +
-        '<span class="link-meta">' +
-        '<span class="link-host">' + esc(hostOf(l.url)) + '</span>' +
-        (state === 'down' ? '<span class="link-flag">暂时无法访问</span>' : '') +
-        '</span>' +
-        (l.desc ? '<span class="link-desc">' + esc(l.desc) + '</span>' : '') +
-        '</span>' +
-        '<span class="link-dot" role="img" aria-label="' + stateText + '" title="' + stateText + '"></span>' +
-        '</a>';
-    }).join('');
-    box.querySelectorAll('.link-avatar img').forEach(function (img) {
-      img.addEventListener('error', function () {
-        var wrap = img.parentNode;
-        var card = wrap.closest('.link');
-        var name = card ? (card.querySelector('.link-name') || {}).textContent : '?';
-        var i = document.createElement('i');
-        i.className = 'link-avatar';
-        i.style.background = 'linear-gradient(135deg,hsl(' + hueOf(name) + ',55%,58%),hsl(' +
-          ((hueOf(name) + 40) % 360) + ',60%,62%))';
-        i.textContent = String(name || '?').slice(0, 1);
-        wrap.replaceWith(i);
-      });
-    });
-  }
-
   fetch('/api/e/friends.json', { credentials: 'omit', cache: 'no-store' })
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (data) {
@@ -526,7 +423,6 @@
       }
       renderHero();
       renderAssets();
-      renderLinks(data.links || []);
     })
     .catch(function () {});
 })();
