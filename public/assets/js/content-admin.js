@@ -153,20 +153,46 @@
       .join('');
   }
 
+  function indexConfigBody() {
+    return {
+      sitemap: $('#idxSitemap').value.trim(),
+      baidu_token: $('#idxBaidu').value.trim(),
+      bing_key: $('#idxBing').value.trim(),
+      auto: $('#idxAuto').checked,
+      interval_hours: Number($('#idxInterval').value) || 6,
+    };
+  }
+
+  async function saveIndexConfig(okMsg) {
+    state.idx = await api('/api/admin/index/config', {
+      method: 'PUT',
+      body: indexConfigBody(),
+    });
+    renderIndex();
+    toast(okMsg || '收录设置已保存');
+  }
+
+  /** 生成 32 位小写十六进制 Key（符合 IndexNow 8-128 位字母数字要求） */
+  function generateIndexNowKey() {
+    const bytes = new Uint8Array(16);
+    if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes);
+    else for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
   $('#idxSaveBtn').addEventListener('click', async () => {
     try {
-      state.idx = await api('/api/admin/index/config', {
-        method: 'PUT',
-        body: {
-          sitemap: $('#idxSitemap').value.trim(),
-          baidu_token: $('#idxBaidu').value.trim(),
-          bing_key: $('#idxBing').value.trim(),
-          auto: $('#idxAuto').checked,
-          interval_hours: Number($('#idxInterval').value) || 6,
-        },
-      });
-      renderIndex();
-      toast('收录设置已保存');
+      await saveIndexConfig();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  $('#idxBingGenBtn').addEventListener('click', async () => {
+    const key = generateIndexNowKey();
+    $('#idxBing').value = key;
+    try {
+      await saveIndexConfig(`已生成并保存 IndexNow Key，记得把 ${key}.txt 放到站点根目录`);
     } catch (err) {
       toast(err.message, true);
     }

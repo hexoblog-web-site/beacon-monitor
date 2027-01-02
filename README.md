@@ -1016,7 +1016,7 @@ https://status.你的域名/apply
 - **第一次扫描**到的存量文章记为「基线」（`baseline=1`），不提交，避免开通当天把历史文章全部推一遍；之后新出现的 URL 才会推送
 - 推送引擎：
   - **百度普通收录**：在百度搜索资源平台 → 普通收录 → API 提交拿到 token 填到后台；按 50 条一批调用 `http://data.zz.baidu.com/urls?site=<站点>&token=<token>`
-  - **IndexNow**（Bing / Yandex 等）：填 8–128 位字母数字 Key，并把 `<Key>.txt`（内容就是 Key）放到站点根目录（例如 Hexo 的 `source/<Key>.txt`）；请求带 `keyLocation` 指向 `https://<站点>/<Key>.txt`
+  - **IndexNow**（Bing / Yandex 等）：填 8–128 位字母数字 Key，并把 `<Key>.txt`（内容就是 Key）放到站点根目录（例如 Hexo 的 `source/<Key>.txt`）；请求带 `keyLocation` 指向 `https://<站点>/<Key>.txt`。Key 可点输入框旁「自动生成并保存」一键生成 32 位十六进制值并写入设置（仍需把 txt 放到站点根目录）
 - 每条 URL 的百度 / IndexNow 提交状态、失败原因都落库，可看列表并「重试待提交 / 失败项」；只配置一个引擎也能用
 - 站点地址直接取「友链设置 → 站点域名」（不再在收录页单独填写），未填写时回退到第一个启用中的 HTTPS 监控；sitemap 可选填，留空默认 `站点域名/sitemap.xml`
 - 记录按站点归属（`index_url.site`）：切换站点后，列表、统计、待提交推送与运营周报只针对当前站点，旧站点记录保留不删也不串台；新站点第一次扫描同样记为基线不提交
