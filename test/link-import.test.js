@@ -266,3 +266,136 @@ test('公开友链只暴露在线/失联状态，不外泄运维字段', () => {
   db.prepare('UPDATE friend_link SET site_state = NULL WHERE id = ?').run(okId);
   assert.equal(friends.publicLinks().find((l) => l.url === 'https://ok.example.com').site_state, '');
 });
+
+test('parseLinkYml: 冒号后无空格 / 纯标量列表行不会死循环', () => {
+  // 这些写法以前会让 parseList 原地打转（不推进行号），直接卡死进程
+  const cases = [
+    '- name:Z\n  link:https://z.example.com',
+    '- link:https://loose.example.com',
+    '-   name: 宽松缩进\n    link: https://loose2.example.com',
+    '- 普通字符串\n- 另一条',
+    '- name: 正常\n  link: https://normal.example.com\n- 裸字符串',
+    '- -\n- :\n- name:/n  link:',
+  ];
+  for (const text of cases) {
+    const out = parseLinkYml(text);
+    assert.ok(Array.isArray(out));
+  }
+  const normal = parseLinkYml(cases[4]);
+  assert.equal(normal.length, 1);
+  assert.equal(normal[0].url, 'https://normal.example.com');
+  const loose = parseLinkYml(cases[2]);
+  assert.equal(loose.length, 1);
+  assert.equal(loose[0].url, 'https://loose2.example.com');
+  assert.equal(loose[0].name, '宽松缩进');
+});
+
+test('importLinks: 输入守卫（空内容、无有效友链、超大文本、超量条目）', () => {
+  assert.throws(() => friends.importLinks(null), /内容为空/);
+  assert.throws(() => friends.importLinks('   '), /内容为空/);
+  assert.throws(() => friends.importLinks('foo: bar'), /没有解析到有效友链/);
+  assert.throws(() => friends.importLinks('- name: 没有链接\n  descr: x'), /没有解析到有效友链/);
+  assert.throws(
+    () => friends.importLinks('- name: X\n  link: https://x.example.com\n' + ' '.repeat(512 * 1024)),
+    /512 KB/
+  );
+  const many = Array.from({ length: 2001 }, (_, i) => `- name: N${i}\n  link: https://many${i}.example.com`).join('\n');
+  assert.throws(() => friends.importLinks(many), /2000/);
+});
+
+test('importLinks: 整批事务化，数据库异常时整批回滚', () => {
+  const { db } = require('../server/db');
+  db.exec(
+    "CREATE TRIGGER test_fail_import BEFORE INSERT ON friend_link " +
+      "WHEN NEW.url = 'https://tx-boom.example.com' BEGIN SELECT RAISE(ABORT, 'boom trigger'); END;"
+  );
+  try {
+    assert.throws(
+      () =>
+        friends.importLinks(
+          '- name: 事务A\n  link: https://tx-a.example.com\n- name: 事务Boom\n  link: https://tx-boom.example.com\n',
+          { approve: true }
+        ),
+      /boom trigger/
+    );
+    // 前面的 A 也必须随事务回滚，不留半截数据
+    const left = db.prepare("SELECT COUNT(*) AS n FROM friend_link WHERE url LIKE 'https://tx-%'").get().n;
+    assert.equal(left, 0);
+  } finally {
+    db.exec('DROP TRIGGER IF EXISTS test_fail_import');
+  }
+
+  // 故障排除后同一批可完整导入并持久化到 friend_link
+  const r = friends.importLinks(
+    '- name: 事务A\n  link: https://tx-a.example.com\n- name: 事务B\n  link: https://tx-b.example.com\n',
+    { approve: true }
+  );
+  assert.equal(r.imported, 2);
+  assert.equal(r.failed, 0);
+  const rows = db.prepare("SELECT name, status FROM friend_link WHERE url LIKE 'https://tx-%' ORDER BY url").all();
+  assert.equal(rows.length, 2);
+  assert.ok(rows.every((x) => x.status === 'approved'));
+});
+
+test('importLinks: 500 条批量导入全部落库，重复导入不覆盖原数据', () => {
+  const { db } = require('../server/db');
+  const yml = Array.from(
+    { length: 500 },
+    (_, i) => `- class_name: 批量\n  link_list:\n    - name: 批量${i}\n      link: https://bulk${i}.example.com\n      descr: 第${i}条`
+  ).join('\n');
+  const start = Date.now();
+  const r = friends.importLinks(yml, { approve: true });
+  const elapsed = Date.now() - start;
+  assert.equal(r.total, 500);
+  assert.equal(r.imported, 500);
+  assert.equal(r.failed, 0);
+  assert.ok(elapsed < 3000, `500 条事务导入耗时 ${elapsed}ms，应远小于 3 秒`);
+
+  const count = db.prepare("SELECT COUNT(*) AS n FROM friend_link WHERE url LIKE 'https://bulk%.example.com'").get().n;
+  assert.equal(count, 500);
+
+  // 修改其中一条后再导入同名文件：已存在的全部跳过，不覆盖站长改过的内容
+  const first = friends.listLinks('approved').find((l) => l.url === 'https://bulk0.example.com');
+  friends.updateLink(first.id, { name: '站长改过的名字' });
+  const again = friends.importLinks(yml, { approve: true });
+  assert.equal(again.imported, 0);
+  assert.equal(again.skipped, 500);
+  const after = friends.listLinks('approved').find((l) => l.url === 'https://bulk0.example.com');
+  assert.equal(after.name, '站长改过的名字');
+});
+
+test('review: 审核结果落库，未传 note 保留原备注，删友链级联清理文章', () => {
+  const { db } = require('../server/db');
+  const imported = friends.importLinks('- name: 审批站\n  link: https://review.example.com\n', { approve: false });
+  assert.equal(imported.imported, 1);
+  const link = friends.listLinks('pending').find((l) => l.url === 'https://review.example.com');
+  assert.equal(link.status, 'pending');
+  friends.updateLink(link.id, { note: '这是原备注' });
+
+  const approved = friends.review(link.id, 'approved');
+  assert.equal(approved.status, 'approved');
+  assert.equal(approved.note, '这是原备注');
+  assert.ok(approved.reviewed_at);
+  // 直接查库确认状态已持久化
+  const raw = db.prepare('SELECT status, note FROM friend_link WHERE id = ?').get(link.id);
+  assert.equal(raw.status, 'approved');
+  assert.equal(raw.note, '这是原备注');
+
+  // 显式传空字符串表示清空备注
+  const cleared = friends.review(link.id, 'approved', '');
+  assert.equal(cleared.note, null);
+  // 非法状态与不存在的 id 给出明确错误
+  assert.throws(() => friends.review(link.id, 'whatever'), /状态不合法/);
+  assert.throws(() => friends.review(99999999, 'approved'), /友链不存在/);
+
+  // 审核通过数据进入公开接口；删除友链时其文章按外键级联删除
+  db.prepare('INSERT INTO friend_post (link_id, title, url, fetched_at) VALUES (?, ?, ?, ?)').run(
+    link.id,
+    '文章标题',
+    'https://review.example.com/post-1',
+    Date.now()
+  );
+  assert.ok(friends.publicLinks().some((l) => l.url === 'https://review.example.com'));
+  assert.equal(friends.deleteLink(link.id), true);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM friend_post WHERE link_id = ?').get(link.id).n, 0);
+});

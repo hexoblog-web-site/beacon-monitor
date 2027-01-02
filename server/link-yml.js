@@ -129,10 +129,13 @@ function tokenize(text) {
     if (/^(---|\.\.\.)$/.test(content)) continue;
     if (content === '-' || content.startsWith('- ')) {
       const rest = content.slice(1).trim();
-      // 「- key: value」拆成「-」+ 缩进 2 空格的映射行，交给统一的映射解析
+      // 「- key: value」拆成「-」+ 映射行，交给统一的映射解析；
+      // 映射行缩进按「短横线 + 实际空格数」计算，保证后续同列字段（-   name: /     link:）能对齐
       if (rest && splitKeyValue(rest)) {
+        const afterDash = content.slice(1);
+        const lead = afterDash.length - afterDash.replace(/^ +/, '').length;
         out.push({ indent, content: '-', line: n + 1 });
-        out.push({ indent: indent + 2, content: rest, line: n + 1 });
+        out.push({ indent: indent + 1 + lead, content: rest, line: n + 1 });
         continue;
       }
     }
@@ -165,7 +168,10 @@ function parseList(lines, i, indent, depth) {
       if (kv) {
         // 兜底：未拆分的「- key: value」按单项映射处理，后续更深缩进的键并入同一项
         const obj = Object.create(null);
-        obj[kv.key] = kv.value === '' ? null : parseScalar(kv.value);
+        if (kv.key !== '__proto__' && kv.key !== 'prototype' && kv.key !== 'constructor') {
+          obj[kv.key] = kv.value === '' ? null : parseScalar(kv.value);
+        }
+        i += 1; // 必须先推进行号，避免异常行导致死循环
         if (i < lines.length && lines[i].indent > indent) {
           const r = parseMap(lines, i, lines[i].indent, depth + 1);
           if (r.value && typeof r.value === 'object') Object.assign(obj, r.value);
@@ -174,6 +180,7 @@ function parseList(lines, i, indent, depth) {
         arr.push(obj);
       } else {
         arr.push(parseScalar(rest));
+        i += 1;
       }
       continue;
     }

@@ -5,6 +5,13 @@
  *
  * 一条链：提交申请 → 站长审核 → 进友链库 → 自动发现 RSS → 定时抓文章 → 前台渲染。
  * 数据仍然只存在这台机器上，不对外共享。
+ *
+ * 存储模型（SQLite）：
+ *   - friend_link：所有友链（后台导入、公开申请、人工新增）的唯一持久化表，
+ *     用 status（pending / approved / rejected）区分审核状态；导入的 link.yml 原文不落库，
+ *     只保存拆分后的结构化条目，URL 唯一去重，重复导入自动跳过。
+ *   - friend_post：审核通过友链的 RSS 文章，外键级联到 friend_link。
+ *   - friend_link_update：已存在友链的资料更新申请，站长确认后才合并进 friend_link。
  */
 
 const crypto = require('crypto');
@@ -232,19 +239,23 @@ function myHost() {
 
 // ---------- 友链 CRUD ----------
 
-let listAllStmt, listByStatus, getStmt, getByUrlStmt;
+let listByStatusStmt, listAllStmt, getStmt, getByUrlStmt, insertLinkStmt;
 function prepareFriendStmts() {
-listAllStmt = db.prepare(
-  'SELECT * FROM friend_link WHERE status = ? ORDER BY created_at DESC'
-);
-listByStatus = db.prepare('SELECT * FROM friend_link ORDER BY created_at DESC');
-getStmt = db.prepare('SELECT * FROM friend_link WHERE id = ?');
-getByUrlStmt = db.prepare('SELECT * FROM friend_link WHERE url = ?');
+  listByStatusStmt = db.prepare('SELECT * FROM friend_link WHERE status = ? ORDER BY created_at DESC');
+  listAllStmt = db.prepare('SELECT * FROM friend_link ORDER BY created_at DESC');
+  getStmt = db.prepare('SELECT * FROM friend_link WHERE id = ?');
+  getByUrlStmt = db.prepare('SELECT * FROM friend_link WHERE url = ?');
+  insertLinkStmt = db.prepare(
+    `INSERT INTO friend_link
+       (name, url, avatar, desc, email, rss, group_name, siteshot, tag, color, status, note, created_at, reviewed_at)
+     VALUES
+       (@name, @url, @avatar, @desc, @email, @rss, @group_name, @siteshot, @tag, @color, @status, @note, @created_at, @reviewed_at)`
+  );
 }
 
 function listLinks(status) {
-  if (status && STATUSES.includes(status)) return listAllStmt.all(status);
-  return listByStatus.all();
+  if (status && STATUSES.includes(status)) return listByStatusStmt.all(status);
+  return listAllStmt.all();
 }
 
 function getLink(id) {
@@ -331,63 +342,84 @@ function createLink(input, { overwrite = false } = {}) {
     reviewed_at: input.status === 'approved' ? Date.now() : null,
   };
 
-  const info = db
-    .prepare(
-      `INSERT INTO friend_link
-         (name, url, avatar, desc, email, rss, group_name, siteshot, tag, color, status, note, created_at, reviewed_at)
-       VALUES
-         (@name, @url, @avatar, @desc, @email, @rss, @group_name, @siteshot, @tag, @color, @status, @note, @created_at, @reviewed_at)`
-    )
-    .run(row);
+  const info = insertLinkStmt.run(row);
 
   return getLink(info.lastInsertRowid);
 }
 
+const IMPORT_MAX_TEXT = 512 * 1024;
+const IMPORT_MAX_ITEMS = 2000;
+const IMPORT_MAX_ERRORS = 20;
+
+function isSqliteError(err) {
+  return Boolean(err && typeof err.code === 'string' && err.code.startsWith('SQLITE'));
+}
+
 /**
- * 批量导入 link.yml：解析文本 → 校验 URL → 自动去重（已存在或文件内重复的跳过）→ 写入。
- * approve=true 直接通过审核，否则进入待审核队列。返回导入统计与失败明细。
+ * 批量导入 link.yml：解析文本 → 校验 URL → 自动去重（已存在或文件内重复的跳过）→ 写入数据库。
+ * approve=true 直接通过审核（status=approved），否则进入待审核队列（status=pending）。
+ *
+ * 整批导入在一个事务内完成：
+ *   - 单条业务错误（地址不合法等）记入 failed 明细，不影响其它条目；
+ *   - 数据库级异常（磁盘/约束/触发器）整批回滚并抛出，避免出现半截导入；
+ *   - 已存在的 URL 由唯一索引 + 查重跳过，不会覆盖原友链数据。
  */
 function importLinks(text, { approve = false } = {}) {
+  if (typeof text !== 'string') throw new Error('内容为空，请粘贴 link.yml 内容或选择文件');
+  if (text.length > IMPORT_MAX_TEXT) throw new Error('内容太大，最大支持 512 KB');
   const items = parseLinkYml(text);
-  if (items.length > 2000) throw new Error('一次最多导入 2000 条友链，请拆分文件后重试');
+  if (!items.length) throw new Error('没有解析到有效友链（每条至少需要 name 和 link）');
+  if (items.length > IMPORT_MAX_ITEMS) {
+    throw new Error(`一次最多导入 ${IMPORT_MAX_ITEMS} 条友链，请拆分文件后重试`);
+  }
 
   const result = { total: items.length, imported: 0, skipped: 0, failed: 0, errors: [] };
   const seen = new Set();
   const status = approve ? 'approved' : 'pending';
 
-  for (const item of items) {
-    if (seen.has(item.url)) {
-      result.skipped += 1;
-      continue;
-    }
-    seen.add(item.url);
-    try {
-      createLink(
-        {
-          name: item.name,
-          url: item.url,
-          avatar: item.avatar,
-          desc: item.desc,
-          group_name: item.group,
-          siteshot: item.siteshot,
-          tag: item.tag,
-          color: item.color,
-          status,
-        },
-        { overwrite: false }
-      );
-      result.imported += 1;
-    } catch (err) {
-      if (err.code === 'DUPLICATE') {
+  const runImport = db.transaction(() => {
+    for (const item of items) {
+      if (seen.has(item.url)) {
         result.skipped += 1;
-      } else {
-        result.failed += 1;
-        if (result.errors.length < 20) {
-          result.errors.push({ name: item.name || '', url: item.url || '', error: err.message });
+        continue;
+      }
+      seen.add(item.url);
+      try {
+        createLink(
+          {
+            name: item.name,
+            url: item.url,
+            avatar: item.avatar,
+            desc: item.desc,
+            group_name: item.group,
+            siteshot: item.siteshot,
+            tag: item.tag,
+            color: item.color,
+            status,
+          },
+          { overwrite: false }
+        );
+        result.imported += 1;
+      } catch (err) {
+        if (err && err.code === 'DUPLICATE') {
+          result.skipped += 1;
+        } else if (isSqliteError(err)) {
+          // 数据库异常不能当成普通条目失败吞掉：抛出后事务整体回滚
+          throw err;
+        } else {
+          result.failed += 1;
+          if (result.errors.length < IMPORT_MAX_ERRORS) {
+            result.errors.push({
+              name: item.name || '',
+              url: item.url || '',
+              error: (err && err.message) || '导入失败',
+            });
+          }
         }
       }
     }
-  }
+  });
+  runImport();
   return result;
 }
 
@@ -602,9 +634,11 @@ function review(id, status, note) {
   const link = getLink(id);
   if (!link) throw new Error('友链不存在');
 
+  // 不传 note（undefined / null）时保留原备注；传空字符串表示清空
+  const nextNote = note == null ? link.note || null : cleanStr(note, 200) || null;
   db.prepare(
     'UPDATE friend_link SET status = ?, note = ?, reviewed_at = ? WHERE id = ?'
-  ).run(status, cleanStr(note, 200) || null, Date.now(), Number(id));
+  ).run(status, nextNote, Date.now(), Number(id));
 
   return getLink(id);
 }

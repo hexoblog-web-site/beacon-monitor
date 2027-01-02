@@ -300,7 +300,7 @@ router.post('/api/admin/friends', requireAdmin, (req, res) => {
 });
 
 router.post('/api/admin/friends/import', requireAdmin, (req, res) => {
-  const body = req.body || {};
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
   const content = typeof body.content === 'string' ? body.content : '';
   if (!content.trim()) return res.status(400).json({ error: '请粘贴 link.yml 内容或选择文件' });
   if (content.length > 512 * 1024) return res.status(413).json({ error: '内容太大，最大支持 512 KB' });
@@ -308,7 +308,12 @@ router.post('/api/admin/friends/import', requireAdmin, (req, res) => {
   try {
     res.json(friends.importLinks(content, { approve }));
   } catch (err) {
-    res.status(400).json({ error: err.message || '解析失败' });
+    // 数据库级异常：整批事务已回滚，按服务端错误返回，不把底层错误细节暴露给前端
+    if (err && typeof err.code === 'string' && err.code.startsWith('SQLITE')) {
+      console.error('[friends] 批量导入写库失败，已整批回滚:', err);
+      return res.status(500).json({ error: '导入失败：数据库写入异常，本次未导入任何数据' });
+    }
+    res.status(400).json({ error: (err && err.message) || '解析失败' });
   }
 });
 
