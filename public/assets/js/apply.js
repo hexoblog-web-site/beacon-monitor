@@ -1,5 +1,5 @@
 /*!
- * Beacon 友链申请 0.4.0 — 在博客里嵌一个申请表单
+ * Beacon 友链申请 0.5.0 — 在博客里嵌一个申请表单
  *
  * 两种用法，二选一：
  *   1) 嵌进现有页面：<div data-friend-apply></div>  然后，e.js 会自动加载本文件
@@ -9,6 +9,8 @@
  *   data-title="申请友链"          表单标题，留空则不显示
  *   data-note="先加我，再加你"      标题下面的一行说明
  *   data-required-email            强制要求填邮箱
+ * 网址栏填域名（或粘贴链接）后会自动检索站点信息（名称 / 头像 / RSS / 简介）并填表：
+ * 输入停顿约 0.9 秒、失焦、回车，或点「自动检索」都会触发；用户自己填过的字段不覆盖。
  * 样式全部带 bma- 前缀，颜色跟随主题，不污染博客样式
  */
 (function () {
@@ -37,18 +39,18 @@
 
   var FIELDS = [
     {
+      name: 'url',
+      label: '网址',
+      placeholder: '填域名即可，如 example.com',
+      type: 'text',
+      maxlength: 200,
+      required: true,
+    },
+    {
       name: 'name',
       label: '名称',
       placeholder: '网站名称',
       maxlength: 40,
-      required: true,
-    },
-    {
-      name: 'url',
-      label: '网址',
-      placeholder: 'https://',
-      type: 'url',
-      maxlength: 200,
       required: true,
     },
     {
@@ -131,6 +133,25 @@
     if (!s) return '';
     if (/^https?:\/\//i.test(s)) return s;
     if (/^[\w-]+(?:\.[\w-]+)+(?::\d+)?(?:[/?#].*)?$/i.test(s)) return 'https://' + s;
+    return s;
+  }
+
+  /** 网址栏的值是否像一个可检索的站点域名；返回补全协议后的地址，否则返回空串 */
+  function domainLookupUrl(raw) {
+    var s = normalizeUrlText(String(raw == null ? '' : raw).trim()).replace(/\s+/g, '');
+    if (!/^https?:\/\//i.test(s)) return '';
+    var u;
+    try {
+      u = new URL(s);
+    } catch (e) {
+      return '';
+    }
+    if (!u.hostname) return '';
+    var host = u.hostname;
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return s;
+    if (host.indexOf('.') === -1) return '';
+    var tld = host.split('.').pop();
+    if (!/^[a-z]{2,}$/i.test(tld) && !/^xn--[a-z0-9-]+$/i.test(tld)) return '';
     return s;
   }
 
@@ -243,8 +264,19 @@
       'box-shadow:0 0 0 3px color-mix(in srgb,var(--brand,#18a999) 16%,transparent);' +
       'background:var(--bg-card,#fff)}' +
       '.bma-row input::placeholder{color:rgba(128,128,128,.62)}' +
+      '.bma-url-row{display:flex;align-items:stretch;gap:8px;min-width:0}' +
+      '.bma-row .bma-url-row input{flex:1;min-width:0;width:auto}' +
+      '.bma-url-btn{flex:none;height:42px;padding:0 13px;border-radius:10px;' +
+      'border:1px solid color-mix(in srgb,var(--brand,#18a999) 45%,transparent);' +
+      'background:color-mix(in srgb,var(--brand,#18a999) 9%,transparent);' +
+      'color:var(--brand,#18a999);font:inherit;font-size:12.5px;font-weight:600;line-height:1;' +
+      'white-space:nowrap;cursor:pointer;transition:background .18s,border-color .18s,opacity .18s}' +
+      '.bma-url-btn:hover{background:color-mix(in srgb,var(--brand,#18a999) 16%,transparent)}' +
+      '.bma-url-btn[disabled]{opacity:.55;cursor:default}' +
       '.bma-autofill{display:block;margin-top:6px;font-size:12px;line-height:1.55;' +
       'color:var(--brand,#18a999);min-height:1em}' +
+      '.bma-autofill.is-loading{color:var(--text-muted,rgba(128,128,128,.85))}' +
+      '.bma-autofill.is-error{color:#dc2626}' +
       '.bma-paste{margin-top:4px}' +
       '.bma-paste label{display:block;margin:0 0 7px;font-size:12.5px;line-height:1.6;' +
       'color:var(--text-muted,rgba(128,128,128,.9))}' +
@@ -303,6 +335,14 @@
         '" autocomplete="off"' +
         (required ? ' required' : '') +
         '>';
+      var field =
+        f.name === 'url'
+          ? '<div class="bma-url-row">' +
+            input +
+            '<button type="button" class="bma-url-btn" data-bma-fetch>自动检索</button>' +
+            '</div>' +
+            '<span class="bma-autofill" data-autofill></span>'
+          : input;
       return (
         '<div class="bma-row">' +
         '<label for="bma-' +
@@ -311,8 +351,7 @@
         esc(f.label) +
         '</label>' +
         '<div class="bma-field">' +
-        input +
-        (f.name === 'url' ? '<span class="bma-autofill" data-autofill></span>' : '') +
+        field +
         '</div>' +
         '</div>'
       );
@@ -388,14 +427,116 @@
       });
     }
 
-    // 输入网址失焦时：补全协议、即时查重，并读取站点信息自动填表
+    // 网址栏填域名自动检索：补全协议 → 读 /api/e/site-info 自动填名称 / 头像 / RSS / 简介；
+    // 输入停顿约 0.9 秒、失焦、回车或点「自动检索」触发；同一地址结果缓存在当前页面
     var urlHint = form.querySelector('[data-autofill]');
-    var fillState = { url: '', fields: {} };
+    var fetchBtn = form.querySelector('[data-bma-fetch]');
+    var urlInput = form.querySelector('[name="url"]');
+    var fillState = { key: '', seq: 0, fields: {} };
+    var lookupCache = {};
+    var checkedExisting = {};
+    var typeTimer = null;
 
-    function fillFromUrl(url) {
-      if (url === fillState.url) return;
-      fillState.url = url;
-      if (urlHint) urlHint.textContent = '正在识别站点信息…';
+    function setUrlHint(text, state) {
+      if (!urlHint) return;
+      urlHint.textContent = text || '';
+      urlHint.className = 'bma-autofill' + (state ? ' is-' + state : '');
+    }
+
+    function setFetchBusy(busy) {
+      if (!fetchBtn) return;
+      fetchBtn.disabled = !!busy;
+      fetchBtn.textContent = busy ? '检索中…' : '自动检索';
+    }
+
+    /** 把检索到的站点信息填进表单：用户自己填过的字段不覆盖，自动带出的旧值可被新域名更新或清空 */
+    function applySiteInfo(info) {
+      var labels = { name: '名称', avatar: '头像', rss: 'RSS', desc: '简介' };
+      var limits = { name: 40, avatar: 300, rss: 300, desc: 120 };
+      var filled = [];
+      ['name', 'avatar', 'rss', 'desc'].forEach(function (key) {
+        var el = form.querySelector('[name="' + key + '"]');
+        if (!el) return;
+        var val = String(info[key] || '').trim();
+        if (val.length > limits[key]) val = Array.from(val).slice(0, limits[key]).join('').trim();
+        var cur = el.value.trim();
+        var auto = fillState.fields[key];
+        if (cur && cur !== auto) return;
+        if (!val) {
+          if (auto) {
+            el.value = '';
+            delete fillState.fields[key];
+            filled.push(labels[key] + '（清空）');
+          }
+          return;
+        }
+        if (cur === val) {
+          fillState.fields[key] = val;
+          return;
+        }
+        el.value = val;
+        fillState.fields[key] = val;
+        filled.push(labels[key]);
+      });
+      return filled;
+    }
+
+    function showLookupResult(info) {
+      var filled = applySiteInfo(info);
+      var siteName = String(info.name || '').trim();
+      // 检索成功后顺手把网址补成完整的 https:// 形式，提交时不用再等失焦
+      if (urlInput) {
+        var normalized = normalizeUrlText(urlInput.value);
+        if (normalized && normalized !== urlInput.value) urlInput.value = normalized;
+      }
+      setUrlHint(
+        filled.length
+          ? '已自动检索并填充：' + filled.join('、') + '（可修改）'
+          : '已检索到站点' + (siteName ? '「' + siteName + '」' : '') + '，所需信息已填好（可修改）',
+        ''
+      );
+    }
+
+    function checkExisting(url) {
+      if (checkedExisting[url]) return;
+      checkedExisting[url] = true;
+      fetch(SERVER + '/api/e/friend-check?url=' + encodeURIComponent(url), {
+        mode: 'cors',
+        credentials: 'omit',
+      })
+        .then(function (r) {
+          return r.json();
+        })
+        .then(function (b) {
+          if (b && b.exists && msg && msg.className.indexOf('is-error') === -1) {
+            msg.className = 'bma-msg';
+            msg.textContent = '该站点已在友链中，提交将申请更新资料';
+          }
+        })
+        .catch(function () {});
+    }
+
+    function lookupSite(force) {
+      if (!urlInput) return;
+      var url = domainLookupUrl(urlInput.value);
+      if (!url) {
+        fillState.key = '';
+        setFetchBusy(false);
+        if (force) setUrlHint('请先填写完整域名，例如 example.com', 'error');
+        return;
+      }
+      var key = url.replace(/#.*$/, '').replace(/\/+$/, '').toLowerCase();
+      if (!force && key === fillState.key) return;
+      fillState.key = key;
+      var seq = (fillState.seq += 1);
+      checkExisting(url);
+      if (lookupCache[key]) {
+        setFetchBusy(false);
+        showLookupResult(lookupCache[key]);
+        return;
+      }
+      setFetchBusy(true);
+      setUrlHint('正在检索站点信息…', 'loading');
       fetch(SERVER + '/api/e/site-info?url=' + encodeURIComponent(url), {
         mode: 'cors',
         credentials: 'omit',
@@ -405,57 +546,62 @@
         })
         .then(function (info) {
           if (!info || !info.ok) throw new Error((info && info.error) || '未能识别该站点信息');
-          var labels = { name: '名称', avatar: '头像', rss: 'RSS', desc: '简介' };
-          var filled = [];
-          ['name', 'avatar', 'rss', 'desc'].forEach(function (key) {
-            var val = String(info[key] || '').trim();
-            if (!val) return;
-            var el = form.querySelector('[name="' + key + '"]');
-            if (!el) return;
-            var cur = el.value.trim();
-            // 用户自己填过的内容不覆盖；只覆盖空字段或上一次自动带出的值
-            if (cur && cur !== fillState.fields[key]) return;
-            el.value = val;
-            fillState.fields[key] = val;
-            filled.push(labels[key]);
-          });
-          if (urlHint) {
-            urlHint.textContent = filled.length
-              ? '已自动填充：' + filled.join('、') + '（可修改）'
-              : '已读取该站点，所需字段已有内容，未覆盖';
-          }
+          lookupCache[key] = info;
+          if (seq !== fillState.seq) return;
+          setFetchBusy(false);
+          showLookupResult(info);
         })
         .catch(function (err) {
-          fillState.url = '';
-          if (urlHint) {
-            urlHint.textContent =
-              (err && err.message ? err.message : '未能识别该站点信息') + '，请手动填写';
-          }
+          if (seq !== fillState.seq) return;
+          fillState.key = '';
+          setFetchBusy(false);
+          setUrlHint((err && err.message ? err.message : '未能识别该站点信息') + '，请手动填写', 'error');
         });
     }
 
-    var urlInput = form.querySelector('[name="url"]');
     if (urlInput) {
-      urlInput.addEventListener('blur', function () {
+      var normalizeInput = function () {
         var v = normalizeUrlText(urlInput.value);
         if (v && v !== urlInput.value) urlInput.value = v;
-        if (!/^https?:\/\/.+\..+/.test(v)) return;
-        fillFromUrl(v);
-        fetch(SERVER + '/api/e/friend-check?url=' + encodeURIComponent(v), {
-          mode: 'cors',
-          credentials: 'omit',
-        })
-          .then(function (r) {
-            return r.json();
-          })
-          .then(function (b) {
-            if (b && b.exists && msg && msg.className.indexOf('is-error') === -1) {
-              msg.className = 'bma-msg';
-              msg.textContent = '该站点已在友链中，提交将申请更新资料';
-            }
-          })
-          .catch(function () {});
+      };
+      urlInput.addEventListener('input', function () {
+        if (typeTimer) clearTimeout(typeTimer);
+        if (!domainLookupUrl(urlInput.value)) {
+          // 输入中途还不是完整域名：不查询，允许改完后重新触发
+          fillState.key = '';
+          return;
+        }
+        typeTimer = setTimeout(function () {
+          lookupSite(false);
+        }, 900);
       });
+      urlInput.addEventListener('paste', function () {
+        if (typeTimer) clearTimeout(typeTimer);
+        typeTimer = setTimeout(function () {
+          normalizeInput();
+          lookupSite(true);
+        }, 60);
+      });
+      urlInput.addEventListener('blur', function () {
+        if (typeTimer) clearTimeout(typeTimer);
+        normalizeInput();
+        lookupSite(false);
+      });
+      urlInput.addEventListener('keydown', function (event) {
+        if (event.key !== 'Enter') return;
+        // 网址栏回车只触发检索，不直接提交整张表单
+        event.preventDefault();
+        if (typeTimer) clearTimeout(typeTimer);
+        normalizeInput();
+        lookupSite(true);
+      });
+      if (fetchBtn) {
+        fetchBtn.addEventListener('click', function () {
+          if (typeTimer) clearTimeout(typeTimer);
+          normalizeInput();
+          lookupSite(true);
+        });
+      }
     }
 
     function fail(text) {
@@ -568,9 +714,11 @@
   }
 
   window.BeaconApply = {
-    version: '0.4.0',
+    version: '0.5.0',
     server: SERVER,
     parsePaste: parsePaste,
+    normalizeUrlText: normalizeUrlText,
+    domainLookupUrl: domainLookupUrl,
     reload: boot,
   };
 

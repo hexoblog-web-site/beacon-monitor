@@ -1,6 +1,7 @@
 /*!
- * Beacon 友链墙 0.11.0 — 渲染后台里的友链，按「近一年发文数」自动分组；
- * 头图文案（小字 / 大标题）、头像走马灯开关与头图背景图读后台友链墙配置（wall.hero_kicker / hero_title / hero_avatars / hero_bg）；
+ * Beacon 友链墙 0.12.0 — 渲染后台里的友链，按「近一年发文数」自动分组；
+ * 头图文案（小字 / 大标题 / 两个按钮的文字与申请链接）、头像走马灯开关与头图背景图读后台友链墙配置
+ * （wall.hero_kicker / hero_title / hero_random_text / hero_apply_text / hero_apply_url / hero_avatars / hero_bg）；
  * 顶部是安知鱼风头图（背景图 + 渐变遮罩 + 标题 + 随机访问 / 申请友链 + 两排头像滚动墙），下面是「🎣 钓鱼」随机友链文章
  * （标题旁有刷新按钮与「全部友链」入口，后者跳博客的朋友圈页 /friends/；点刷新先转圈显示「钓鱼中…」，约 0.65s 后换一篇、换一句开场白），
  * 再往下是带 emoji 与副文案的分组卡片，页尾是内嵌的申请表单
@@ -72,6 +73,9 @@
     hole_days: 7,
     hero_kicker: '友情链接',
     hero_title: '与数百名博主无限进步',
+    hero_random_text: '随机访问',
+    hero_apply_text: '申请友链',
+    hero_apply_url: '',
     hero_avatars: true,
     hero_bg: '',
   };
@@ -109,6 +113,8 @@
   /* 顶部头图文案默认值（可用容器上的 data-title / data-kicker 覆盖，data-no-hero 关掉整个头图） */
   var HERO_TITLE_DEFAULT = '与数百名博主无限进步';
   var HERO_KICKER_DEFAULT = '友情链接';
+  var HERO_RANDOM_DEFAULT = '随机访问';
+  var HERO_APPLY_DEFAULT = '申请友链';
   /* 头图默认背景图（后台未配置 wall.hero_bg 时使用；hero_bg='none' 则回到白底渐变卡片） */
   var HERO_BG_DEFAULT = '/assets/images/friends-hero.jpg';
   var PLANE_ICON =
@@ -142,6 +148,9 @@
       hole_days: WALL_DEFAULT.hole_days,
       hero_kicker: WALL_DEFAULT.hero_kicker,
       hero_title: WALL_DEFAULT.hero_title,
+      hero_random_text: WALL_DEFAULT.hero_random_text,
+      hero_apply_text: WALL_DEFAULT.hero_apply_text,
+      hero_apply_url: WALL_DEFAULT.hero_apply_url,
       hero_avatars: WALL_DEFAULT.hero_avatars,
       hero_bg: WALL_DEFAULT.hero_bg,
     };
@@ -172,6 +181,12 @@
     if (heroKicker.length > 16) heroKicker = heroKicker.slice(0, 16);
     var heroTitle = raw.hero_title == null ? WALL_DEFAULT.hero_title : String(raw.hero_title).replace(/\s+/g, ' ').trim() || WALL_DEFAULT.hero_title;
     if (heroTitle.length > 30) heroTitle = heroTitle.slice(0, 30);
+    var heroRandomText = raw.hero_random_text == null ? WALL_DEFAULT.hero_random_text : String(raw.hero_random_text).replace(/\s+/g, ' ').trim() || WALL_DEFAULT.hero_random_text;
+    if (heroRandomText.length > 10) heroRandomText = heroRandomText.slice(0, 10);
+    var heroApplyText = raw.hero_apply_text == null ? WALL_DEFAULT.hero_apply_text : String(raw.hero_apply_text).replace(/\s+/g, ' ').trim() || WALL_DEFAULT.hero_apply_text;
+    if (heroApplyText.length > 10) heroApplyText = heroApplyText.slice(0, 10);
+    var heroApplyUrl = raw.hero_apply_url == null ? '' : String(raw.hero_apply_url).trim();
+    if (heroApplyUrl && (heroApplyUrl.length > 300 || !/^(https?:\/\/[^\s]+|\/[^\s]*|#[^\s]+)$/i.test(heroApplyUrl))) heroApplyUrl = '';
     var heroAvatars = raw.hero_avatars !== false;
     var heroBg = raw.hero_bg == null ? '' : String(raw.hero_bg).trim();
     if (heroBg !== 'none' && heroBg && !/^(https?:\/\/|\/)[^\s"'<>\\]+$/i.test(heroBg)) heroBg = '';
@@ -184,6 +199,9 @@
       hole_days: hole,
       hero_kicker: heroKicker,
       hero_title: heroTitle,
+      hero_random_text: heroRandomText,
+      hero_apply_text: heroApplyText,
+      hero_apply_url: heroApplyUrl,
       hero_avatars: heroAvatars,
       hero_bg: heroBg,
     };
@@ -675,12 +693,23 @@
     var hasBg = !!bg && bg !== 'none';
     var bgUrl = hasBg ? (/^https?:\/\//i.test(bg) ? bg : SERVER + (bg.charAt(0) === '/' ? '' : '/') + bg) : '';
     var inlineApply = opts.apply && !opts.applyLink;
+    var randomText = opts.randomText || HERO_RANDOM_DEFAULT;
+    var applyText = opts.applyText || HERO_APPLY_DEFAULT;
+    var applyUrl = String(opts.applyUrl == null ? '' : opts.applyUrl).trim();
     var applyBtn = '';
     if (opts.apply || opts.applyLink) {
-      applyBtn = inlineApply
-        ? '<a class="bf-hero-btn is-primary" href="#bf-apply" data-bf-jump>' + PLANE_ICON + '<span>申请友链</span></a>'
-        : '<a class="bf-hero-btn is-primary" href="' + esc(SERVER) + '/apply" target="_blank" rel="noopener">' +
-          PLANE_ICON + '<span>申请友链</span></a>';
+      if (applyUrl) {
+        var isAnchor = applyUrl.charAt(0) === '#';
+        applyBtn =
+          '<a class="bf-hero-btn is-primary" href="' + esc(applyUrl) + '"' +
+          (isAnchor ? ' data-bf-jump' : ' target="_blank" rel="noopener"') + '>' +
+          PLANE_ICON + '<span>' + esc(applyText) + '</span></a>';
+      } else {
+        applyBtn = inlineApply
+          ? '<a class="bf-hero-btn is-primary" href="#bf-apply" data-bf-jump>' + PLANE_ICON + '<span>' + esc(applyText) + '</span></a>'
+          : '<a class="bf-hero-btn is-primary" href="' + esc(SERVER) + '/apply" target="_blank" rel="noopener">' +
+            PLANE_ICON + '<span>' + esc(applyText) + '</span></a>';
+      }
     }
     var html =
       '<section class="bf-hero' + (hasBg ? ' has-bg' : '') + '"' +
@@ -691,7 +720,7 @@
       '</div><div class="bf-hero-actions">' +
       '<button type="button" class="bf-hero-btn" data-bf-random>' +
       PLANE_ICON +
-      '<span>随机访问</span></button>' +
+      '<span>' + esc(randomText) + '</span></button>' +
       applyBtn +
       '</div></div>';
     if (links.length && !opts.noAvatars) {
@@ -803,6 +832,9 @@
     for (var key in opts) heroOpts[key] = opts[key];
     if (!heroOpts.title) heroOpts.title = wall.hero_title || HERO_TITLE_DEFAULT;
     if (!heroOpts.kicker) heroOpts.kicker = wall.hero_kicker || HERO_KICKER_DEFAULT;
+    if (!heroOpts.randomText) heroOpts.randomText = wall.hero_random_text || HERO_RANDOM_DEFAULT;
+    if (!heroOpts.applyText) heroOpts.applyText = wall.hero_apply_text || HERO_APPLY_DEFAULT;
+    if (heroOpts.applyUrl == null) heroOpts.applyUrl = wall.hero_apply_url || '';
     if (!heroOpts.noAvatars) heroOpts.noAvatars = wall.hero_avatars === false;
     // 头图背景图：后台没配（''）用内置默认图；配了 'none' 或链接就用配置的
     if (heroOpts.bg == null) heroOpts.bg = wall.hero_bg === 'none' ? 'none' : wall.hero_bg || HERO_BG_DEFAULT;
@@ -857,8 +889,8 @@
     // 头图里已有「申请友链」按钮；关掉头图（data-no-hero）时退回底部一行锚点文字
     if (opts.apply && opts.noHero) {
       html += inlineApply
-        ? '<div class="flink-apply"><a href="#bf-apply" data-bf-jump>申请友链</a></div>'
-        : '<div class="flink-apply"><a href="' + esc(SERVER) + '/apply" target="_blank" rel="noopener">申请友链</a></div>';
+        ? '<div class="flink-apply"><a href="#bf-apply" data-bf-jump>' + esc(wall.hero_apply_text || HERO_APPLY_DEFAULT) + '</a></div>'
+        : '<div class="flink-apply"><a href="' + esc(wall.hero_apply_url || SERVER + '/apply') + '" target="_blank" rel="noopener">' + esc(wall.hero_apply_text || HERO_APPLY_DEFAULT) + '</a></div>';
     }
     // 页尾内嵌申请表单（data-apply）
     html += applyHtml(opts);
@@ -977,7 +1009,7 @@
   }
 
   window.BeaconFriends = {
-    version: '0.11.0',
+    version: '0.12.0',
     server: SERVER,
     style: detectTheme(),
     defaultWall: WALL_DEFAULT,

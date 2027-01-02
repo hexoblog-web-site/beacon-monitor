@@ -41,6 +41,9 @@ test('wallConfig: 默认阶梯', () => {
   assert.equal(cfg.hole_days, 7);
   assert.equal(cfg.hero_kicker, '友情链接');
   assert.equal(cfg.hero_title, '与数百名博主无限进步');
+  assert.equal(cfg.hero_random_text, '随机访问');
+  assert.equal(cfg.hero_apply_text, '申请友链');
+  assert.equal(cfg.hero_apply_url, '');
   assert.equal(cfg.hero_avatars, true);
   assert.equal(cfg.hero_bg, '');
 });
@@ -60,6 +63,9 @@ test('wallConfig: 可自定义并校验（门槛递减、组名不重复、最�
     hole_days: 14,
     hero_kicker: '朋友',
     hero_title: '和朋友们一起进步',
+    hero_random_text: '随便逛逛',
+    hero_apply_text: '加个友链',
+    hero_apply_url: 'https://www.example.com/apply/',
     hero_avatars: false,
     hero_bg: '/uploads/hero-abcdef1234567890.jpg',
   };
@@ -130,18 +136,44 @@ test('wallConfig: 可自定义并校验（门槛递减、组名不重复、最�
   const noHero = JSON.parse(JSON.stringify(custom));
   delete noHero.hero_kicker;
   delete noHero.hero_title;
+  delete noHero.hero_random_text;
+  delete noHero.hero_apply_text;
+  delete noHero.hero_apply_url;
   delete noHero.hero_avatars;
   delete noHero.hero_bg;
   const hero = friends.saveWallConfig(noHero);
   assert.equal(hero.hero_kicker, '友情链接');
   assert.equal(hero.hero_title, '与数百名博主无限进步');
+  assert.equal(hero.hero_random_text, '随机访问');
+  assert.equal(hero.hero_apply_text, '申请友链');
+  assert.equal(hero.hero_apply_url, '');
   assert.equal(hero.hero_avatars, true);
   assert.equal(hero.hero_bg, '');
-  const blankHero = friends.saveWallConfig({ ...custom, hero_kicker: '  ', hero_title: '', hero_avatars: '0', hero_bg: '  ' });
+  const blankHero = friends.saveWallConfig({
+    ...custom,
+    hero_kicker: '  ',
+    hero_title: '',
+    hero_random_text: ' ',
+    hero_apply_text: '',
+    hero_apply_url: ' ',
+    hero_avatars: '0',
+    hero_bg: '  ',
+  });
   assert.equal(blankHero.hero_kicker, '友情链接');
   assert.equal(blankHero.hero_title, '与数百名博主无限进步');
+  assert.equal(blankHero.hero_random_text, '随机访问');
+  assert.equal(blankHero.hero_apply_text, '申请友链');
+  assert.equal(blankHero.hero_apply_url, '');
   assert.equal(blankHero.hero_avatars, false);
   assert.equal(blankHero.hero_bg, '');
+  // 按钮文字最多 10 个字；申请链接支持 http(s)、站内 / 路径与 # 锚点，其他协议报错
+  assert.throws(() => friends.saveWallConfig({ ...custom, hero_random_text: '字'.repeat(11) }), /按钮文字不能超过 10 个字/);
+  assert.throws(() => friends.saveWallConfig({ ...custom, hero_apply_text: '字'.repeat(11) }), /按钮文字不能超过 10 个字/);
+  assert.equal(friends.saveWallConfig({ ...custom, hero_apply_url: '/apply' }).hero_apply_url, '/apply');
+  assert.equal(friends.saveWallConfig({ ...custom, hero_apply_url: '#bf-apply' }).hero_apply_url, '#bf-apply');
+  assert.throws(() => friends.saveWallConfig({ ...custom, hero_apply_url: 'javascript:alert(1)' }), /申请友链链接需为/);
+  assert.throws(() => friends.saveWallConfig({ ...custom, hero_apply_url: 'https://a.example.com/a b' }), /申请友链链接需为/);
+  assert.throws(() => friends.saveWallConfig({ ...custom, hero_apply_url: '/' + 'a'.repeat(300) }), /申请友链链接不能超过 300 个字符/);
   assert.equal(friends.saveWallConfig({ ...custom, hero_avatars: 0 }).hero_avatars, false);
   assert.throws(() => friends.saveWallConfig({ ...custom, hero_kicker: '字'.repeat(17) }), /头图小字不能超过 16 个字/);
   assert.throws(() => friends.saveWallConfig({ ...custom, hero_title: '字'.repeat(31) }), /头图大标题不能超过 30 个字/);

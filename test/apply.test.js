@@ -57,3 +57,33 @@ test('parsePaste: yaml / markdown / JSON 格式', () => {
 
   assert.deepEqual(parse('随便一段没有字段的话'), {});
 });
+
+test('domainLookupUrl: 域名自动检索的输入规整（补全协议、过滤不完整输入）', () => {
+  const code = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'js', 'apply.js'), 'utf8');
+  const ctx = { setTimeout, clearTimeout, URL, console };
+  ctx.window = ctx;
+  ctx.location = { origin: 'https://example.com' };
+  ctx.document = {
+    currentScript: null,
+    getElementsByTagName: () => [],
+    readyState: 'complete',
+    querySelectorAll: () => [],
+    getElementById: () => null,
+    addEventListener: () => {},
+    head: { appendChild() {} },
+  };
+  vm.runInNewContext(code, ctx);
+  const f = ctx.BeaconApply.domainLookupUrl;
+  assert.equal(f('example.com'), 'https://example.com');
+  assert.equal(f('  www.manimblog.cn/  '), 'https://www.manimblog.cn/');
+  assert.equal(f('https://blog.example.com/posts/1'), 'https://blog.example.com/posts/1');
+  assert.equal(f('http://1.2.3.4:8080'), 'http://1.2.3.4:8080');
+  // 不完整、没有域名、或者危险协议：不触发检索
+  assert.equal(f(''), '');
+  assert.equal(f('example'), '');
+  assert.equal(f('example.c'), '');
+  assert.equal(f('javascript:alert(1)'), '');
+  assert.equal(f('http://'), '');
+  assert.equal(f('张三'), '');
+  assert.equal(ctx.BeaconApply.version, '0.5.0');
+});

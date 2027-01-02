@@ -776,7 +776,7 @@ flink_url: https://status.你的域名/api/e/link.json
 | `data-theme-css="/css/layout/flink.css"` | 强制引一份主题样式表 |
 | `data-palette="#E6F1FB,#FBEAF0\|#E1F5EE,#E6F1FB"` | 覆盖首字渐变配色 |
 
-**顶部头图**（安知鱼风）：每个友链墙默认带一块头图——整块（标题 + 按钮 + 头像走马灯）铺一张风景插画背景图，上面叠深色渐变遮罩，大标题与小字改为白字，按钮是半透明毛玻璃胶囊；下方两排圆形头像无限横向滚动（第二排反向，鼠标悬停暂停，`prefers-reduced-motion` 下静止）。头像取已通过且不在小黑屋里的友链，加载失败自动回退成首字渐变圆；「随机访问」在当前列表里随机挑一个站打开新窗口，头图里的头像只负责展示、不参与随机。整块头图可用 `data-no-hero` 关掉；小字、大标题、头像走马灯与背景图在后台「友链巡检 → 友链墙分组标准 → 头图」里配置（`hero_kicker` / `hero_title` / `hero_avatars` / `hero_bg`，留空回退默认：`友情链接` / `与数百名博主无限进步` / 开 / 内置默认背景图；`hero_bg` 填 `none` 则不用背景图，回到白底渐变标题卡片）。背景图点「修改图片」在弹窗里改：可选本地 JPG / PNG / WebP（浏览器自动压到 1920px 宽再上传，存服务端 `DATA_DIR/uploads/hero-<hash>.<ext>`，最多保留最近 8 张），也可直接填图片链接，或一键恢复内置默认 / 不使用背景图。容器上的 `data-title` / `data-kicker` / `data-no-avatars` 优先级更高，临时覆盖后台配置。
+**顶部头图**（安知鱼风）：每个友链墙默认带一块头图——整块（标题 + 按钮 + 头像走马灯）铺一张风景插画背景图，上面叠深色渐变遮罩，大标题与小字改为白字，按钮是半透明毛玻璃胶囊；下方两排圆形头像无限横向滚动（第二排反向，鼠标悬停暂停，`prefers-reduced-motion` 下静止）。头像取已通过且不在小黑屋里的友链，加载失败自动回退成首字渐变圆；「随机访问」在当前列表里随机挑一个站打开新窗口，头图里的头像只负责展示、不参与随机。整块头图可用 `data-no-hero` 关掉；小字、大标题、两个按钮的文字与「申请友链」链接、头像走马灯与背景图在后台「友链巡检 → 友链墙分组标准 → 头图」里配置（`hero_kicker` / `hero_title` / `hero_random_text` / `hero_apply_text` / `hero_apply_url` / `hero_avatars` / `hero_bg`，文字留空回退默认：`友情链接` / `与数百名博主无限进步` / `随机访问` / `申请友链` / 开 / 内置默认背景图；`hero_apply_url` 留空时跟随页面——页内有申请表单就滚到表单，否则打开 `/apply`，填 `https://…`、`/路径` 或 `#锚点` 可自定义跳转；`hero_bg` 填 `none` 则不用背景图，回到白底渐变标题卡片）。背景图点「修改图片」在弹窗里改：可选本地 JPG / PNG / WebP（浏览器自动压到 1920px 宽再上传，存服务端 `DATA_DIR/uploads/hero-<hash>.<ext>`，最多保留最近 8 张），也可直接填图片链接，或一键恢复内置默认 / 不使用背景图。容器上的 `data-title` / `data-kicker` / `data-no-avatars` 优先级更高，临时覆盖后台配置。
 
 **🎣 钓鱼（随机友链文章）**：头图下面是一行随机推荐——开场白（18 句，全部以「它是 / 看了 / 读 / 发现了…」收尾）直接接统一后缀「来自友链 *某某* 的文章：*标题*」，标题是带下划线的链接。标题右侧的小刷新按钮点一下会转圈并先显示「钓鱼中…」，约 0.65s 后换一篇（开场白也轮换）；同一行最右侧的「全部友链」跳到博客的朋友圈页（相对路径 `/friends/`，跟博客同域部署时无需配置）。数据来自 `/api/e/friends.json` 的 `fishing`（每次请求从朋友圈抓到的 `friend_post` 里随机取 40 篇，排除失联站与空标题）；还没有友链文章数据时不渲染整个区块，`data-no-fishing` 也可手动关掉。
 
@@ -850,7 +850,7 @@ flink_url: https://status.你的域名/api/e/link.json
 https://status.你的域名/apply
 ```
 
-自带左侧站长卡片与「友链素材」面板（支持一键复制本站信息、逐项复制），右侧申请表支持粘贴友链信息自动识别填充（名称、网址、头像、RSS、简介、邮箱），也可以只填站点域名：失焦后自动补全 `https://`，并读取对方首页的标题、简介、图标与 RSS 填入空字段（已手填的内容不覆盖）。页面只保留申请相关的内容，不再列出已收录站点（那是友链墙的活）。站长卡片与素材内容来自后台「友链设置」中的站点名称、站点简介、站点域名、站点头像、站点 RSS、网站封面六个字段；与程序自身的「站点设置」（当前程序站点域名、当前程序站点标题，仅用于状态页标题与程序访问地址）分开填写。
+自带左侧站长卡片与「友链素材」面板（支持一键复制本站信息、逐项复制），右侧申请表支持粘贴友链信息自动识别填充（名称、网址、头像、RSS、简介、邮箱），也可以只在网址栏填站点域名：输入停顿约 0.9 秒、失焦、回车或点「自动检索」都会补全 `https://` 并读取对方首页的标题、简介、图标与 RSS 填入空字段（已手填的内容不覆盖，切换域名时上次自动带出的值会跟着更新或清空；检索结果显示在网址栏下方）。页面只保留申请相关的内容，不再列出已收录站点（那是友链墙的活）。站长卡片与素材内容来自后台「友链设置」中的站点名称、站点简介、站点域名、站点头像、站点 RSS、网站封面六个字段；与程序自身的「站点设置」（当前程序站点域名、当前程序站点标题，仅用于状态页标题与程序访问地址）分开填写。
 
 不想碰主题模板的话，在友链页放一个链接跳过去就行。
 
@@ -876,7 +876,7 @@ https://status.你的域名/apply
 
 | 接口 | 内容 |
 | --- | --- |
-| `GET /api/e/friends.json` | 已通过的友链列表（名称、地址、头像、描述，另带 `site_state / speed_ms / down_days / posts_365 / last_post_at / rss_ok` 供前端分组与角标），`wall` 字段是分组标准与头图配置（`tiers[{min,name,emoji,desc}]`、`roam`、`roam_emoji`、`roam_desc`、`hole_days`、`hero_kicker`、`hero_title`、`hero_avatars`），`fishing` 字段是随机取的友链文章（`[{name,title,url,avatar}]`，最多 40 条，供「🎣 钓鱼」区块用） |
+| `GET /api/e/friends.json` | 已通过的友链列表（名称、地址、头像、描述，另带 `site_state / speed_ms / down_days / posts_365 / last_post_at / rss_ok` 供前端分组与角标），`wall` 字段是分组标准与头图配置（`tiers[{min,name,emoji,desc}]`、`roam`、`roam_emoji`、`roam_desc`、`hole_days`、`hero_kicker`、`hero_title`、`hero_random_text`、`hero_apply_text`、`hero_apply_url`、`hero_avatars`、`hero_bg`），`fishing` 字段是随机取的友链文章（`[{name,title,url,avatar}]`，最多 40 条，供「🎣 钓鱼」区块用） |
 | `GET /api/e/link.json` | 同上，但输出 Butterfly `link.yml` 结构，给主题的 `flink_url` 用；`?random=1` 随机排序 |
 | `GET /api/admin/friends/export?format=yml` | 导出已通过友链为 `link.yml`（需登录；`format=json` 为 JSON） |
 | `GET /api/e/moments.json?per=3&limit=30` | `friends`（卡片数据）+ `posts`（时间流，按时间倒序） |
@@ -1241,7 +1241,7 @@ beacon-monitor/
 | GET | `/api/badge.svg?label=&monitor=` | 盾牌徽章 SVG（公开，CORS，60s 缓存） |
 | GET | `/api/monitors/:id/history?range=24h\|7d\|30d` | 响应时间曲线（公开，CORS） |
 | GET | `/e.js` | 互动 / 友链 / 朋友圈模块加载器（公开，CORS；旧入口，统一入口见 `/beacon.js`） |
-| GET | `/apply` | 独立的友链申请页，自带表单和已收录站点墙 |
+| GET | `/apply` | 独立的友链申请页，只有申请表单（填域名自动检索站点信息并填表） |
 | POST | `/api/e/collect` | 上报一次浏览（公开，CORS，静默返回 204） |
 | POST | `/api/e/act` | 点赞 / 收藏 / 有用 / 没用，再点即撤销 |
 | GET | `/api/e/counts?keys=&keys=&vid=` | 批量读数字（公开，CORS，20s 缓存） |
@@ -1259,7 +1259,7 @@ beacon-monitor/
 | PUT/DELETE | `/api/admin/friends/:id` | 修改 / 删除（连带删文章） |
 | POST | `/api/admin/friends/:id/review` | 审核通过 / 拒绝 |
 | POST | `/api/admin/friends/:id/check` | 互链检测 + 自动发现 RSS（同时记录首页耗时与 HTTP 状态） |
-| GET/PUT | `/api/admin/friends/wall` | 友链墙分组标准（门槛 / 组名 / emoji / 各组副文案 / 周游列国中 / 小黑屋天数）与头图配置（小字 `hero_kicker` ≤16 字、大标题 `hero_title` ≤30 字、头像走马灯开关 `hero_avatars`），GET 带默认，PUT 校验后保存到 `settings.friend_wall_config` 并经 `/api/e/friends.json` 的 `wall` 下发 |
+| GET/PUT | `/api/admin/friends/wall` | 友链墙分组标准（门槛 / 组名 / emoji / 各组副文案 / 周游列国中 / 小黑屋天数）与头图配置（小字 `hero_kicker` ≤16 字、大标题 `hero_title` ≤30 字、「随机访问」按钮文字 `hero_random_text` ≤10 字、「申请友链」按钮文字 `hero_apply_text` ≤10 字、申请链接 `hero_apply_url`（http(s) / `/路径` / `#锚点`，留空跟随页面）、头像走马灯开关 `hero_avatars`、背景图 `hero_bg`），GET 带默认，PUT 校验后保存到 `settings.friend_wall_config` 并经 `/api/e/friends.json` 的 `wall` 下发 |
 | POST | `/api/admin/friends/wall/hero-bg` | 上传头图背景图（需登录；请求体为 `image/jpeg` / `image/png` / `image/webp` 原始二进制，≤8MB，校验文件头），存到 `DATA_DIR/uploads/hero-<内容哈希>.<ext>`，返回 `{ ok, url, bytes }`（需登录） |
 | GET | `/uploads/hero-<hash>.<jpg\|png\|webp>` | 已上传的头图背景图（公开访问，`Cache-Control: immutable`，按内容哈希天然防缓存） |
 | POST | `/api/admin/friends/speed` | 全部已通过友链测速（只测首页耗时，不改可达 / 互链 / 证书） |

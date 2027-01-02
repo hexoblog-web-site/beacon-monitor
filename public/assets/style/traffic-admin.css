@@ -340,6 +340,8 @@
 .wall-hole-input{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#334155}
 .wall-hole-hint{font-size:12px;color:#94a3b8}
 .wall-hero-fields{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.25fr);gap:10px}
+.wall-hero-btns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
+.wall-hero-url{margin-top:10px}
 .wall-switch{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;font-size:13px;color:#334155;cursor:pointer}
 .wall-switch input[type=checkbox]{width:15px;height:15px;margin:0;accent-color:#2563eb;cursor:pointer}
 .wall-switch-hint{font-size:12px;color:#94a3b8}

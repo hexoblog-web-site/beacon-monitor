@@ -360,6 +360,44 @@ test('头图文案与头像走马灯：读接口 wall 配置，容器 data-* 优
   assert.ok(!forced.includes('bf-avatars'));
 });
 
+test('头图两个按钮：文字与申请链接读 wall 配置，可改字 / 换跳转地址', () => {
+  const w = loadWall();
+  const links = [link({ name: '甲', posts_365: 3 })];
+  const base = { tiers: w.defaultWall.tiers, hole_days: 7 };
+  // 默认：随机访问 + 页内申请表单锚点
+  const plain = w.buildHtml({ links, wall: { ...base } }, OPTS);
+  assert.ok(plain.includes('<span>随机访问</span>'));
+  assert.ok(plain.includes('<span>申请友链</span>'));
+  assert.ok(plain.includes('class="bf-hero-btn is-primary" href="#bf-apply" data-bf-jump'));
+  // 自定义文字与外部链接
+  const custom = w.buildHtml(
+    {
+      links,
+      wall: {
+        ...base,
+        hero_random_text: '手气不错',
+        hero_apply_text: '加个友链',
+        hero_apply_url: 'https://www.example.com/apply/',
+      },
+    },
+    OPTS
+  );
+  assert.ok(custom.includes('<span>手气不错</span>'));
+  assert.ok(custom.includes('<span>加个友链</span>'));
+  assert.ok(custom.includes('href="https://www.example.com/apply/" target="_blank" rel="noopener"'));
+  assert.ok(!custom.includes('href="#bf-apply"'));
+  // 链接可指回页内锚点；只改文字时链接仍跟随页面
+  const anchor = w.buildHtml({ links, wall: { ...base, hero_apply_url: '#bf-apply' } }, OPTS);
+  assert.ok(anchor.includes('href="#bf-apply" data-bf-jump'));
+  // 没开 data-apply 时仍然不渲染申请按钮
+  const noApply = w.buildHtml(
+    { links, wall: { ...base, hero_apply_text: '加个友链', hero_apply_url: 'https://www.example.com/apply/' } },
+    { ...OPTS, apply: false }
+  );
+  assert.ok(!noApply.includes('加个友链'));
+  assert.ok(noApply.includes('<span>随机访问</span>'));
+});
+
 test('头图背景图：默认用内置图，可按 wall.hero_bg 换图、填 none 关闭', () => {
   const w = loadWall();
   const links = [link({ name: '甲', posts_365: 3 })];

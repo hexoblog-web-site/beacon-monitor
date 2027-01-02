@@ -36,6 +36,10 @@ const WALL_DEFAULT = Object.freeze({
   hole_days: 7,
   hero_kicker: '友情链接',
   hero_title: '与数百名博主无限进步',
+  hero_random_text: '随机访问',
+  hero_apply_text: '申请友链',
+  /** 申请友链按钮跳转地址：'' 跟随页面（内嵌表单锚点 / 独立申请页），其余为 http(s)、站内 / 路径或 # 锚点 */
+  hero_apply_url: '',
   hero_avatars: true,
   /** 头图背景图：'' 用前端内置默认图，'none' 不用背景图，其余为 http(s) 链接或站内 / 路径 */
   hero_bg: '',
@@ -46,6 +50,8 @@ const WALL_DESC_MAX = 40;
 const WALL_HERO_KICKER_MAX = 16;
 const WALL_HERO_TITLE_MAX = 30;
 const WALL_HERO_BG_MAX = 600;
+const WALL_HERO_BTN_MAX = 10;
+const WALL_HERO_URL_MAX = 300;
 /** 巡检并发：站点探测会连带翻友链页，并发太高容易触发对方限流反被判不可达 */
 const CHECK_CONCURRENCY = 2;
 
@@ -937,6 +943,9 @@ function defaultWallConfig() {
     hole_days: WALL_DEFAULT.hole_days,
     hero_kicker: WALL_DEFAULT.hero_kicker,
     hero_title: WALL_DEFAULT.hero_title,
+    hero_random_text: WALL_DEFAULT.hero_random_text,
+    hero_apply_text: WALL_DEFAULT.hero_apply_text,
+    hero_apply_url: WALL_DEFAULT.hero_apply_url,
     hero_avatars: WALL_DEFAULT.hero_avatars,
     hero_bg: WALL_DEFAULT.hero_bg,
   };
@@ -996,6 +1005,20 @@ function cleanWallConfig(input) {
   if (heroKicker.length > WALL_HERO_KICKER_MAX) throw new Error(`头图小字不能超过 ${WALL_HERO_KICKER_MAX} 个字`);
   const heroTitle = String(src.hero_title == null ? '' : src.hero_title).replace(/\s+/g, ' ').trim() || WALL_DEFAULT.hero_title;
   if (heroTitle.length > WALL_HERO_TITLE_MAX) throw new Error(`头图大标题不能超过 ${WALL_HERO_TITLE_MAX} 个字`);
+  // 头图两个按钮的文字与「申请友链」跳转地址：文字留空回退默认；地址留空表示跟随页面默认行为
+  const heroRandomText = String(src.hero_random_text == null ? '' : src.hero_random_text).replace(/\s+/g, ' ').trim() || WALL_DEFAULT.hero_random_text;
+  if (heroRandomText.length > WALL_HERO_BTN_MAX) throw new Error(`「随机访问」按钮文字不能超过 ${WALL_HERO_BTN_MAX} 个字`);
+  const heroApplyText = String(src.hero_apply_text == null ? '' : src.hero_apply_text).replace(/\s+/g, ' ').trim() || WALL_DEFAULT.hero_apply_text;
+  if (heroApplyText.length > WALL_HERO_BTN_MAX) throw new Error(`「申请友链」按钮文字不能超过 ${WALL_HERO_BTN_MAX} 个字`);
+  const heroApplyUrlRaw = src.hero_apply_url == null ? '' : String(src.hero_apply_url).trim();
+  let heroApplyUrl = '';
+  if (heroApplyUrlRaw) {
+    if (heroApplyUrlRaw.length > WALL_HERO_URL_MAX) throw new Error(`申请友链链接不能超过 ${WALL_HERO_URL_MAX} 个字符`);
+    if (/[\s"'<>\\]/.test(heroApplyUrlRaw) || !/^(https?:\/\/[^\s]+|\/[^\s]*|#[^\s]+)$/i.test(heroApplyUrlRaw)) {
+      throw new Error('申请友链链接需为 http(s) 链接、站内 / 开头的路径，或 # 开头的锚点');
+    }
+    heroApplyUrl = heroApplyUrlRaw;
+  }
   const heroAvatars = !(
     src.hero_avatars === false ||
     src.hero_avatars === 0 ||
@@ -1022,6 +1045,9 @@ function cleanWallConfig(input) {
     hole_days: holeDays,
     hero_kicker: heroKicker,
     hero_title: heroTitle,
+    hero_random_text: heroRandomText,
+    hero_apply_text: heroApplyText,
+    hero_apply_url: heroApplyUrl,
     hero_avatars: heroAvatars,
     hero_bg: heroBg,
   };
