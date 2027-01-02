@@ -413,19 +413,47 @@ function deleteLink(id) {
   return db.prepare('DELETE FROM friend_link WHERE id = ?').run(Number(id)).changes > 0;
 }
 
+function invalidField(field, message) {
+  const err = new Error(message);
+  err.code = 'INVALID_FIELD';
+  err.field = field;
+  return err;
+}
+
+/** 选填的链接类字段：留空直接忽略（返回 null），填了就必须是 http(s) 地址 */
+function optionalHttpUrl(raw, max, field, label) {
+  const v = cleanStr(raw, max);
+  if (!v) return null;
+  if (!/^https?:\/\/[^\s]+$/i.test(v)) {
+    throw invalidField(field, `${label}地址需以 http:// 或 https:// 开头，留空则不填`);
+  }
+  return v;
+}
+
 /**
  * 公开申请：
+ *  - 字段规则：网址、名称必填；头像 / RSS / 简介 / 邮箱选填，留空直接忽略；
  *  - URL 不存在 → 落一个 pending 新单子；
  *  - URL 已存在但未确认覆盖 → 抛 DUPLICATE（前端弹「是否申请更新」）；
  *  - URL 已存在且确认覆盖 → 写入待确认更新队列，原友链保持在线，等站长确认。
  */
 function apply(input, { ipHash, overwrite = false } = {}) {
+  let url;
+  try {
+    url = normalizeSiteUrl(input.url);
+  } catch (err) {
+    throw invalidField('url', err.message);
+  }
   const name = cleanStr(input.name, 40);
-  if (name.length < 2) throw new Error('站点名称太短');
-  const url = normalizeSiteUrl(input.url);
+  if (name.length < 2) throw invalidField('name', '站点名称至少 2 个字（必填）');
 
+  const avatar = optionalHttpUrl(input.avatar, 300, 'avatar', '头像');
+  const rss = optionalHttpUrl(input.rss, 300, 'rss', 'RSS');
+  const desc = cleanStr(input.desc, 120) || null;
   const email = cleanStr(input.email, 120);
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('邮箱格式不正确');
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw invalidField('email', '邮箱格式不正确');
+  }
 
   const existing = getByUrlStmt.get(url);
   if (existing) {
@@ -439,10 +467,10 @@ function apply(input, { ipHash, overwrite = false } = {}) {
         existing.id,
         name,
         url,
-        cleanStr(input.avatar, 300) || null,
-        cleanStr(input.desc, 120) || null,
+        avatar,
+        desc,
         email || null,
-        cleanStr(input.rss, 300) || null,
+        rss,
         cleanStr(input.note, 200) || null,
         ipHash || null,
         Date.now()
@@ -467,10 +495,10 @@ function apply(input, { ipHash, overwrite = false } = {}) {
     .run(
       name,
       url,
-      cleanStr(input.avatar, 300) || null,
-      cleanStr(input.desc, 120) || null,
+      avatar,
+      desc,
       email || null,
-      cleanStr(input.rss, 300) || null,
+      rss,
       ipHash || null,
       Date.now()
     );

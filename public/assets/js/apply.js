@@ -1,5 +1,5 @@
 /*!
- * Beacon 友链申请 0.5.0 — 在博客里嵌一个申请表单
+ * Beacon 友链申请 0.6.0 — 在博客里嵌一个申请表单
  *
  * 两种用法，二选一：
  *   1) 嵌进现有页面：<div data-friend-apply></div>  然后，e.js 会自动加载本文件
@@ -11,6 +11,7 @@
  *   data-required-email            强制要求填邮箱
  * 网址栏填域名（或粘贴链接）后会自动检索站点信息（名称 / 头像 / RSS / 简介）并填表：
  * 输入停顿约 0.9 秒、失焦、回车，或点「自动检索」都会触发；用户自己填过的字段不覆盖。
+ * 提交时的字段规则：网址、名称必填；头像、RSS、简介、邮箱选填，留空直接忽略（不随请求提交）。
  * 样式全部带 bma- 前缀，颜色跟随主题，不污染博客样式
  */
 (function () {
@@ -56,25 +57,25 @@
     {
       name: 'avatar',
       label: '头像',
-      placeholder: '头像 / Logo 地址（选填）',
+      placeholder: '头像 / Logo 地址',
       maxlength: 300,
     },
     {
       name: 'rss',
       label: 'RSS',
-      placeholder: 'RSS 地址（选填）',
+      placeholder: 'RSS 地址',
       maxlength: 300,
     },
     {
       name: 'desc',
       label: '简介',
-      placeholder: '一句话介绍（选填）',
+      placeholder: '一句话介绍',
       maxlength: 120,
     },
     {
       name: 'email',
       label: '邮箱',
-      placeholder: '接收审核结果（选填，不填用账号邮箱）',
+      placeholder: '接收审核结果，不填也能提交',
       type: 'email',
       maxlength: 120,
     },
@@ -255,6 +256,9 @@
       '.bma-row label{display:block;margin:0 0 6px;font-size:12.5px;font-weight:600;line-height:1.5;' +
       'color:var(--text-heading,var(--text,#16202c))}' +
       '.bma-row label b{display:none}' +
+      '.bma-req{color:#dc2626;margin-left:3px;font-weight:700}' +
+      '.bma-opt{margin-left:6px;font-size:11.5px;font-weight:400;color:var(--text-muted,rgba(128,128,128,.7))}' +
+      '.bma-legend{margin:-6px 0 14px;font-size:12px;line-height:1.6;color:var(--text-muted,rgba(128,128,128,.85))}' +
       '.bma-field{min-width:0}' +
       '.bma-row input{width:100%;box-sizing:border-box;height:42px;' +
       'padding:9px 13px;border-radius:10px;border:1px solid var(--line,rgba(128,128,128,.24));' +
@@ -333,7 +337,7 @@
         '" placeholder="' +
         esc(f.placeholder) +
         '" autocomplete="off"' +
-        (required ? ' required' : '') +
+        (required ? ' required aria-required="true"' : '') +
         '>';
       var field =
         f.name === 'url'
@@ -349,6 +353,7 @@
         f.name +
         '">' +
         esc(f.label) +
+        (required ? '<span class="bma-req" aria-hidden="true">*</span>' : '<span class="bma-opt">选填</span>') +
         '</label>' +
         '<div class="bma-field">' +
         field +
@@ -367,6 +372,7 @@
     return (
       (title ? '<div class="bma-title">' + esc(title) + '</div>' : '') +
       (note ? '<div class="bma-note">' + esc(note) + '</div>' : '') +
+      '<div class="bma-legend">带 <span class="bma-req">*</span> 的为必填项；选填项留空即可忽略</div>' +
       '<div class="bma-grid">' + rows + '</div>' +
       pasteBox +
       '<div class="bma-foot">' +
@@ -555,7 +561,7 @@
           if (seq !== fillState.seq) return;
           fillState.key = '';
           setFetchBusy(false);
-          setUrlHint((err && err.message ? err.message : '未能识别该站点信息') + '，请手动填写', 'error');
+          setUrlHint(err && err.message ? err.message : '未能识别该站点信息', 'error');
         });
     }
 
@@ -618,12 +624,39 @@
       return data;
     }
 
+    function focusField(name) {
+      var el = name && form.querySelector('[name="' + name + '"]');
+      if (el && el.focus) el.focus();
+    }
+
+    /** 字段规则：网址、名称必填；头像 / RSS / 简介 / 邮箱选填，留空忽略，填了才校验格式 */
     function validate(data) {
-      if (data.name.length < 2) return '站点名称至少 2 个字';
-      if (!/^https?:\/\/.+\..+/.test(data.url)) return '站点地址要带 http:// 或 https://';
-      if (root.hasAttribute('data-required-email') && !data.email) return '请填写邮箱';
-      if (data.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) return '邮箱格式不对';
-      return '';
+      if (!data.url) return { field: 'url', message: '请填写站点网址' };
+      if (!/^https?:\/\/[^\s/]+\.[^\s/]+/.test(data.url)) {
+        return { field: 'url', message: '站点地址要带 http:// 或 https:// 且是完整域名' };
+      }
+      if (!data.name) return { field: 'name', message: '请填写站点名称' };
+      if (data.name.length < 2) return { field: 'name', message: '站点名称至少 2 个字' };
+      if (data.avatar && !/^https?:\/\/\S+$/i.test(data.avatar)) {
+        return { field: 'avatar', message: '头像地址需以 http:// 或 https:// 开头，留空则不填' };
+      }
+      if (data.rss && !/^https?:\/\/\S+$/i.test(data.rss)) {
+        return { field: 'rss', message: 'RSS 地址需以 http:// 或 https:// 开头，留空则不填' };
+      }
+      if (root.hasAttribute('data-required-email') && !data.email) {
+        return { field: 'email', message: '请填写邮箱' };
+      }
+      if (data.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) {
+        return { field: 'email', message: '邮箱格式不正确' };
+      }
+      return null;
+    }
+
+    function serverError(body, fallback) {
+      var err = new Error((body && body.error) || fallback);
+      if (body && body.code) err.code = body.code;
+      if (body && body.field) err.field = body.field;
+      return err;
     }
 
     function done(message) {
@@ -633,10 +666,15 @@
         '</span></div>';
     }
 
+    var OPTIONAL_FIELDS = { avatar: 1, rss: 1, desc: 1, email: 1 };
+
     function post(data, overwrite) {
       var payload = {};
       for (var k in data) {
-        if (Object.prototype.hasOwnProperty.call(data, k)) payload[k] = data[k];
+        if (!Object.prototype.hasOwnProperty.call(data, k)) continue;
+        // 选填字段留空直接忽略，不随请求提交
+        if (OPTIONAL_FIELDS[k] && !data[k]) continue;
+        payload[k] = data[k];
       }
       if (overwrite) payload.overwrite = true;
       return fetch(SERVER + '/api/e/friend-apply', {
@@ -662,9 +700,15 @@
       if (button.disabled) return;
 
       var data = read();
+      var normalized = normalizeUrlText(data.url);
+      if (normalized && normalized !== data.url) {
+        data.url = normalized;
+        if (urlInput) urlInput.value = normalized;
+      }
       var bad = validate(data);
       if (bad) {
-        fail(bad);
+        fail(bad.message);
+        focusField(bad.field);
         return;
       }
 
@@ -691,17 +735,18 @@
             }
             button.textContent = '提交中…';
             return post(data, true).then(function (r2) {
-              if (!r2.ok) throw new Error((r2.body && r2.body.error) || '提交失败');
+              if (!r2.ok) throw serverError(r2.body, '提交失败');
               done(r2.body && r2.body.message);
             });
           }
-          if (!r.ok) throw new Error((r.body && r.body.error) || '提交失败');
+          if (!r.ok) throw serverError(r.body, '提交失败');
           done(r.body && r.body.message);
         })
         .catch(function (err) {
           button.disabled = false;
           button.textContent = '✈ 提交申请';
-          fail(err.message || '网络不给力，稍后再试');
+          fail((err && err.message) || '网络不给力，稍后再试');
+          if (err && err.field) focusField(err.field);
         });
     });
   }
@@ -714,7 +759,7 @@
   }
 
   window.BeaconApply = {
-    version: '0.5.0',
+    version: '0.6.0',
     server: SERVER,
     parsePaste: parsePaste,
     normalizeUrlText: normalizeUrlText,

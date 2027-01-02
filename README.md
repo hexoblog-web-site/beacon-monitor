@@ -698,7 +698,9 @@ curl -H "X-Traffic-Token: 令牌" "https://你的统计服务域名/api/t/api?ac
 | 批量导入 | 后台「批量导入友链」弹窗粘贴或上传原来的 `link.yml`，自动去重、可选直接通过审核 |
 | 别人给 RSS | 编辑友链时手填 RSS 地址，跳过自动发现 |
 
-申请接口是 `POST /api/e/friend-apply`，字段 `name` / `url` / `desc` / `avatar` / `email`（后三个可选）。同一站点不能重复提交，同一 IP 十分钟最多 5 次。
+申请接口是 `POST /api/e/friend-apply`。**必填字段只有 `url`（站点网址）和 `name`（站点名称）**；`avatar` / `rss` / `desc` / `email` 都是选填，留空直接忽略（不落库、不报错），填了才校验格式（头像 / RSS 需是 http(s) 地址，邮箱需格式正确）。同一站点不能重复提交，同一 IP 十分钟最多 5 次。
+
+**域名真实性校验（自动检索与提交申请共用同一套规则）**：`GET /api/e/site-info` 和 `POST /api/e/friend-apply` 都会先过 `server/domain-policy.js`：① 必须是 http(s) 完整域名（生产环境拒绝 IP 字面量与 localhost）；② **不接受免费域名**——免费二级域名 / 免费托管与动态域名 / 免费隧道（如 `github.io`、`gitee.io`、`gitlab.io`、`vercel.app`、`netlify.app`、`pages.dev`、`workers.dev`、`blogspot.com`、`wordpress.com`、`wixsite.com`、`eu.org`、`duckdns.org`、`ngrok.io` 等，完整清单见 `server/domain-policy.js`）与免费顶级域（`.tk` / `.ml` / `.ga` / `.cf` / `.gq`）；③ 提交申请时还会真实探测：域名需能解析并拿到首页 HTTP 响应，打不开的站点会被拒绝（`400`，返回 `code` 如 `FREE_DOMAIN` / `DOMAIN_UNRESOLVED` / `DOMAIN_UNREACHABLE` 与对应 `field`）。后台手动添加与 `link.yml` 导入不受此限制，便于管理员自行决定。
 
 **从 link.yml 批量导入**：后台「友链巡检」页点「批量导入友链」打开弹窗，在里面上传 `.yml` 文件或直接粘贴内容，支持 Hexo / Butterfly 主题的 `class_name` + `link_list` 结构、扁平列表（每项直接带 `name` / `link` / `avatar` / `descr` / `group`）以及 JSON，并会读取主流主题的扩展字段 `siteshot`（站点截图）、`type` / `tag`（标签）、`color`（品牌色）。未勾选「直接通过审核」时新站点进入待审核队列；已存在的站点 URL 和文件内重复项自动跳过，不会覆盖原有资料；逐条新增仍用右上角「添加友情链接」。导入接口：`POST /api/admin/friends/import`，请求体 `{ "content": "link.yml 文本", "approve": true }`，返回 `{ total, imported, skipped, failed, errors }`。
 
@@ -851,7 +853,7 @@ flink_url: https://status.你的域名/api/e/link.json
 https://status.你的域名/apply
 ```
 
-自带左侧站长卡片与「友链素材」面板（支持一键复制本站信息、逐项复制），右侧申请表支持粘贴友链信息自动识别填充（名称、网址、头像、RSS、简介、邮箱），也可以只在网址栏填站点域名：输入停顿约 0.9 秒、失焦、回车或点「自动检索」都会补全 `https://` 并读取对方首页的标题、简介、图标与 RSS 填入空字段（已手填的内容不覆盖，切换域名时上次自动带出的值会跟着更新或清空；检索结果显示在网址栏下方）。页面只保留申请相关的内容，不再列出已收录站点（那是友链墙的活）。站长卡片与素材内容来自后台「友链设置」中的站点名称、站点简介、站点域名、站点头像、站点 RSS、网站封面六个字段；与程序自身的「站点设置」（当前程序站点域名、当前程序站点标题，仅用于状态页标题与程序访问地址）分开填写。
+自带左侧站长卡片与「友链素材」面板（支持一键复制本站信息、逐项复制），右侧申请表支持粘贴友链信息自动识别填充（名称、网址、头像、RSS、简介、邮箱），也可以只在网址栏填站点域名：输入停顿约 0.9 秒、失焦、回车或点「自动检索」都会补全 `https://` 并读取对方首页的标题、简介、图标与 RSS 填入空字段（已手填的内容不覆盖，切换域名时上次自动带出的值会跟着更新或清空；检索结果显示在网址栏下方）。**固定必填项是网址和名称（带红色 `*`），头像、RSS、简介、邮箱为选填、留空即忽略**；免费域名与打不开的域名在检索和提交时都会被拒绝，校验不通过会定位到对应输入框。页面只保留申请相关的内容，不再列出已收录站点（那是友链墙的活）。站长卡片与素材内容来自后台「友链设置」中的站点名称、站点简介、站点域名、站点头像、站点 RSS、网站封面六个字段；与程序自身的「站点设置」（当前程序站点域名、当前程序站点标题，仅用于状态页标题与程序访问地址）分开填写。
 
 不想碰主题模板的话，在友链页放一个链接跳过去就行。
 
@@ -881,7 +883,7 @@ https://status.你的域名/apply
 | `GET /api/e/link.json` | 同上，但输出 Butterfly `link.yml` 结构，给主题的 `flink_url` 用；`?random=1` 随机排序 |
 | `GET /api/admin/friends/export?format=yml` | 导出已通过友链为 `link.yml`（需登录；`format=json` 为 JSON） |
 | `GET /api/e/moments.json?per=3&limit=30` | `friends`（卡片数据）+ `posts`（时间流，按时间倒序） |
-| `GET /api/e/site-info?url=` | 抓取指定站点的标题、简介、图标与 RSS（申请页自动填表用；公开，CORS，每 IP 每分钟 20 次） |
+| `GET /api/e/site-info?url=` | 抓取指定站点的标题、简介、图标与 RSS（申请页自动填表用；公开，CORS，每 IP 每分钟 20 次；先校验域名真实性，拒绝免费域名与无法解析 / 内网地址，失败返回 `{ok:false,error,code}`） |
 
 ### 抓取节奏与状态
 
@@ -1247,11 +1249,11 @@ beacon-monitor/
 | POST | `/api/e/act` | 点赞 / 收藏 / 有用 / 没用，再点即撤销 |
 | GET | `/api/e/counts?keys=&keys=&vid=` | 批量读数字（公开，CORS，20s 缓存） |
 | GET | `/api/e/count.svg?p=&a=&label=` | 单个数字 SVG，零 JS |
-| POST | `/api/e/friend-apply` | 提交友链申请（公开，CORS） |
+| POST | `/api/e/friend-apply` | 提交友链申请（公开，CORS；必填 `url` / `name`，其余选填留空忽略；先校验域名真实性并拒绝免费域名，再落待审队列） |
 | GET | `/api/e/friends.json` | 已通过的友链（公开，CORS） |
 | GET | `/api/e/link.json` | 友链的 Butterfly `link.yml` 结构（公开，CORS） |
 | GET | `/api/e/moments.json?per=&limit=` | 友圈卡片 + 时间流（公开，CORS） |
-| GET | `/api/e/site-info?url=` | 识别站点标题、简介、头像图标与 RSS（公开，CORS，限流 20 次/分钟） |
+| GET | `/api/e/site-info?url=` | 识别站点标题、简介、头像图标与 RSS（公开，CORS，限流 20 次/分钟；先校验域名真实性，拒绝免费域名） |
 | GET | `/e/moments.js` | 朋友圈渲染模块（通常由 `e.js` 按需加载，公开，CORS） |
 | GET | `/e/apply.js` | 友链申请表单模块（通常由 `e.js` 按需加载，公开，CORS） |
 | GET | `/e/friends.js` | 友链墙渲染模块，可替代主题的 link.yml（通常由 `e.js` 按需加载） |

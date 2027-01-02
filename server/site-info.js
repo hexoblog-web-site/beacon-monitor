@@ -6,6 +6,7 @@
  */
 
 const feed = require('./feed');
+const domainPolicy = require('./domain-policy');
 
 const MAX_NAME = 40;
 const MAX_DESC = 120;
@@ -133,16 +134,9 @@ async function probeFavicon(origin) {
 }
 
 function normalizeInput(rawUrl) {
-  let parsed;
-  try {
-    parsed = new URL(String(rawUrl || '').trim());
-  } catch {
-    throw new Error('站点地址格式不正确');
-  }
-  if (!/^https?:$/.test(parsed.protocol)) throw new Error('只支持 http / https 地址');
-  if (!parsed.hostname || !parsed.hostname.includes('.')) throw new Error('请填写完整的域名');
-  const path = parsed.pathname.replace(/\/+$/, '');
-  return { url: parsed.origin + path, origin: parsed.origin };
+  // 域名准入（格式 / 非免费域名）统一由 domain-policy 负责
+  const { url, origin } = domainPolicy.assertAllowedDomain(rawUrl);
+  return { url, origin };
 }
 
 /**
@@ -151,7 +145,18 @@ function normalizeInput(rawUrl) {
  */
 async function fetchSiteInfo(rawUrl) {
   const { url, origin } = normalizeInput(rawUrl);
-  const html = await feed.fetchText(url, 8000);
+  let html;
+  try {
+    html = await feed.fetchText(url, 8000);
+  } catch (err) {
+    if (err && err.code === 'SSRF_BLOCKED') {
+      if (/无法解析/.test(err.message || '')) {
+        throw new Error('域名无法解析，请确认域名真实存在且已生效');
+      }
+      throw new Error('该域名指向内网或保留地址，已被拒绝');
+    }
+    throw err;
+  }
   const { metas, links, title } = extract(html);
 
   const name = pickName(metas, title);

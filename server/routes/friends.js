@@ -10,6 +10,7 @@ const db = require('../db');
 const engage = require('../engage');
 const friends = require('../friends');
 const siteInfo = require('../site-info');
+const domainPolicy = require('../domain-policy');
 const { requireAdmin } = require('../auth');
 
 const PUBLIC_DIR = path.join(__dirname, '..', '..', 'public');
@@ -23,7 +24,7 @@ function friendIpHash(req) {
     .slice(0, 16);
 }
 
-router.post('/api/e/friend-apply', (req, res) => {
+router.post('/api/e/friend-apply', async (req, res) => {
   if (db.getSetting('friend_apply_enabled') === '0') {
     return res.status(403).json({ error: '暂未开放友链申请' });
   }
@@ -33,6 +34,8 @@ router.post('/api/e/friend-apply', (req, res) => {
   const body = req.body || {};
   const overwrite = body.overwrite === true || body.overwrite === '1' || body.overwrite === 1;
   try {
+    // 提交前先校验域名真实性：格式 → 非免费域名 → 可解析且首页可达
+    await domainPolicy.verifyLiveDomain(String(body.url || ''));
     const result = friends.apply(body, { ipHash: friendIpHash(req), overwrite });
     // 只回执单号，不回传任何联系方式
     if (result.kind === 'update') {
@@ -52,7 +55,10 @@ router.post('/api/e/friend-apply', (req, res) => {
         existing: err.existing,
       });
     }
-    res.status(400).json({ error: err.message });
+    const payload = { error: err.message };
+    if (err.code) payload.code = err.code;
+    if (err.field) payload.field = err.field;
+    res.status(400).json(payload);
   }
 });
 
@@ -75,7 +81,10 @@ router.get('/api/e/site-info', async (req, res) => {
     const info = await siteInfo.fetchSiteInfo(String(req.query.url || ''));
     res.json({ ok: true, ...info });
   } catch (err) {
-    res.json({ ok: false, error: (err && err.message) || '未能识别该站点信息' });
+    const payload = { ok: false, error: (err && err.message) || '未能识别该站点信息' };
+    if (err && err.code) payload.code = err.code;
+    if (err && err.field) payload.field = err.field;
+    res.json(payload);
   }
 });
 
