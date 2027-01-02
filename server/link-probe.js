@@ -116,8 +116,20 @@ async function requestOnce(url, { timeoutMs = DEFAULT_TIMEOUT_MS, redirects = MA
       });
       if (REDIRECT_STATUS.has(res.status) && res.headers.get('location')) {
         res.body?.cancel().catch(() => {});
-        const next = new URL(res.headers.get('location'), current).toString();
-        current = next;
+        let next;
+        try {
+          next = new URL(res.headers.get('location'), current);
+        } catch {
+          const err = new Error('重定向地址不合法');
+          err.code = 'UNSAFE_REDIRECT';
+          throw err;
+        }
+        if (next.protocol !== 'http:' && next.protocol !== 'https:') {
+          const err = new Error('重定向地址不合法');
+          err.code = 'UNSAFE_REDIRECT';
+          throw err;
+        }
+        current = next.toString();
         continue;
       }
       const body = await readLimited(res);
@@ -131,8 +143,8 @@ async function requestOnce(url, { timeoutMs = DEFAULT_TIMEOUT_MS, redirects = MA
   throw err;
 }
 
-/** 把网络 / TLS / DNS 错误翻成用户看得懂的短原因 */
-function describeError(err, timeoutMs) {
+/** 把网络 / TLS / DNS 错误归类成稳定的错误码 + 用户看得懂的短原因（不再依赖调用方匹配中文文案） */
+function classifyError(err, timeoutMs) {
   const cause = err && err.cause;
   const code = String((cause && cause.code) || (err && err.code) || '');
   const msg = String((cause && cause.message) || (err && err.message) || '');
@@ -142,21 +154,34 @@ function describeError(err, timeoutMs) {
     /ABORT_ERR|UND_ERR_ABORTED|aborted/i.test(all)
   ) {
     const secs = timeoutMs >= 1000 ? `${Math.round(timeoutMs / 1000)} 秒` : `${timeoutMs} 毫秒`;
-    return `请求超时（${secs}）`;
+    return { code: 'TIMEOUT', message: `请求超时（${secs}）` };
   }
   if (err && err.code === 'SSRF_BLOCKED') {
-    if (/无法解析目标域名/.test(msg)) return '域名解析失败';
-    return '地址指向内网或保留地址';
+    if (/无法解析目标域名/.test(msg)) return { code: 'DNS_FAILED', message: '域名解析失败' };
+    return { code: 'PRIVATE_ADDRESS', message: '地址指向内网或保留地址' };
   }
-  if (/ENOTFOUND|EAI_AGAIN/i.test(all)) return '域名解析失败';
-  if (/ECONNREFUSED/i.test(all)) return '连接被拒绝';
-  if (/CERT_HAS_EXPIRED|certificate has expired/i.test(all)) return 'HTTPS 证书已过期';
-  if (/CERT|SELF_SIGNED|UNABLE_TO_VERIFY|ERR_TLS|altnames/i.test(all)) return 'HTTPS 证书不受信任';
+  if (/ENOTFOUND|EAI_AGAIN/i.test(all)) return { code: 'DNS_FAILED', message: '域名解析失败' };
+  if (/ECONNREFUSED/i.test(all)) return { code: 'REFUSED', message: '连接被拒绝' };
+  if (/CERT_HAS_EXPIRED|certificate has expired/i.test(all)) {
+    return { code: 'TLS_EXPIRED', message: 'HTTPS 证书已过期' };
+  }
+  if (/CERT|SELF_SIGNED|UNABLE_TO_VERIFY|ERR_TLS|altnames/i.test(all)) {
+    return { code: 'TLS_INVALID', message: 'HTTPS 证书不受信任' };
+  }
   if (/ECONNRESET|EPIPE|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|UND_ERR_SOCKET|other side closed|closed/i.test(all)) {
-    return '连接被重置';
+    return { code: 'RESET', message: '连接被重置' };
   }
-  if (err && err.code === 'TOO_MANY_REDIRECTS') return '重定向次数过多';
-  return '无法连接到对方站点';
+  if (err && err.code === 'TOO_MANY_REDIRECTS') {
+    return { code: 'TOO_MANY_REDIRECTS', message: '重定向次数过多' };
+  }
+  if (err && err.code === 'UNSAFE_REDIRECT') {
+    return { code: 'UNSAFE_REDIRECT', message: '重定向地址不合法' };
+  }
+  return { code: 'UNKNOWN', message: '无法连接到对方站点' };
+}
+
+function describeError(err, timeoutMs) {
+  return classifyError(err, timeoutMs).message;
 }
 
 /** HTTP 非 2xx 提示（可达但状态不寻常，不算异常，只如实写原因） */
@@ -197,7 +222,8 @@ async function probeHome(origin, opts = {}) {
       if (attempt < retries) await sleep(Number(delays[Math.min(attempt, delays.length - 1)]) || 0);
     }
   }
-  return { ok: false, error: describeError(lastErr, timeoutMs), attempts };
+  const reason = classifyError(lastErr, timeoutMs);
+  return { ok: false, error: reason.message, errorCode: reason.code, attempts };
 }
 
 /** 证书：只读 TLS 有效期，失败返回 null 不影响可达性 */
@@ -358,6 +384,7 @@ module.exports = {
   detectMutual,
   discoverFriendPages,
   describeError,
+  classifyError,
   httpHint,
   stripHost,
   FRIEND_PAGE_PATHS,

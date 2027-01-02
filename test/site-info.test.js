@@ -10,9 +10,11 @@ const siteInfo = require('../server/site-info');
 const FEED_XML = '<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>t</title></feed>';
 
 // 站点 A / B：同一个服务用路径区分
+let hitsA = 0;
 const serverA = http.createServer((req, res) => {
   const url = req.url.split('?')[0];
   if (url === '/a') {
+    hitsA += 1;
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     return res.end(
       '<!doctype html><html><head>' +
@@ -104,4 +106,13 @@ test('normalizeInput: 拒绝非 http(s) 与不完整域名', () => {
     url: 'https://example.com/blog',
     origin: 'https://example.com',
   });
+});
+
+test('fetchSiteInfo: 成功结果短时缓存，重复识别同一地址不再访问对方站点', async () => {
+  const first = await siteInfo.fetchSiteInfo(`${baseA}/a`);
+  const second = await siteInfo.fetchSiteInfo(`${baseA}/a`);
+  assert.deepEqual(first, second);
+  assert.equal(hitsA, 1);
+  assert.notEqual(first, second, '返回副本，调用方修改不影响缓存');
+  siteInfo.clearSiteInfoCache();
 });

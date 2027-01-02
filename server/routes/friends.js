@@ -47,17 +47,34 @@ router.post('/api/e/friend-apply', async (req, res) => {
     }
     res.json({ ok: true, kind: 'new', id: result.link.id, message: '已收到，等站长审核' });
   } catch (err) {
-    if (err.code === 'DUPLICATE') {
+    const code = err && err.code;
+    if (code === 'DUPLICATE') {
       return res.status(409).json({
         code: 'DUPLICATE',
         error: '该站点已在友链中',
         existing: err.existing,
       });
     }
-    const payload = { error: err.message };
-    if (err.code) payload.code = err.code;
-    if (err.field) payload.field = err.field;
-    res.status(400).json(payload);
+    // 并发提交同一地址时由唯一索引兜底，按“已存在”处理，不把 SQLite 原文抛给前端
+    if (typeof code === 'string' && code.startsWith('SQLITE_CONSTRAINT')) {
+      return res.status(409).json({ code: 'DUPLICATE', error: '该站点已在友链中' });
+    }
+    if (code === 'GATE_BUSY' || code === 'GATE_TIMEOUT') {
+      return res.status(503).json({ code: 'BUSY', error: err.message || '当前请求过多，请稍后再试' });
+    }
+    if (code === 'RATE_LIMITED') {
+      return res.status(429).json({ code: 'RATE_LIMITED', error: err.message || '提交太频繁，请稍后再试' });
+    }
+    const known = code === 'FREE_DOMAIN' || code === 'INVALID_FIELD' || (typeof code === 'string' && code.startsWith('DOMAIN_'));
+    if (known) {
+      const payload = { error: err.message };
+      if (code) payload.code = code;
+      if (err.field) payload.field = err.field;
+      return res.status(400).json(payload);
+    }
+    // 未预期的异常：记日志 + 返回统一文案，避免内部细节外泄或请求悬挂
+    console.error('[friends] 处理友链申请失败:', err);
+    return res.status(500).json({ error: '提交失败，请稍后再试' });
   }
 });
 
@@ -80,10 +97,23 @@ router.get('/api/e/site-info', async (req, res) => {
     const info = await siteInfo.fetchSiteInfo(String(req.query.url || ''));
     res.json({ ok: true, ...info });
   } catch (err) {
-    const payload = { ok: false, error: (err && err.message) || '未能识别该站点信息' };
-    if (err && err.code) payload.code = err.code;
-    if (err && err.field) payload.field = err.field;
-    res.json(payload);
+    const code = err && err.code;
+    if (code === 'GATE_BUSY' || code === 'GATE_TIMEOUT') {
+      return res.status(503).json({ ok: false, code: 'BUSY', error: err.message || '当前请求过多，请稍后再试' });
+    }
+    if (typeof code === 'string' && /^(?:DOMAIN_[A-Z_]+|FREE_DOMAIN|INVALID_FIELD|SSRF_BLOCKED|NOT_HTML)$/.test(code)) {
+      const payload = { ok: false, error: err.message };
+      payload.code = code;
+      if (err.field) payload.field = err.field;
+      return res.json(payload);
+    }
+    // fetchText 抛出的已知中文网络原因原样提示；未知异常不向前端透出内部细节
+    const msg = (err && err.message) || '';
+    if (/^(?:无法连接到对方站点|请求超时|对方返回 HTTP|重定向次数过多|重定向地址不合法|返回内容不是网页|域名)/.test(msg)) {
+      return res.json({ ok: false, error: msg });
+    }
+    console.error('[friends] 识别站点信息失败:', err);
+    return res.json({ ok: false, error: '未能识别该站点信息' });
   }
 });
 

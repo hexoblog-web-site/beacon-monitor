@@ -602,7 +602,11 @@ function apply(input, { ipHash, overwrite = false } = {}) {
         )
         .get(ipHash, Date.now() - 3600000).n
     : 0;
-  if (recent >= 3) throw new Error('提交太频繁，请一小时后再试');
+  if (recent >= 3) {
+    const limited = new Error('提交太频繁，请一小时后再试');
+    limited.code = 'RATE_LIMITED';
+    throw limited;
+  }
 
   const now = Date.now();
   const info = db

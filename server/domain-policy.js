@@ -18,6 +18,48 @@
 const net = require('node:net');
 const feed = require('./feed');
 const linkProbe = require('./link-probe');
+const { createGate } = require('./gate');
+
+// ---------- 对外探测的稳定性边界 ----------
+// 域名校验与站点信息识别都由公开流量触发，必须限制同时打出去的网络请求总量，
+// 否则并发提交会耗尽连接 / 内存，甚至把对方站点打挂。
+const LIVE_CONCURRENCY = 4;
+const LIVE_MAX_QUEUE = 32;
+const LIVE_WAIT_TIMEOUT_MS = 8000;
+const VERIFY_CACHE_TTL_MS = 5 * 60 * 1000;
+const VERIFY_CACHE_MAX = 200;
+const liveGate = createGate({
+  concurrency: LIVE_CONCURRENCY,
+  maxQueue: LIVE_MAX_QUEUE,
+  waitTimeoutMs: LIVE_WAIT_TIMEOUT_MS,
+});
+/** 成功校验结果短时缓存：key 为归一化后的站点 URL，值是完整校验结果 */
+const verifyCache = new Map();
+
+function cacheGet(key) {
+  const hit = verifyCache.get(key);
+  if (!hit) return null;
+  if (hit.expires <= Date.now()) {
+    verifyCache.delete(key);
+    return null;
+  }
+  // 命中后移到队尾（LRU），保证热点站点不会先被淘汰
+  verifyCache.delete(key);
+  verifyCache.set(key, hit);
+  return { ...hit.value };
+}
+
+function cacheSet(key, value) {
+  if (verifyCache.size >= VERIFY_CACHE_MAX) {
+    const oldest = verifyCache.keys().next().value;
+    if (oldest !== undefined) verifyCache.delete(oldest);
+  }
+  verifyCache.set(key, { value: { ...value }, expires: Date.now() + VERIFY_CACHE_TTL_MS });
+}
+
+function clearDomainCache() {
+  verifyCache.clear();
+}
 
 /** 免费二级域名 / 免费托管 / 免费动态域名 / 免费隧道 / 通配解析域名 */
 const FREE_HOST_SUFFIXES = Object.freeze([
@@ -58,6 +100,13 @@ const FREE_HOST_SUFFIXES = Object.freeze([
   'jimdofree.com',
   'hatenablog.com',
   'ameblo.jp',
+  '000webhostapp.com',
+  'infinityfreeapp.com',
+  'epizy.com',
+  'byethost.com',
+  'altervista.org',
+  'mystrikingly.com',
+  'fandom.com',
   // 免费动态域名 / 免费二级域名
   'duckdns.org',
   'no-ip.org',
@@ -148,6 +197,35 @@ function validHostname(host) {
 }
 
 /**
+ * 跳转后的域名是否仍属于同一站点：
+ *   - 完全相等，或一方是另一方的子域（example.com ↔ www.example.com）→ 允许
+ *   - 兄弟子域 / 其他域名 / IP 之间 → 拒绝（IP 只允许完全相同）
+ * 不依赖朴素「取最后两段」判断，foo.co.uk 与 bar.co.uk 不会被误判为同站。
+ */
+function isSameSiteHost(a, b) {
+  const x = normHost(a);
+  const y = normHost(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  const xBare = x.replace(/^\[|\]$/g, '');
+  const yBare = y.replace(/^\[|\]$/g, '');
+  if (net.isIP(xBare) || net.isIP(yBare)) return false;
+  return x.endsWith(`.${y}`) || y.endsWith(`.${x}`);
+}
+
+/** 准入可接受的 HTTP 状态：正常页面，或对方反爬 / 限流（站点真实存在，只是拦了机器人） */
+function isAdmittedStatus(status) {
+  const s = Number(status) || 0;
+  return (s >= 200 && s < 300) || s === 403 || s === 429;
+}
+
+/** 首页内容是否像一页真实网页（防空响应、纯 JSON / 纯文本占位） */
+function looksLikeHtml(body) {
+  const sample = String(body || '').slice(0, 16384);
+  return /<(?:!doctype\s+html|html|head|body|title)\b/i.test(sample);
+}
+
+/**
  * 静态准入校验（不发网络请求）。
  * 通过返回 { url, origin, host }；url 去掉末尾斜杠，与旧 normalizeInput 行为一致。
  */
@@ -162,6 +240,9 @@ function assertAllowedDomain(rawUrl) {
   }
   if (!/^https?:$/.test(parsed.protocol)) {
     throw policyError('只支持 http / https 地址', 'DOMAIN_INVALID', 'url');
+  }
+  if (parsed.username || parsed.password) {
+    throw policyError('站点地址不能包含用户名或密码', 'DOMAIN_INVALID', 'url');
   }
   const host = normHost(parsed.hostname);
   if (!host) throw policyError('请填写完整的域名', 'DOMAIN_INVALID', 'url');
@@ -186,26 +267,89 @@ function assertAllowedDomain(rawUrl) {
   }
 
   const path = parsed.pathname.replace(/\/+$/, '');
-  return { url: parsed.origin + path, origin: parsed.origin, host };
+  // 用归一化后的 host 重建 origin：去掉域名末尾的点，避免 URL 与校验用的 host 不一致
+  const origin = `${parsed.protocol}//${host}${parsed.port ? `:${parsed.port}` : ''}`;
+  return { url: origin + path, origin, host };
 }
 
 /**
- * 完整校验：静态规则 + 真实可达（DNS 解析到公网 + 首页返回 HTTP 响应）。
- * 拒绝免费域名时不发任何网络请求。
+ * 完整校验：静态规则 + 真实可达 + 跳转终点仍在同一站点 + 首页确实返回可用网页。
+ *
+ * 顺序：
+ *   1. assertAllowedDomain：格式 / 凭据 / IP / 免费域名，纯静态不发请求
+ *   2. 命中成功缓存直接返回（5 分钟，最多 200 条）
+ *   3. 通过有界并发闸门调用探测，避免公开流量把资源打满
+ *   4. 校验失败按结构化 errorCode 归类；成功则继续校验跳转终点域名、HTTP 状态与页面内容
+ *
+ * 可注入 opts.probe（默认 linkProbe.probeHome）、opts.noCache 供测试使用。
  */
-async function verifyLiveDomain(rawUrl, { timeoutMs = 6000 } = {}) {
+async function verifyLiveDomain(rawUrl, opts = {}) {
+  const timeoutMs = Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : 6000;
   const info = assertAllowedDomain(rawUrl);
-  const home = await linkProbe.probeHome(info.origin, { timeoutMs, retries: 0 });
-  if (!home.ok) {
-    if (/域名解析失败/.test(home.error)) {
+  if (!opts.noCache) {
+    const cached = cacheGet(info.url);
+    if (cached) return cached;
+  }
+
+  const probe = typeof opts.probe === 'function' ? opts.probe : linkProbe.probeHome;
+  let home;
+  try {
+    home = await liveGate.run(() => probe(info.origin, { timeoutMs, retries: 0 }));
+  } catch (err) {
+    if (err && (err.code === 'GATE_BUSY' || err.code === 'GATE_TIMEOUT')) {
+      throw policyError(err.message || '当前请求过多，请稍后再试', err.code, 'url');
+    }
+    throw err;
+  }
+
+  if (!home || !home.ok) {
+    const reason = (home && home.error) || '无法连接到对方站点';
+    const reasonCode = home && home.errorCode;
+    const dnsFailed = reasonCode ? reasonCode === 'DNS_FAILED' : /域名解析失败/.test(reason);
+    const privateBlocked = reasonCode ? reasonCode === 'PRIVATE_ADDRESS' : /内网或保留地址/.test(reason);
+    if (dnsFailed) {
       throw policyError('域名无法解析，请确认域名真实存在且已生效', 'DOMAIN_UNRESOLVED', 'url');
     }
-    if (/内网或保留地址/.test(home.error)) {
+    if (privateBlocked) {
       throw policyError('该域名指向内网或保留地址，已被拒绝', 'DOMAIN_BLOCKED', 'url');
     }
-    throw policyError(`站点无法访问（${home.error}），请确认域名真实可用`, 'DOMAIN_UNREACHABLE', 'url');
+    throw policyError(`站点无法访问（${reason}），请确认域名真实可用`, 'DOMAIN_UNREACHABLE', 'url');
   }
-  return { ...info, status: home.status, finalUrl: home.url };
+
+  // 跳转终点复验：自定义域名 301 到免费二级域名 / 别的站点，都不能算通过准入
+  const finalRaw = home.url || `${info.origin}/`;
+  let finalParsed;
+  try {
+    finalParsed = new URL(finalRaw);
+  } catch {
+    throw policyError('站点跳转地址不合法', 'DOMAIN_UNREACHABLE', 'url');
+  }
+  if (finalParsed.protocol !== 'http:' && finalParsed.protocol !== 'https:') {
+    throw policyError('站点跳转地址不合法', 'DOMAIN_UNREACHABLE', 'url');
+  }
+  const finalHost = normHost(finalParsed.hostname);
+  if (freeDomainMatch(finalHost)) {
+    throw policyError(`站点会跳转到免费域名（${finalHost}），不接受免费域名`, 'FREE_DOMAIN', 'url');
+  }
+  if (!isSameSiteHost(info.host, finalHost)) {
+    throw policyError(
+      `站点会跳转到其他域名（${finalHost}），请直接填写跳转后的地址`,
+      'DOMAIN_REDIRECT',
+      'url'
+    );
+  }
+
+  const status = Number(home.status) || 0;
+  if (!isAdmittedStatus(status)) {
+    throw policyError(`站点返回 HTTP ${status || '异常'}，无法确认是有效站点`, 'DOMAIN_HTTP_ERROR', 'url');
+  }
+  if (status >= 200 && status < 300 && !looksLikeHtml(home.body)) {
+    throw policyError('站点首页没有返回可识别的网页内容', 'DOMAIN_NOT_HTML', 'url');
+  }
+
+  const result = { ...info, status, finalUrl: finalRaw };
+  if (!opts.noCache) cacheSet(info.url, result);
+  return result;
 }
 
 module.exports = {
@@ -214,6 +358,10 @@ module.exports = {
   freeDomainMatch,
   isFreeDomain,
   validHostname,
+  isSameSiteHost,
+  isAdmittedStatus,
+  looksLikeHtml,
+  clearDomainCache,
   FREE_HOST_SUFFIXES,
   FREE_TLDS,
 };
