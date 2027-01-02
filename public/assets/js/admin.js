@@ -2130,8 +2130,8 @@
 
   // ---------- 友圈文章 ----------
 
-  // 后台只做抓取结果预览：展示最新 20 篇，完整时间线由博客前台的朋友动态组件渲染
-  const MOMENT_PREVIEW_COUNT = 20;
+  // 后台只做抓取结果预览：展示最新 10 篇（仅用于确认显示正常），完整时间线由博客前台的朋友动态组件渲染
+  const MOMENT_PREVIEW_COUNT = 10;
 
   async function loadMomentsBanner() {
     try {
