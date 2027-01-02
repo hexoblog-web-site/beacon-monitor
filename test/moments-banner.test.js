@@ -129,7 +129,7 @@ test('后台朋友动态页倒数第二行含 Banner 设置卡片，在线朋友
   const pub = path.join(__dirname, '..', 'public');
   assert.ok(fs.existsSync(path.join(pub, 'moments.html')));
   const adminJs = fs.readFileSync(path.join(pub, 'assets', 'js', 'admin.js'), 'utf8');
-  assert.ok(/const MOMENT_PREVIEW_COUNT = 10;/.test(adminJs), '后台友圈文章列表只保留最新 10 条预览');
+  assert.ok(/const MOMENT_PREVIEW_COUNT = 5;/.test(adminJs), '后台友圈文章列表只保留最新 5 条预览');
   assert.ok(fs.existsSync(path.join(pub, 'assets', 'js', 'moments-page.js')));
   assert.ok(fs.existsSync(path.join(pub, 'assets', 'style', 'moments-page.css')));
 });
