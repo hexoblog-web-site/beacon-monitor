@@ -1,5 +1,5 @@
 /*!
- * Beacon 友链申请 0.3.0 — 在博客里嵌一个申请表单
+ * Beacon 友链申请 0.4.0 — 在博客里嵌一个申请表单
  *
  * 两种用法，二选一：
  *   1) 嵌进现有页面：<div data-friend-apply></div>  然后，e.js 会自动加载本文件
@@ -227,47 +227,52 @@
     if (document.getElementById('beacon-apply-style')) return;
     var css =
       '.bma{max-width:100%;font-size:14px;line-height:1.6;color:inherit}' +
-      '.bma-title{margin:0 0 6px;font-size:17px;font-weight:600}' +
-      '.bma-note{margin:0 0 18px;font-size:13px;opacity:.62}' +
-      '.bma-row{display:flex;align-items:flex-start;gap:12px;margin-bottom:14px}' +
-      '.bma-row label{flex:0 0 28px;margin:0;padding-top:10px;font-size:13.5px;font-weight:600;' +
-      'color:var(--text,#16202c);line-height:1.6;white-space:nowrap}' +
+      '.bma-title{margin:0 0 6px;font-size:20px;font-weight:700;line-height:1.45;color:var(--text-heading,inherit)}' +
+      '.bma-note{margin:0 0 20px;font-size:13px;line-height:1.7;color:var(--text-muted,rgba(128,128,128,.85))}' +
+      '.bma-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px 16px;margin-bottom:16px}' +
+      '.bma-row{display:block;margin:0;min-width:0}' +
+      '.bma-row label{display:block;margin:0 0 6px;font-size:12.5px;font-weight:600;line-height:1.5;' +
+      'color:var(--text-heading,var(--text,#16202c))}' +
       '.bma-row label b{display:none}' +
-      '.bma-field{flex:1 1 auto;min-width:0}' +
-      '.bma-row input{width:100%;box-sizing:border-box;height:40px;' +
-      'padding:8px 13px;border-radius:10px;border:1px solid rgba(128,128,128,.22);' +
-      'background:transparent;color:inherit;font:inherit;font-size:13.5px;outline:none;' +
+      '.bma-field{min-width:0}' +
+      '.bma-row input{width:100%;box-sizing:border-box;height:42px;' +
+      'padding:9px 13px;border-radius:10px;border:1px solid var(--line,rgba(128,128,128,.24));' +
+      'background:var(--bg-subtle,rgba(128,128,128,.05));color:inherit;font:inherit;font-size:13.5px;outline:none;' +
       'transition:border-color .18s,box-shadow .18s,background .18s}' +
-      '.bma-row input:focus{border-color:var(--brand,#18a999);box-shadow:0 0 0 3px rgba(24,169,153,.14);' +
-      'background:rgba(128,128,128,.03)}' +
+      '.bma-row input:focus{border-color:var(--brand,#18a999);' +
+      'box-shadow:0 0 0 3px color-mix(in srgb,var(--brand,#18a999) 16%,transparent);' +
+      'background:var(--bg-card,#fff)}' +
       '.bma-row input::placeholder{color:rgba(128,128,128,.62)}' +
       '.bma-autofill{display:block;margin-top:6px;font-size:12px;line-height:1.55;' +
       'color:var(--brand,#18a999);min-height:1em}' +
-      '.bma-paste{margin-top:16px;margin-left:40px}' +
+      '.bma-paste{margin-top:4px}' +
       '.bma-paste label{display:block;margin:0 0 7px;font-size:12.5px;line-height:1.6;' +
-      'color:rgba(24,169,153,.92);opacity:.9}' +
-      '.bma-paste textarea{width:100%;box-sizing:border-box;min-height:108px;padding:11px 13px;' +
-      'border-radius:10px;border:1px solid rgba(128,128,128,.22);background:rgba(128,128,128,.025);' +
+      'color:var(--text-muted,rgba(128,128,128,.9))}' +
+      '.bma-paste textarea{width:100%;box-sizing:border-box;min-height:96px;padding:11px 13px;' +
+      'border-radius:10px;border:1px solid var(--line,rgba(128,128,128,.24));background:var(--bg-subtle,rgba(128,128,128,.05));' +
       'color:inherit;font:inherit;font-size:13px;line-height:1.75;resize:vertical;outline:none}' +
-      '.bma-paste textarea:focus{border-color:var(--brand,#18a999);box-shadow:0 0 0 3px rgba(24,169,153,.14)}' +
-      '.bma-paste textarea::placeholder{color:rgba(128,128,128,.72)}' +
+      '.bma-paste textarea:focus{border-color:var(--brand,#18a999);' +
+      'box-shadow:0 0 0 3px color-mix(in srgb,var(--brand,#18a999) 16%,transparent);background:var(--bg-card,#fff)}' +
+      '.bma-paste textarea::placeholder{color:rgba(128,128,128,.62)}' +
       '.bma-fill{display:block;margin-top:6px;font-size:12px;color:var(--brand,#18a999);min-height:1em}' +
-      '.bma-foot{display:block;margin-top:16px}' +
-      '.bma-btn{display:inline-flex;align-items:center;justify-content:center;width:100%;padding:11px 20px;' +
-      'border-radius:10px;border:1px solid var(--brand,#18a999);background:var(--brand,#18a999);' +
-      'color:#fff;font:inherit;font-size:14px;font-weight:600;cursor:pointer;letter-spacing:.2px;' +
+      '.bma-foot{display:block;margin-top:18px}' +
+      '.bma-btn{display:inline-flex;align-items:center;justify-content:center;width:100%;height:46px;padding:0 20px;' +
+      'border-radius:12px;border:1px solid var(--brand,#18a999);background:var(--brand,#18a999);' +
+      'color:#fff;font:inherit;font-size:14.5px;font-weight:600;cursor:pointer;letter-spacing:.2px;' +
       'transition:background .18s,border-color .18s,transform .12s,box-shadow .18s}' +
-      '.bma-btn:hover{background:var(--brand-deep,#139488);border-color:var(--brand-deep,#139488);box-shadow:0 6px 16px rgba(24,169,153,.22)}' +
-      '.bma-btn:active{transform:scale(.99)}' +
+      '.bma-btn:hover{background:var(--brand-deep,#139488);border-color:var(--brand-deep,#139488);' +
+      'box-shadow:0 8px 20px color-mix(in srgb,var(--brand,#18a999) 28%,transparent)}' +
+      '.bma-btn:active{transform:scale(.995)}' +
       '.bma-btn[disabled]{opacity:.55;cursor:default;box-shadow:none}' +
-      '.bma-msg{display:block;margin-top:9px;font-size:12.5px;line-height:1.5}' +
+      '.bma-msg{display:block;margin-top:10px;font-size:12.5px;line-height:1.5;text-align:center}' +
       '.bma-msg.is-error{color:#dc2626}' +
       '.bma-msg.is-ok{color:#16a34a}' +
-      '.bma-done{padding:22px 18px;border-radius:12px;border:1px dashed rgba(128,128,128,.34);text-align:center}' +
+      '.bma-done{padding:22px 18px;border-radius:12px;border:1px dashed var(--line,rgba(128,128,128,.34));text-align:center}' +
       '.bma-done strong{display:block;margin-bottom:6px;font-size:15px}' +
       '.bma-done span{font-size:13px;opacity:.66}' +
       '@media (max-width:480px){' +
-      '.bma-row{display:block}.bma-row label{display:block;padding-top:0;margin-bottom:5px}' +
+      '.bma-title{font-size:18px}' +
+      '.bma-grid{grid-template-columns:1fr;gap:12px}' +
       '.bma-paste{margin-left:0}' +
       '}';
     var tag = document.createElement('style');
@@ -321,9 +326,9 @@
       '</div>';
 
     return (
-      (title ? '<h3 class="bma-title">' + esc(title) + '</h3>' : '') +
-      (note ? '<p class="bma-note">' + esc(note) + '</p>' : '') +
-      rows +
+      (title ? '<div class="bma-title">' + esc(title) + '</div>' : '') +
+      (note ? '<div class="bma-note">' + esc(note) + '</div>' : '') +
+      '<div class="bma-grid">' + rows + '</div>' +
       pasteBox +
       '<div class="bma-foot">' +
       '<button class="bma-btn" type="submit">✈ 提交申请</button>' +
@@ -563,7 +568,7 @@
   }
 
   window.BeaconApply = {
-    version: '0.3.0',
+    version: '0.4.0',
     server: SERVER,
     parsePaste: parsePaste,
     reload: boot,

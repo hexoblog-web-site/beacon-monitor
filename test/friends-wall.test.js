@@ -26,31 +26,33 @@ const DAY = 86400000;
 test('wallConfig: 默认阶梯', () => {
   const cfg = friends.wallConfig();
   assert.deepEqual(
-    cfg.tiers.map((t) => [t.min, t.name, t.emoji]),
+    cfg.tiers.map((t) => [t.min, t.name, t.emoji, t.desc]),
     [
-      [20, '生产队的驴', '🐴'],
-      [10, '稳定输出中', '⚙️'],
-      [5, '间歇性发作', '⚡'],
-      [1, '诈尸式更新', '🧟'],
-      [0, '已金盆洗手', '🧼'],
+      [20, '生产队的驴', '🐴', '劳模级更新，值得常来'],
+      [10, '稳定输出中', '⚙️', '稳定产出，内容常新'],
+      [5, '间歇性发作', '⚡', '灵感来了就更一篇'],
+      [1, '诈尸式更新', '🧟', '常年潜水，偶尔冒泡'],
+      [0, '已金盆洗手', '🧼', '已经封笔，江湖再见'],
     ]
   );
   assert.equal(cfg.roam, '周游列国中');
   assert.equal(cfg.roam_emoji, '🌍');
+  assert.equal(cfg.roam_desc, '暂时取不到 RSS，去向成谜');
   assert.equal(cfg.hole_days, 7);
 });
 
 test('wallConfig: 可自定义并校验（门槛递减、组名不重复、最后一档为 0）', () => {
   const custom = {
     tiers: [
-      { min: 30, name: '大佬', emoji: '🏆' },
-      { min: 12, name: '勤更', emoji: '📝' },
-      { min: 6, name: '常客', emoji: '👋' },
-      { min: 1, name: '路人', emoji: '🌱' },
-      { min: 0, name: '隐退', emoji: '🛌' },
+      { min: 30, name: '大佬', emoji: '🏆', desc: '大佬带带我' },
+      { min: 12, name: '勤更', emoji: '📝', desc: '稳定更新' },
+      { min: 6, name: '常客', emoji: '👋', desc: '经常路过' },
+      { min: 1, name: '路人', emoji: '🌱', desc: '偶尔出现' },
+      { min: 0, name: '隐退', emoji: '🛌', desc: '' },
     ],
     roam: '云游四方',
     roam_emoji: '🧳',
+    roam_desc: '在外云游中',
     hole_days: 14,
   };
   const saved = friends.saveWallConfig(custom);
@@ -102,6 +104,19 @@ test('wallConfig: 可自定义并校验（门槛递减、组名不重复、最�
   assert.throws(
     () => friends.saveWallConfig({ ...custom, tiers: [{ ...custom.tiers[0], emoji: '🐴🐴🐴🐴🐴' }, ...custom.tiers.slice(1)] }),
     /最多 4 个字符/
+  );
+  // 旧配置没有 desc 字段时回退默认副文案；显式留空则保留空串（不显示）；超 40 字报错
+  const noDesc = JSON.parse(JSON.stringify(custom));
+  noDesc.tiers.forEach((t) => delete t.desc);
+  delete noDesc.roam_desc;
+  const withDesc = friends.saveWallConfig(noDesc);
+  assert.equal(withDesc.tiers[0].desc, '劳模级更新，值得常来');
+  assert.equal(withDesc.roam_desc, '暂时取不到 RSS，去向成谜');
+  assert.equal(withDesc.tiers[4].desc, '已经封笔，江湖再见');
+  assert.deepEqual(friends.saveWallConfig(custom).tiers[4].desc, '');
+  assert.throws(
+    () => friends.saveWallConfig({ ...custom, tiers: [{ ...custom.tiers[0], desc: '字'.repeat(41) }, ...custom.tiers.slice(1)] }),
+    /副文案不能超过 40 个字/
   );
   friends.saveWallConfig(custom);
 
@@ -189,4 +204,33 @@ test('publicLinks: 带出近一年发文数、测速结果、失联天数、RSS 
   assert.equal(flat.length, 4);
   assert.ok(!('posts_365' in flat[0]));
   assert.ok(!('speed_ms' in flat[0]));
+});
+
+test('fishingPosts: 只取已通过且未失联友链的文章，字段精简', () => {
+  const fed = friends.fishingPosts(40);
+  assert.ok(fed.length >= 5);
+  assert.ok(fed.every((p) => p.url && p.title && p.name));
+  assert.ok(fed.every((p) => Object.keys(p).sort().join(',') === 'avatar,name,title,url'));
+  assert.ok(fed.some((p) => p.name === '勤更站' && p.title === '新文章一'));
+
+  // 失联站的文章不进「钓鱼」；空标题也过滤
+  const downId = db.prepare("SELECT id FROM friend_link WHERE url = 'https://down.example.com'").get().id;
+  db.prepare('INSERT INTO friend_post (link_id, title, url, summary, published_at, fetched_at) VALUES (?, ?, ?, NULL, ?, ?)').run(
+    downId,
+    '失联站的文章',
+    'https://down.example.com/p1',
+    Date.now(),
+    Date.now()
+  );
+  db.prepare('INSERT INTO friend_post (link_id, title, url, summary, published_at, fetched_at) VALUES (?, ?, ?, NULL, ?, ?)').run(
+    db.prepare("SELECT id FROM friend_link WHERE url = 'https://nofeed.example.com'").get().id,
+    '   ',
+    'https://nofeed.example.com/p-blank',
+    Date.now(),
+    Date.now()
+  );
+  const again = friends.fishingPosts(40);
+  assert.ok(!again.some((p) => p.title === '失联站的文章'));
+  assert.ok(!again.some((p) => !p.title));
+  assert.equal(friends.fishingPosts(2).length, 2);
 });

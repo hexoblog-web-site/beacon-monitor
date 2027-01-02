@@ -91,6 +91,7 @@ router.get('/api/e/friends.json', (req, res) => {
     rss: db.getSetting('owner_rss') || '',
     cover: db.getSetting('owner_cover') || '',
     wall: friends.wallConfig(),
+    fishing: friends.fishingPosts(40),
     links: friends.publicLinks(),
     updatedAt: Date.now(),
   });

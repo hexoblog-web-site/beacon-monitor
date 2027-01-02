@@ -761,14 +761,15 @@
   // 友链墙分组标准（后台可改，默认阶梯与 server/friends.js 的 WALL_DEFAULT 保持一致）
   const FRIEND_WALL_DEFAULT = {
     tiers: [
-      { min: 20, name: '生产队的驴', emoji: '🐴' },
-      { min: 10, name: '稳定输出中', emoji: '⚙️' },
-      { min: 5, name: '间歇性发作', emoji: '⚡' },
-      { min: 1, name: '诈尸式更新', emoji: '🧟' },
-      { min: 0, name: '已金盆洗手', emoji: '🧼' },
+      { min: 20, name: '生产队的驴', emoji: '🐴', desc: '劳模级更新，值得常来' },
+      { min: 10, name: '稳定输出中', emoji: '⚙️', desc: '稳定产出，内容常新' },
+      { min: 5, name: '间歇性发作', emoji: '⚡', desc: '灵感来了就更一篇' },
+      { min: 1, name: '诈尸式更新', emoji: '🧟', desc: '常年潜水，偶尔冒泡' },
+      { min: 0, name: '已金盆洗手', emoji: '🧼', desc: '已经封笔，江湖再见' },
     ],
     roam: '周游列国中',
     roam_emoji: '🌍',
+    roam_desc: '暂时取不到 RSS，去向成谜',
     hole_days: 7,
   };
 
@@ -783,19 +784,25 @@
       .map((t, i) => {
         const last = i === src.tiers.length - 1;
         const emoji = String(t.emoji == null ? '' : t.emoji).trim() || FRIEND_WALL_DEFAULT.tiers[i].emoji;
+        const desc = String(t.desc == null ? FRIEND_WALL_DEFAULT.tiers[i].desc : t.desc);
         return (
-          `<label class="wall-tier"><span class="wall-tier-lead">第 ${i + 1} 档 · 近一年 ≥</span>` +
+          `<div class="wall-tier"><div class="wall-tier-line">` +
+          `<span class="wall-tier-lead">第 ${i + 1} 档 · 近一年 ≥</span>` +
           `<input type="number" id="wallMin${i}" min="0" max="9999" step="1" value="${Math.max(0, Math.round(Number(t.min) || 0))}"${last ? ' readonly' : ''}>` +
           `<span class="wall-tier-unit">篇</span><span class="wall-tier-arrow">→</span>` +
           `<input type="text" id="wallEmoji${i}" class="wall-emoji" maxlength="16" value="${esc(emoji)}" placeholder="图标" aria-label="第 ${i + 1} 档图标">` +
           `<input type="text" id="wallName${i}" maxlength="20" value="${esc(String(t.name || ''))}" placeholder="组名">` +
-          `</label>`
+          `</div>` +
+          `<input type="text" id="wallDesc${i}" class="wall-desc" maxlength="40" value="${esc(desc)}" placeholder="组标题下的一句副文案，留空不显示" aria-label="第 ${i + 1} 档副文案">` +
+          `</div>`
         );
       })
       .join('');
     const roamEmoji = String(src.roam_emoji == null ? '' : src.roam_emoji).trim() || FRIEND_WALL_DEFAULT.roam_emoji;
+    const roamDesc = String(src.roam_desc == null ? FRIEND_WALL_DEFAULT.roam_desc : src.roam_desc);
     if ($('#wallRoam')) $('#wallRoam').value = src.roam || FRIEND_WALL_DEFAULT.roam;
     if ($('#wallRoamEmoji')) $('#wallRoamEmoji').value = roamEmoji;
+    if ($('#wallRoamDesc')) $('#wallRoamDesc').value = roamDesc;
     if ($('#wallHoleDays')) $('#wallHoleDays').value = Number(src.hole_days) || FRIEND_WALL_DEFAULT.hole_days;
   }
 
@@ -806,12 +813,14 @@
         min: Number($(`#wallMin${i}`) ? $(`#wallMin${i}`).value : 0),
         name: String($(`#wallName${i}`) ? $(`#wallName${i}`).value : '').trim(),
         emoji: String($(`#wallEmoji${i}`) ? $(`#wallEmoji${i}`).value : '').trim(),
+        desc: String($(`#wallDesc${i}`) ? $(`#wallDesc${i}`).value : '').trim(),
       });
     }
     return {
       tiers,
       roam: String($('#wallRoam') ? $('#wallRoam').value : '').trim(),
       roam_emoji: String($('#wallRoamEmoji') ? $('#wallRoamEmoji').value : '').trim(),
+      roam_desc: String($('#wallRoamDesc') ? $('#wallRoamDesc').value : '').trim(),
       hole_days: Number($('#wallHoleDays') ? $('#wallHoleDays').value : 7) || 7,
     };
   }

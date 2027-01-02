@@ -207,7 +207,7 @@ test('顶部头图：渐变标题、随机访问/申请按钮、两排头像墙�
   const html = w.buildHtml({ links }, OPTS);
   // 头图在分组前面
   assert.ok(html.indexOf('bf-hero') > -1 && html.indexOf('bf-hero') < html.indexOf('flink-group-title'));
-  assert.match(html, /<p class="bf-hero-kicker">友情链接<\/p>/);
+  assert.match(html, /<div class="bf-hero-kicker">友情链接<\/div>/);
   assert.match(html, /<h2 class="bf-hero-title">与数百名博主无限进步<\/h2>/);
   assert.match(html, /data-bf-random/);
   assert.match(html, /随机访问/);
@@ -230,7 +230,7 @@ test('顶部头图：渐变标题、随机访问/申请按钮、两排头像墙�
   // 容器参数覆盖头图文案 / 关掉头图
   const custom = w.buildHtml({ links }, { ...OPTS, title: '我的友链们', kicker: 'FRIENDS' });
   assert.match(custom, /<h2 class="bf-hero-title">我的友链们<\/h2>/);
-  assert.match(custom, /<p class="bf-hero-kicker">FRIENDS<\/p>/);
+  assert.match(custom, /<div class="bf-hero-kicker">FRIENDS<\/div>/);
   const plain = w.buildHtml({ links }, { ...OPTS, noHero: true });
   assert.ok(!plain.includes('bf-hero'));
   assert.ok(plain.includes('flink-apply'));
@@ -258,4 +258,73 @@ test('顶部头图：渐变标题、随机访问/申请按钮、两排头像墙�
   assert.match(withHole, /<h2 class="flink-group-title">① 生产队的驴/);
   assert.equal((withHole.match(/class="bf-avatar"/g) || []).length, 6);
   assert.ok(withHole.indexOf('洞底') > withHole.indexOf('flink-hole'));
+});
+
+test('「🎣 钓鱼」：随机友链文章与刷新按钮，可按容器参数关掉', () => {
+  const w = loadWall();
+  const links = [link({ name: '甲站', posts_365: 3 })];
+  const payload = {
+    links,
+    fishing: [
+      { name: '甲站', title: 'A<b>篇', url: 'https://a.example.com/p1', avatar: '' },
+      { name: '乙站', title: '第二篇', url: 'https://b.example.com/p2', avatar: '' },
+    ],
+  };
+  const html = w.buildHtml(payload, OPTS);
+  // 位置：头图之后、分组之前
+  assert.ok(html.indexOf('bf-fishing') > html.indexOf('bf-hero'));
+  assert.ok(html.indexOf('bf-fishing') < html.indexOf('flink-group-title'));
+  assert.match(html, /<h2 class="bf-fishing-title">🎣 钓鱼<\/h2>/);
+  assert.match(html, /data-bf-fish title="换一篇"/);
+  assert.match(html, /class="bf-fishing-card"/);
+  assert.ok(html.includes('来自友链 <b>甲站</b> 的文章：'));
+  assert.ok(html.includes('href="https://a.example.com/p1"'));
+  // 文章标题转义输出，不会注入标签
+  assert.ok(html.includes('>A&lt;b&gt;篇</a>'));
+
+  // 关掉头图时「钓鱼」照常出现；data-no-fishing 时整个区块不渲染
+  const plain = w.buildHtml(payload, { ...OPTS, noHero: true });
+  assert.ok(!plain.includes('bf-hero'));
+  assert.ok(plain.includes('bf-fishing'));
+  const noFish = w.buildHtml(payload, { ...OPTS, noFishing: true });
+  assert.ok(!noFish.includes('bf-fishing'));
+
+  // 没有文章数据时不渲染空区块
+  const empty = w.buildHtml({ links, fishing: [] }, OPTS);
+  assert.ok(!empty.includes('bf-fishing'));
+  const none = w.buildHtml({ links }, OPTS);
+  assert.ok(!none.includes('bf-fishing'));
+});
+
+test('分组副文案：默认一句、自定义覆盖、留空不显示', () => {
+  const w = loadWall();
+  const html = w.buildHtml({ links: [link({ name: '甲', posts_365: 25 })] }, OPTS);
+  assert.match(html, /<div class="flink-group-desc">劳模级更新，值得常来<\/div>/);
+  // 副文案在标题之后、卡片列表之前
+  assert.ok(html.indexOf('flink-group-desc') < html.indexOf('class="flink-list'));
+
+  const wall = {
+    tiers: w.defaultWall.tiers.map((t, i) => ({ ...t, desc: i === 0 ? '我家大佬' : '' })),
+    roam: w.defaultWall.roam,
+    roam_emoji: w.defaultWall.roam_emoji,
+    roam_desc: '出去云游了',
+    hole_days: 7,
+  };
+  const custom = w.buildHtml(
+    {
+      wall,
+      links: [
+        link({ name: '甲', posts_365: 25 }),
+        link({ name: '乙', posts_365: 0 }),
+        link({ name: '丙', rss_ok: false }),
+      ],
+    },
+    OPTS
+  );
+  assert.ok(custom.includes('<div class="flink-group-desc">我家大佬</div>'));
+  assert.ok(custom.includes('<div class="flink-group-desc">出去云游了</div>'));
+  // 留空的两组没有副文案段落
+  assert.ok(!custom.includes('已经封笔'));
+  // 默认文案也不应出现（被自定义覆盖）
+  assert.ok(!custom.includes('劳模级更新，值得常来'));
 });

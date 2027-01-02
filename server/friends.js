@@ -24,16 +24,20 @@ const WALL_TIER_COUNT = 5;
 /** 友链墙分档默认值（后台「友链巡检 → 友链墙分组标准」可改） */
 const WALL_DEFAULT = Object.freeze({
   tiers: Object.freeze([
-    Object.freeze({ min: 20, name: '生产队的驴', emoji: '🐴' }),
-    Object.freeze({ min: 10, name: '稳定输出中', emoji: '⚙️' }),
-    Object.freeze({ min: 5, name: '间歇性发作', emoji: '⚡' }),
-    Object.freeze({ min: 1, name: '诈尸式更新', emoji: '🧟' }),
-    Object.freeze({ min: 0, name: '已金盆洗手', emoji: '🧼' }),
+    Object.freeze({ min: 20, name: '生产队的驴', emoji: '🐴', desc: '劳模级更新，值得常来' }),
+    Object.freeze({ min: 10, name: '稳定输出中', emoji: '⚙️', desc: '稳定产出，内容常新' }),
+    Object.freeze({ min: 5, name: '间歇性发作', emoji: '⚡', desc: '灵感来了就更一篇' }),
+    Object.freeze({ min: 1, name: '诈尸式更新', emoji: '🧟', desc: '常年潜水，偶尔冒泡' }),
+    Object.freeze({ min: 0, name: '已金盆洗手', emoji: '🧼', desc: '已经封笔，江湖再见' }),
   ]),
   roam: '周游列国中',
   roam_emoji: '🌍',
+  roam_desc: '暂时取不到 RSS，去向成谜',
   hole_days: 7,
 });
+/** 「钓鱼」区块：一次下发多少篇友链文章供前端随机换（ORDER BY RANDOM() 小表够用） */
+const FISHING_LIMIT = 40;
+const WALL_DESC_MAX = 40;
 /** 巡检并发：站点探测会连带翻友链页，并发太高容易触发对方限流反被判不可达 */
 const CHECK_CONCURRENCY = 2;
 
@@ -891,6 +895,29 @@ function publicLinks() {
   });
 }
 
+// ---------- 「钓鱼」区块：从友链文章里随机抽几篇，前端随机展示并换一篇 ----------
+
+function fishingPosts(limit = FISHING_LIMIT) {
+  const n = Math.max(1, Math.min(80, Number(limit) || FISHING_LIMIT));
+  return db
+    .prepare(
+      `SELECT p.title, p.url, l.name, l.avatar
+         FROM friend_post p
+         JOIN friend_link l ON l.id = p.link_id
+        WHERE l.status = 'approved'
+          AND (l.site_state IS NULL OR l.site_state != 'down')
+          AND p.url IS NOT NULL AND TRIM(p.title) != ''
+        ORDER BY RANDOM() LIMIT ?`
+    )
+    .all(n)
+    .map((r) => ({
+      name: r.name || '',
+      title: String(r.title || '').trim(),
+      url: r.url || '',
+      avatar: r.avatar || '',
+    }));
+}
+
 // ---------- 友链墙分组标准（后台可改，博客友链墙按此分组） ----------
 
 function defaultWallConfig() {
@@ -898,6 +925,7 @@ function defaultWallConfig() {
     tiers: WALL_DEFAULT.tiers.map((t) => ({ ...t })),
     roam: WALL_DEFAULT.roam,
     roam_emoji: WALL_DEFAULT.roam_emoji,
+    roam_desc: WALL_DEFAULT.roam_desc,
     hole_days: WALL_DEFAULT.hole_days,
   };
 }
@@ -907,6 +935,14 @@ function cleanEmoji(raw, fallback, label) {
   const emoji = String(raw == null ? '' : raw).trim() || fallback;
   if (Array.from(emoji).length > 4) throw new Error(`${label}的图标最多 4 个字符`);
   return emoji;
+}
+
+/** 组标题下面的一句副文案：旧配置没有这个字段时回退默认；显式留空表示不显示 */
+function cleanWallDesc(raw, fallback, label) {
+  if (raw == null) return fallback;
+  const desc = String(raw).replace(/\s+/g, ' ').trim();
+  if (desc.length > WALL_DESC_MAX) throw new Error(`${label}的副文案不能超过 ${WALL_DESC_MAX} 个字`);
+  return desc;
 }
 
 function cleanWallConfig(input) {
@@ -926,7 +962,8 @@ function cleanWallConfig(input) {
     if (!Number.isFinite(min) || min < 0 || min > 9999) throw new Error(`第 ${i + 1} 档的门槛需在 0–9999 之间`);
     if (i === WALL_TIER_COUNT - 1 && min !== 0) throw new Error('最后一档的门槛固定为 0 篇（兜底档）');
     const emoji = cleanEmoji(t.emoji, WALL_DEFAULT.tiers[i].emoji, `第 ${i + 1} 档`);
-    tiers.push({ min, name, emoji });
+    const desc = cleanWallDesc(t.desc, WALL_DEFAULT.tiers[i].desc, `第 ${i + 1} 档`);
+    tiers.push({ min, name, emoji, desc });
   }
   for (let i = 0; i < WALL_TIER_COUNT - 1; i += 1) {
     if (tiers[i].min <= tiers[i + 1].min) {
@@ -937,11 +974,12 @@ function cleanWallConfig(input) {
   if (roam.length > 20) throw new Error('「拿不到 RSS」组名不能超过 20 个字');
   if (names.has(roam)) throw new Error('「拿不到 RSS」组名不能和前面的档位重名');
   const roamEmoji = cleanEmoji(src.roam_emoji, WALL_DEFAULT.roam_emoji, '「拿不到 RSS」组');
+  const roamDesc = cleanWallDesc(src.roam_desc, WALL_DEFAULT.roam_desc, '「拿不到 RSS」组');
   const holeDays = Math.round(Number(src.hole_days));
   if (!Number.isFinite(holeDays) || holeDays < 1 || holeDays > 90) {
     throw new Error('小黑屋天数需在 1–90 之间');
   }
-  return { tiers, roam, roam_emoji: roamEmoji, hole_days: holeDays };
+  return { tiers, roam, roam_emoji: roamEmoji, roam_desc: roamDesc, hole_days: holeDays };
 }
 
 function wallConfig() {
@@ -1211,6 +1249,7 @@ module.exports = {
   speedTest,
   fetchAll,
   publicLinks,
+  fishingPosts,
   linkGroups,
   wallConfig,
   saveWallConfig,

@@ -769,6 +769,7 @@ flink_url: https://status.你的域名/api/e/link.json
 | `data-title="与数百名博主无限进步"` | 顶部头图渐变大标题 |
 | `data-kicker="友情链接"` | 顶部头图标题上方的小字 |
 | `data-no-hero` | 不渲染顶部头图（标题 / 按钮 / 头像墙），只输出分组列表 |
+| `data-no-fishing` | 不渲染头图下面的「🎣 钓鱼」随机友链文章区块 |
 | `data-limit="60"` | 最多显示几个（不含小黑屋） |
 | `data-layout="card"` | 16:9 封面卡版式（默认横条卡） |
 | `data-theme-css="/css/layout/flink.css"` | 强制引一份主题样式表 |
@@ -776,18 +777,20 @@ flink_url: https://status.你的域名/api/e/link.json
 
 **顶部头图**（安知鱼风）：每个友链墙默认带一块头图——渐变大标题 + 小字 + 右侧「随机访问」「申请友链」两个按钮 + 下方两排圆形头像无限横向滚动（第二排反向，鼠标悬停暂停，`prefers-reduced-motion` 下静止）。头像取已通过且不在小黑屋里的友链，加载失败自动回退成首字渐变圆；「随机访问」在当前列表里随机挑一个站打开新窗口，头图里的头像只负责展示、不参与随机。整块头图可用 `data-no-hero` 关掉，标题与小字用 `data-title` / `data-kicker` 改。
 
+**🎣 钓鱼（随机友链文章）**：头图下面是一行随机推荐——「今日被一篇文章顶上了微博热搜，它是 来自友链 *某某* 的文章：*标题*」，标题是带下划线的链接，卡片里的小图标点一下会旋转并换一篇（开场白也轮换）。数据来自 `/api/e/friends.json` 的 `fishing`（每次请求从朋友圈抓到的 `friend_post` 里随机取 40 篇，排除失联站与空标题）；还没有友链文章数据时不渲染整个区块，`data-no-fishing` 也可手动关掉。
+
 **全自动分组（按近 365 天发文数）**：不再手填分组，容器也不再需要 `data-group` / `data-order`（旧写法会被忽略）。后端用朋友圈抓取的 RSS 文章按 `published_at` 实数近一年发文量，`/api/e/friends.json` 的 `wall` 下发分组标准，渲染器据此自动分组、排序：
 
-| 组（默认 emoji） | 默认门槛（近 365 天发文数） |
-| --- | --- |
-| 🐴 生产队的驴 | ≥ 20 篇 |
-| ⚙️ 稳定输出中 | 10–19 篇 |
-| ⚡ 间歇性发作 | 5–9 篇 |
-| 🧟 诈尸式更新 | 1–4 篇 |
-| 🧼 已金盆洗手 | 0 篇 |
-| 🌍 周游列国中 | 站点在线但拿不到 RSS（或 RSS 超过 7 天没抓成功，不能按数据判档） |
+| 组（默认 emoji） | 组标题下的默认副文案 | 默认门槛（近 365 天发文数） |
+| --- | --- | --- |
+| 🐴 生产队的驴 | 劳模级更新，值得常来 | ≥ 20 篇 |
+| ⚙️ 稳定输出中 | 稳定产出，内容常新 | 10–19 篇 |
+| ⚡ 间歇性发作 | 灵感来了就更一篇 | 5–9 篇 |
+| 🧟 诈尸式更新 | 常年潜水，偶尔冒泡 | 1–4 篇 |
+| 🧼 已金盆洗手 | 已经封笔，江湖再见 | 0 篇 |
+| 🌍 周游列国中 | 暂时取不到 RSS，去向成谜 | 站点在线但拿不到 RSS（或 RSS 超过 7 天没抓成功，不能按数据判档） |
 
-- 门槛、组名与每组 emoji 图标都在后台「友链巡检 → 友链墙分组标准」里改，默认就是上表这套阶梯，改完博客刷新即生效，不用重新部署。emoji 留空会回退默认图标，单个图标最多 4 个字符。
+- 门槛、组名、每组 emoji 图标与副文案都在后台「友链巡检 → 友链墙分组标准」里改，默认就是上表这套阶梯，改完博客刷新即生效，不用重新部署。emoji 留空会回退默认图标，单个图标最多 4 个字符；副文案最多 40 个字，留空则只显示组名不显示副文案。
 - 组内按发文数从多到少排，同数按最近发文时间从新到旧，再按中文名（中文拼音顺序，英文站名排在中文之后）。
 - **卡片右上角**：可访问的显示测速结果（`<500ms` 绿、`<1500ms` 橙、更慢 红），证明是活链接不是死链；在线但没测过速、还没检测过的不显示角标。
 - **失联**：连续失联未满「小黑屋天数」（默认 7 天）留在原组，角标改成 `失联 N 天`、不再显示旧测速值；**超过 7 天**收进页底折叠的「小黑屋（N）」（只列站名与已失联天数，不放链接），不再占正常分组；恢复后下一轮巡检 `down_since` 清零，自动按发文数回原组重排。
@@ -872,7 +875,7 @@ https://status.你的域名/apply
 
 | 接口 | 内容 |
 | --- | --- |
-| `GET /api/e/friends.json` | 已通过的友链列表（名称、地址、头像、描述，另带 `site_state / speed_ms / down_days / posts_365 / last_post_at / rss_ok` 供前端分组与角标），`wall` 字段是分组标准（`tiers[{min,name,emoji}]`、`roam`、`roam_emoji`、`hole_days`） |
+| `GET /api/e/friends.json` | 已通过的友链列表（名称、地址、头像、描述，另带 `site_state / speed_ms / down_days / posts_365 / last_post_at / rss_ok` 供前端分组与角标），`wall` 字段是分组标准（`tiers[{min,name,emoji,desc}]`、`roam`、`roam_emoji`、`roam_desc`、`hole_days`），`fishing` 字段是随机取的友链文章（`[{name,title,url,avatar}]`，最多 40 条，供「🎣 钓鱼」区块用） |
 | `GET /api/e/link.json` | 同上，但输出 Butterfly `link.yml` 结构，给主题的 `flink_url` 用；`?random=1` 随机排序 |
 | `GET /api/admin/friends/export?format=yml` | 导出已通过友链为 `link.yml`（需登录；`format=json` 为 JSON） |
 | `GET /api/e/moments.json?per=3&limit=30` | `friends`（卡片数据）+ `posts`（时间流，按时间倒序） |
@@ -1255,7 +1258,7 @@ beacon-monitor/
 | PUT/DELETE | `/api/admin/friends/:id` | 修改 / 删除（连带删文章） |
 | POST | `/api/admin/friends/:id/review` | 审核通过 / 拒绝 |
 | POST | `/api/admin/friends/:id/check` | 互链检测 + 自动发现 RSS（同时记录首页耗时与 HTTP 状态） |
-| GET/PUT | `/api/admin/friends/wall` | 友链墙分组标准（门槛 / 组名 / emoji / 周游列国中 / 小黑屋天数），GET 带默认，PUT 校验后保存到 `settings.friend_wall_config` 并经 `/api/e/friends.json` 的 `wall` 下发 |
+| GET/PUT | `/api/admin/friends/wall` | 友链墙分组标准（门槛 / 组名 / emoji / 各组副文案 / 周游列国中 / 小黑屋天数），GET 带默认，PUT 校验后保存到 `settings.friend_wall_config` 并经 `/api/e/friends.json` 的 `wall` 下发 |
 | POST | `/api/admin/friends/speed` | 全部已通过友链测速（只测首页耗时，不改可达 / 互链 / 证书） |
 | POST | `/api/admin/friends/:id/speed` | 单条测速 |
 | POST | `/api/admin/friends/fetch` | 抓取全部友链 RSS |

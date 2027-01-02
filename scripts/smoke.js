@@ -405,7 +405,12 @@ async function main() {
     const pubFriends = await (await req('GET', '/api/e/friends.json')).json();
     record(
       '公开友链接口带分组标准',
-      pubFriends.wall?.tiers?.[0]?.name === '甲' && pubFriends.wall?.roam === '己' && Array.isArray(pubFriends.links),
+      pubFriends.wall?.tiers?.[0]?.name === '甲' &&
+        pubFriends.wall?.roam === '己' &&
+        typeof pubFriends.wall?.tiers?.[0]?.desc === 'string' &&
+        typeof pubFriends.wall?.roam_desc === 'string' &&
+        Array.isArray(pubFriends.fishing) &&
+        Array.isArray(pubFriends.links),
       `HTTP 200`
     );
 
