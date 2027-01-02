@@ -224,3 +224,49 @@ test('后台接线：友链编辑弹窗提供 weight 输入，提交与列表排
   assert.match(js, /Number\(b\.weight\) \|\| 0/);
   assert.match(html, /admin\.js\?v=20270102l/);
 });
+
+test('加固：迁移自愈（updated_at 列已存在但有 NULL 值）+ 权重脏输入不落库', () => {
+  // 模拟上次迁移 ADD COLUMN 后中断：列在、值为 NULL
+  const l = friends.createLink({ name: '自愈站', url: 'https://selfheal.example.com', status: 'approved' });
+  db.prepare('UPDATE friend_link SET updated_at = NULL WHERE id = ?').run(l.id);
+  friends.migrate();
+  assert.equal(friends.getLink(l.id).updated_at, l.created_at);
+
+  // 空串 / 空白串 = 未填写：新建取 0，编辑沿用原值，不报错
+  const blank = friends.createLink({ name: '空白权重', url: 'https://blank-w.example.com', weight: '   ' });
+  assert.equal(blank.weight, 0);
+  const kept = friends.updateLink(l.id, { weight: '   ' });
+  assert.equal(kept.weight, 0);
+
+  // 非法类型必须拒绝，且不修改原记录
+  for (const bad of [true, false, {}, [1], 'abc', 'NaN', Infinity, -Infinity]) {
+    assert.throws(
+      () => friends.updateLink(l.id, { weight: bad }),
+      /排序权重需为数字/,
+      `weight=${JSON.stringify(bad)} 应被拒绝`
+    );
+    assert.throws(
+      () => friends.createLink({ name: '坏权重站', url: 'https://bad-w.example.com', weight: bad }),
+      /排序权重需为数字/,
+      `weight=${JSON.stringify(bad)} 应被拒绝`
+    );
+  }
+  assert.equal(friends.getLink(l.id).weight, 0);
+  // 超界值收敛到安全范围，不会写入 Infinity
+  const clamped = friends.createLink({ name: '超界权重', url: 'https://clamp-w.example.com', weight: 1e12 });
+  assert.equal(clamped.weight, 1000000);
+  assert.equal(friends.updateLink(clamped.id, { weight: -1e12 }).weight, -1000000);
+});
+
+test('加固：编辑友链把地址改成别的友链已占用时返回可读错误，不抛 SQLite 原文', () => {
+  const one = friends.createLink({ name: '改址A', url: 'https://reurl-a.example.com', status: 'approved' });
+  const two = friends.createLink({ name: '改址B', url: 'https://reurl-b.example.com', status: 'approved' });
+  assert.throws(
+    () => friends.updateLink(one.id, { url: two.url }),
+    (err) => err.code === 'DUPLICATE' && /已经被其他友链占用/.test(err.message)
+  );
+  // 原记录未被破坏
+  assert.equal(friends.getLink(one.id).url, 'https://reurl-a.example.com');
+  assert.equal(friends.getLink(one.id).name, '改址A');
+  assert.equal(friends.getLink(two.id).url, 'https://reurl-b.example.com');
+});

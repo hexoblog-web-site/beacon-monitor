@@ -158,10 +158,11 @@ CREATE INDEX IF NOT EXISTS idx_friend_post_link ON friend_post (link_id);
   }
   if (!cols.includes('updated_at')) {
     db.exec('ALTER TABLE friend_link ADD COLUMN updated_at INTEGER');
-    db.exec(
-      'UPDATE friend_link SET updated_at = COALESCE(reviewed_at, created_at) WHERE updated_at IS NULL'
-    );
   }
+  // 无条件回填：即使上次迁移在 ADD COLUMN 后中断（列已存在但值为 NULL）也能自愈
+  db.exec(
+    'UPDATE friend_link SET updated_at = COALESCE(reviewed_at, created_at) WHERE updated_at IS NULL'
+  );
   db.exec(
     'CREATE INDEX IF NOT EXISTS idx_friend_link_weight ON friend_link (weight DESC, created_at DESC)'
   );
@@ -226,8 +227,15 @@ const STATUSES = ['pending', 'approved', 'rejected'];
 const LINK_SOURCES = ['manual', 'apply', 'import'];
 const WEIGHT_LIMIT = 1000000;
 
+function isBlankWeight(raw) {
+  return raw === undefined || raw === null || (typeof raw === 'string' && raw.trim() === '');
+}
+
 function normalizeWeight(raw) {
-  const n = typeof raw === 'string' ? Number(raw.trim()) : Number(raw);
+  let n;
+  if (typeof raw === 'number') n = raw;
+  else if (typeof raw === 'string' && raw.trim() !== '') n = Number(raw.trim());
+  else throw new Error('排序权重需为数字');
   if (!Number.isFinite(n)) throw new Error('排序权重需为数字');
   return Math.max(-WEIGHT_LIMIT, Math.min(WEIGHT_LIMIT, Math.round(n)));
 }
@@ -324,10 +332,7 @@ function normalizeProvided(input) {
     tag: cleanStr(input.tag, 30),
     color: normalizeColor(input.color),
     note: cleanStr(input.note, 200),
-    weight:
-      input.weight === undefined || input.weight === null || input.weight === ''
-        ? null
-        : normalizeWeight(input.weight),
+    weight: isBlankWeight(input.weight) ? null : normalizeWeight(input.weight),
   };
 }
 
@@ -384,10 +389,7 @@ function createLink(input, { overwrite = false, source = 'manual' } = {}) {
     color: normalizeColor(input.color) || null,
     status: STATUSES.includes(input.status) ? input.status : 'pending',
     note: cleanStr(input.note, 200) || null,
-    weight:
-      input.weight === undefined || input.weight === null || input.weight === ''
-        ? 0
-        : normalizeWeight(input.weight),
+    weight: isBlankWeight(input.weight) ? 0 : normalizeWeight(input.weight),
     source: normalizeSource(source, input.source),
     created_at: now,
     reviewed_at: input.status === 'approved' ? now : null,
@@ -493,21 +495,29 @@ function updateLink(id, input) {
     color: normalizeColor(input.color ?? current.color) || null,
     note: cleanStr(input.note ?? current.note, 200) || null,
     // 0 是合法的「取消置顶权重」，只有未传 / 空串才沿用原值
-    weight:
-      input.weight === undefined || input.weight === null || input.weight === ''
-        ? current.weight || 0
-        : normalizeWeight(input.weight),
+    weight: isBlankWeight(input.weight) ? current.weight || 0 : normalizeWeight(input.weight),
     updated_at: Date.now(),
   };
 
-  db.prepare(
-    `UPDATE friend_link
-        SET name = @name, url = @url, avatar = @avatar, desc = @desc,
-            email = @email, rss = @rss, group_name = @group_name,
-            siteshot = @siteshot, tag = @tag, color = @color, note = @note,
-            weight = @weight, updated_at = @updated_at
-      WHERE id = @id`
-  ).run(merged);
+  try {
+    db.prepare(
+      `UPDATE friend_link
+          SET name = @name, url = @url, avatar = @avatar, desc = @desc,
+              email = @email, rss = @rss, group_name = @group_name,
+              siteshot = @siteshot, tag = @tag, color = @color, note = @note,
+              weight = @weight, updated_at = @updated_at
+        WHERE id = @id`
+    ).run(merged);
+  } catch (err) {
+    // 改成别的友链已占用的地址：翻译成可读错误，不把 SQLite 原文抛给前端
+    if (err && err.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+      const other = getByUrlStmt.get(merged.url);
+      const dup = duplicateError(other || { id: null, name: '', url: merged.url, status: '' });
+      dup.message = '这个站点地址已经被其他友链占用';
+      throw dup;
+    }
+    throw err;
+  }
 
   return getLink(id);
 }
