@@ -318,6 +318,7 @@
 .wall-tier input[type=text]{flex:1;min-width:0;border:1px solid #dde4ee;border-radius:10px;padding:7px 10px;font-size:13px;color:#0f172a;background:#fff;font-family:inherit;outline:none}
 .wall-tier input[type=text].wall-desc{flex:none;width:100%;box-sizing:border-box;padding:6px 10px;font-size:12.5px;color:#475569;background:#f8fafc}
 .content-inline input.wall-text-input.wall-desc-inline{width:200px}
+.content-inline input.wall-text-input.wall-hero-title{width:220px}
 .wall-tier input.wall-emoji{flex:none;width:42px;padding:7px 0;text-align:center;font-size:15px;line-height:1.3}
 .content-inline input.wall-emoji{width:42px;padding:7px 0;text-align:center;font-size:15px;border:1px solid #dde4ee;border-radius:10px;color:#0f172a;background:#fff;font-family:inherit;outline:none}
 .content-inline input.wall-emoji:focus{border-color:#3b82f6;box-shadow:0 0 0 3px rgba(59,130,246,.12)}

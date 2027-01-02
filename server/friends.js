@@ -34,10 +34,15 @@ const WALL_DEFAULT = Object.freeze({
   roam_emoji: '🌍',
   roam_desc: '暂时取不到 RSS，去向成谜',
   hole_days: 7,
+  hero_kicker: '友情链接',
+  hero_title: '与数百名博主无限进步',
+  hero_avatars: true,
 });
 /** 「钓鱼」区块：一次下发多少篇友链文章供前端随机换（ORDER BY RANDOM() 小表够用） */
 const FISHING_LIMIT = 40;
 const WALL_DESC_MAX = 40;
+const WALL_HERO_KICKER_MAX = 16;
+const WALL_HERO_TITLE_MAX = 30;
 /** 巡检并发：站点探测会连带翻友链页，并发太高容易触发对方限流反被判不可达 */
 const CHECK_CONCURRENCY = 2;
 
@@ -927,6 +932,9 @@ function defaultWallConfig() {
     roam_emoji: WALL_DEFAULT.roam_emoji,
     roam_desc: WALL_DEFAULT.roam_desc,
     hole_days: WALL_DEFAULT.hole_days,
+    hero_kicker: WALL_DEFAULT.hero_kicker,
+    hero_title: WALL_DEFAULT.hero_title,
+    hero_avatars: WALL_DEFAULT.hero_avatars,
   };
 }
 
@@ -979,7 +987,27 @@ function cleanWallConfig(input) {
   if (!Number.isFinite(holeDays) || holeDays < 1 || holeDays > 90) {
     throw new Error('小黑屋天数需在 1–90 之间');
   }
-  return { tiers, roam, roam_emoji: roamEmoji, roam_desc: roamDesc, hole_days: holeDays };
+  // 头图文案：留空回退默认；头图头像走马灯开关（缺省开）
+  const heroKicker = String(src.hero_kicker == null ? '' : src.hero_kicker).replace(/\s+/g, ' ').trim() || WALL_DEFAULT.hero_kicker;
+  if (heroKicker.length > WALL_HERO_KICKER_MAX) throw new Error(`头图小字不能超过 ${WALL_HERO_KICKER_MAX} 个字`);
+  const heroTitle = String(src.hero_title == null ? '' : src.hero_title).replace(/\s+/g, ' ').trim() || WALL_DEFAULT.hero_title;
+  if (heroTitle.length > WALL_HERO_TITLE_MAX) throw new Error(`头图大标题不能超过 ${WALL_HERO_TITLE_MAX} 个字`);
+  const heroAvatars = !(
+    src.hero_avatars === false ||
+    src.hero_avatars === 0 ||
+    src.hero_avatars === '0' ||
+    src.hero_avatars === 'false'
+  );
+  return {
+    tiers,
+    roam,
+    roam_emoji: roamEmoji,
+    roam_desc: roamDesc,
+    hole_days: holeDays,
+    hero_kicker: heroKicker,
+    hero_title: heroTitle,
+    hero_avatars: heroAvatars,
+  };
 }
 
 function wallConfig() {

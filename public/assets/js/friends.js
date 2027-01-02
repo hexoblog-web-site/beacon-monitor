@@ -1,5 +1,6 @@
 /*!
- * Beacon 友链墙 0.9.0 — 渲染后台里的友链，按「近一年发文数」自动分组；
+ * Beacon 友链墙 0.10.0 — 渲染后台里的友链，按「近一年发文数」自动分组；
+ * 头图文案（小字 / 大标题）与头像走马灯开关读后台友链墙配置（wall.hero_kicker / hero_title / hero_avatars）；
  * 顶部是安知鱼风头图（渐变标题 + 随机访问 / 申请友链 + 两排头像滚动墙），下面是「🎣 钓鱼」随机友链文章
  * （标题旁有刷新按钮与「全部友链」入口，后者跳博客的朋友圈页 /friends/；点刷新先转圈显示「钓鱼中…」，约 0.65s 后换一篇、换一句开场白），
  * 再往下是带 emoji 与副文案的分组卡片，页尾是内嵌的申请表单
@@ -18,6 +19,7 @@
  *   data-title="..."        头图大标题，默认「与数百名博主无限进步」
  *   data-kicker="..."       头图小字，默认「友情链接」；写 data-kicker=" " 可隐藏
  *   data-no-hero            不要顶部头图（只渲染分组卡片，恢复旧版朴素样式）
+ *   data-no-avatars         头图里不显示两排头像走马灯（后台「友链墙分组标准」里也有同样开关）
  *   data-no-fishing         不要「🎣 钓鱼」随机友链文章区块
  *   data-limit="60"         最多显示几个（不含小黑屋）
  *   data-layout="card"      16:9 封面卡版式（默认 list 横条卡）
@@ -68,6 +70,9 @@
     roam_emoji: '🌍',
     roam_desc: '暂时取不到 RSS，去向成谜',
     hole_days: 7,
+    hero_kicker: '友情链接',
+    hero_title: '与数百名博主无限进步',
+    hero_avatars: true,
   };
 
   /* 「🎣 钓鱼」区块：标题下一张卡片，随机推荐一篇友链文章；点刷新先显示「钓鱼中…」，随后换一篇、换一句开场白。
@@ -132,6 +137,9 @@
       roam_emoji: WALL_DEFAULT.roam_emoji,
       roam_desc: WALL_DEFAULT.roam_desc,
       hole_days: WALL_DEFAULT.hole_days,
+      hero_kicker: WALL_DEFAULT.hero_kicker,
+      hero_title: WALL_DEFAULT.hero_title,
+      hero_avatars: WALL_DEFAULT.hero_avatars,
     };
     if (!raw || typeof raw !== 'object' || !Array.isArray(raw.tiers) || raw.tiers.length !== WALL_DEFAULT.tiers.length) {
       return fallback;
@@ -156,7 +164,21 @@
     if (roamDesc.length > 40) roamDesc = roamDesc.slice(0, 40);
     var hole = Math.round(Number(raw.hole_days));
     if (!isFinite(hole) || hole < 1) hole = WALL_DEFAULT.hole_days;
-    return { tiers: tiers, roam: roam, roam_emoji: roamEmoji, roam_desc: roamDesc, hole_days: hole };
+    var heroKicker = raw.hero_kicker == null ? WALL_DEFAULT.hero_kicker : String(raw.hero_kicker).replace(/\s+/g, ' ').trim() || WALL_DEFAULT.hero_kicker;
+    if (heroKicker.length > 16) heroKicker = heroKicker.slice(0, 16);
+    var heroTitle = raw.hero_title == null ? WALL_DEFAULT.hero_title : String(raw.hero_title).replace(/\s+/g, ' ').trim() || WALL_DEFAULT.hero_title;
+    if (heroTitle.length > 30) heroTitle = heroTitle.slice(0, 30);
+    var heroAvatars = raw.hero_avatars !== false;
+    return {
+      tiers: tiers,
+      roam: roam,
+      roam_emoji: roamEmoji,
+      roam_desc: roamDesc,
+      hole_days: hole,
+      hero_kicker: heroKicker,
+      hero_title: heroTitle,
+      hero_avatars: heroAvatars,
+    };
   }
 
   /** 与 mint_cover_colors 完全一致：hash * 31 + code，>>> 0 后取模 */
@@ -641,7 +663,7 @@
       '<span>随机访问</span></button>' +
       applyBtn +
       '</div></div>';
-    if (links.length) {
+    if (links.length && !opts.noAvatars) {
       var rowA = [];
       var rowB = [];
       links.forEach(function (l, i) {
@@ -745,7 +767,13 @@
     descOf[wall.roam] = wall.roam_desc || '';
 
     var remaining = opts.limit > 0 ? opts.limit : Infinity;
-    var html = '<div class="flink beacon-flink">' + heroHtml(visible, opts) + fishingHtml(payload, opts);
+    // 头图文案 / 走马灯：容器 data-title、data-kicker、data-no-avatars 优先，其次后台友链墙配置，最后默认
+    var heroOpts = {};
+    for (var key in opts) heroOpts[key] = opts[key];
+    if (!heroOpts.title) heroOpts.title = wall.hero_title || HERO_TITLE_DEFAULT;
+    if (!heroOpts.kicker) heroOpts.kicker = wall.hero_kicker || HERO_KICKER_DEFAULT;
+    if (!heroOpts.noAvatars) heroOpts.noAvatars = wall.hero_avatars === false;
+    var html = '<div class="flink beacon-flink">' + heroHtml(visible, heroOpts) + fishingHtml(payload, opts);
     var groupIndex = 0;
     order.forEach(function (name) {
       var list = buckets[name] || [];
@@ -837,6 +865,7 @@
       kicker: (root.getAttribute('data-kicker') || '').trim(),
       noHero: root.hasAttribute('data-no-hero'),
       noFishing: root.hasAttribute('data-no-fishing'),
+      noAvatars: root.hasAttribute('data-no-avatars'),
     };
 
     ensureThemeCss(root.getAttribute('data-theme-css'));
@@ -915,7 +944,7 @@
   }
 
   window.BeaconFriends = {
-    version: '0.9.1',
+    version: '0.10.0',
     server: SERVER,
     style: detectTheme(),
     defaultWall: WALL_DEFAULT,

@@ -885,8 +885,17 @@
               <input type="number" id="wallHoleDays" min="1" max="90" step="1" />
               <span>天进小黑屋</span>
             </label>
+            <label class="content-inline">
+              <span>头图小字</span>
+              <input type="text" id="wallHeroKicker" maxlength="16" class="wall-text-input" placeholder="友情链接" aria-label="头图小字" />
+            </label>
+            <label class="content-inline">
+              <span>头图大标题</span>
+              <input type="text" id="wallHeroTitle" maxlength="30" class="wall-text-input wall-hero-title" placeholder="与数百名博主无限进步" aria-label="头图大标题" />
+            </label>
+            <label class="content-check"><input type="checkbox" id="wallHeroAvatars" /> 显示头像走马灯</label>
           </div>
-          <p class="sgt-kwhint content-hint" style="padding:12px 0 0">数据取朋友圈抓取的 RSS 文章；新文章或掉出 365 天窗口后，每天重新分组。站点失联未满小黑屋天数时留在原组并标「失联 N 天」，恢复后按发文数自动归位。</p>
+          <p class="sgt-kwhint content-hint" style="padding:12px 0 0">数据取朋友圈抓取的 RSS 文章；新文章或掉出 365 天窗口后，每天重新分组。站点失联未满小黑屋天数时留在原组并标「失联 N 天」，恢复后按发文数自动归位。头图小字与大标题留空用默认文案；关掉「显示头像走马灯」后头图只保留标题和按钮。</p>
         </div>
 
         <div class="sgt-card">

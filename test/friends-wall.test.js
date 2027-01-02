@@ -39,6 +39,9 @@ test('wallConfig: 默认阶梯', () => {
   assert.equal(cfg.roam_emoji, '🌍');
   assert.equal(cfg.roam_desc, '暂时取不到 RSS，去向成谜');
   assert.equal(cfg.hole_days, 7);
+  assert.equal(cfg.hero_kicker, '友情链接');
+  assert.equal(cfg.hero_title, '与数百名博主无限进步');
+  assert.equal(cfg.hero_avatars, true);
 });
 
 test('wallConfig: 可自定义并校验（门槛递减、组名不重复、最后一档为 0）', () => {
@@ -54,6 +57,9 @@ test('wallConfig: 可自定义并校验（门槛递减、组名不重复、最�
     roam_emoji: '🧳',
     roam_desc: '在外云游中',
     hole_days: 14,
+    hero_kicker: '朋友',
+    hero_title: '和朋友们一起进步',
+    hero_avatars: false,
   };
   const saved = friends.saveWallConfig(custom);
   assert.deepEqual(saved, custom);
@@ -118,6 +124,22 @@ test('wallConfig: 可自定义并校验（门槛递减、组名不重复、最�
     () => friends.saveWallConfig({ ...custom, tiers: [{ ...custom.tiers[0], desc: '字'.repeat(41) }, ...custom.tiers.slice(1)] }),
     /副文案不能超过 40 个字/
   );
+  // 头图字段：缺少时回退默认，留空也回退默认；超长报错；走马灯开关缺省开
+  const noHero = JSON.parse(JSON.stringify(custom));
+  delete noHero.hero_kicker;
+  delete noHero.hero_title;
+  delete noHero.hero_avatars;
+  const hero = friends.saveWallConfig(noHero);
+  assert.equal(hero.hero_kicker, '友情链接');
+  assert.equal(hero.hero_title, '与数百名博主无限进步');
+  assert.equal(hero.hero_avatars, true);
+  const blankHero = friends.saveWallConfig({ ...custom, hero_kicker: '  ', hero_title: '', hero_avatars: '0' });
+  assert.equal(blankHero.hero_kicker, '友情链接');
+  assert.equal(blankHero.hero_title, '与数百名博主无限进步');
+  assert.equal(blankHero.hero_avatars, false);
+  assert.equal(friends.saveWallConfig({ ...custom, hero_avatars: 0 }).hero_avatars, false);
+  assert.throws(() => friends.saveWallConfig({ ...custom, hero_kicker: '字'.repeat(17) }), /头图小字不能超过 16 个字/);
+  assert.throws(() => friends.saveWallConfig({ ...custom, hero_title: '字'.repeat(31) }), /头图大标题不能超过 30 个字/);
   friends.saveWallConfig(custom);
 
   // 存坏数据（手改 settings 表）时读配置回退默认，不把坏配置下发到博客

@@ -332,3 +332,30 @@ test('分组副文案：默认一句、自定义覆盖、留空不显示', () =>
   // 默认文案也不应出现（被自定义覆盖）
   assert.ok(!custom.includes('劳模级更新，值得常来'));
 });
+
+test('头图文案与头像走马灯：读接口 wall 配置，容器 data-* 优先', () => {
+  const w = loadWall();
+  const links = [link({ name: '甲', posts_365: 3 })];
+  const base = { tiers: w.defaultWall.tiers, hole_days: 7 };
+  // 接口没下发头图字段：默认小字 / 大标题 + 走马灯开
+  const plain = w.buildHtml({ links }, OPTS);
+  assert.match(plain, /<div class="bf-hero-kicker">友情链接<\/div>/);
+  assert.match(plain, /<h2 class="bf-hero-title">与数百名博主无限进步<\/h2>/);
+  assert.ok(plain.includes('bf-avatars'));
+  // 接口下发文案；关掉走马灯后头图只剩标题与按钮
+  const custom = w.buildHtml(
+    { links, wall: { ...base, hero_kicker: '朋友们', hero_title: '一起慢慢变强', hero_avatars: false } },
+    OPTS
+  );
+  assert.match(custom, /<div class="bf-hero-kicker">朋友们<\/div>/);
+  assert.match(custom, /<h2 class="bf-hero-title">一起慢慢变强<\/h2>/);
+  assert.ok(!custom.includes('bf-avatars'));
+  // 容器 data-title / data-kicker 仍优先；data-no-avatars 可单独关掉走马灯
+  const forced = w.buildHtml(
+    { links, wall: { ...base, hero_kicker: '朋友们', hero_title: '一起慢慢变强', hero_avatars: true } },
+    { ...OPTS, title: '容器标题', kicker: '容器小字', noAvatars: true }
+  );
+  assert.match(forced, /<div class="bf-hero-kicker">容器小字<\/div>/);
+  assert.match(forced, /<h2 class="bf-hero-title">容器标题<\/h2>/);
+  assert.ok(!forced.includes('bf-avatars'));
+});
