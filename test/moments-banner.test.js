@@ -112,6 +112,9 @@ test('后台朋友动态页倒数第二行含 Banner 设置卡片，在线朋友
   const bannerCard = panel.slice(panel.indexOf('id="momentsBannerCard"'), panel.indexOf('id="momentsBannerCard"') + 6000);
   assert.ok(!/mbAvatars|走马灯/.test(bannerCard), '朋友圈 Banner 不应再出现头像走马灯设置');
   assert.ok(/for="mbDesc">副文案（头图左下角文字）</.test(bannerCard), '副文案字段应标明对应头图左下角文字');
+  assert.ok(bannerCard.includes('右下角按钮 · 文字'), '按钮文字字段应标明对应头图右下角按钮');
+  assert.ok(bannerCard.includes('右下角按钮 · 图标'), '按钮图标字段应标明对应头图右下角按钮');
+  assert.ok(bannerCard.includes('右下角按钮 · 链接'), '按钮链接字段应标明对应头图右下角按钮');
   const pubJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'js', 'moments-page.js'), 'utf8');
   assert.ok(!pubJs.includes('使用 友链朋友圈 订阅友链最新文章'), '预览演示文案应与默认配置一致，避免出现设置里找不到的文案');
   assert.ok(/desc: '订阅友链最新文章'/.test(pubJs), '演示 Banner 副文案应与后台默认值一致');
