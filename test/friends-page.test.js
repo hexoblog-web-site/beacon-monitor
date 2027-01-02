@@ -90,3 +90,8 @@ test('后台友链面板接入预览入口（按钮 + 两处提示文案）', ()
   assert.ok(links.length >= 3, '按钮与两处提示都应链接到 /friends，实际 ' + links.length);
   assert.ok(admin.includes('友链墙预览页'), '后台应提示友链墙预览页入口');
 });
+
+test('友链预览页：静态中间件也带 no-cache，避免被 5 分钟静态缓存命中', () => {
+  // extensions:['html'] 会让 /friends 先命中 express.static，缓存头必须在 setHeaders 里统一设置
+  assert.match(indexSrc, /base === 'friends\.html' \|\| base === 'moments\.html'\)\s*res\.setHeader\('Cache-Control', 'no-cache'\)/);
+});

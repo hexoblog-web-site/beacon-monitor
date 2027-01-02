@@ -146,9 +146,13 @@ app.use(
   express.static(PUBLIC_DIR, {
     extensions: ['html'],
     maxAge: '5m',
-    // 后台页面是带登录态的入口，禁止共享缓存（CDN / 代理）缓存页面本身
+    // 后台页面是带登录态的入口，禁止共享缓存（CDN / 代理）缓存页面本身；
+    // 友链预览页 / 朋友圈页是实时读取后台设置的壳页面（extensions:['html'] 会先命中静态中间件），
+    // 同样不走 5 分钟静态缓存，保证改完设置刷新即可看到最新内容
     setHeaders(res, filePath) {
-      if (path.basename(filePath) === 'admin.html') res.setHeader('Cache-Control', 'no-store');
+      const base = path.basename(filePath);
+      if (base === 'admin.html') res.setHeader('Cache-Control', 'no-store');
+      else if (base === 'friends.html' || base === 'moments.html') res.setHeader('Cache-Control', 'no-cache');
     },
   })
 );
