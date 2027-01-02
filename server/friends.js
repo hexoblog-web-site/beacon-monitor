@@ -1122,7 +1122,6 @@ const MOMENTS_BANNER_DEFAULT = Object.freeze({
   button_url: '/apply',
   /** 背景图：'' 用内置默认图，'none' 不用背景图，其余为 http(s) 链接或站内 / 路径 */
   bg: '',
-  avatars: false,
 });
 const MB_KICKER_MAX = 16;
 const MB_TITLE_MAX = 30;
@@ -1169,13 +1168,7 @@ function cleanMomentsBannerConfig(input) {
     }
     bg = bgRaw;
   }
-  const avatars = !(
-    src.avatars === false ||
-    src.avatars === 0 ||
-    src.avatars === '0' ||
-    src.avatars === 'false'
-  );
-  return { kicker, title, desc: descRaw, button_text: buttonText, button_icon: buttonIconRaw, button_url: buttonUrl, bg, avatars };
+  return { kicker, title, desc: descRaw, button_text: buttonText, button_icon: buttonIconRaw, button_url: buttonUrl, bg };
 }
 
 function momentsBannerConfig() {

@@ -29,7 +29,6 @@ test('momentsBannerConfig: 默认值与参考图一致', () => {
     button_icon: '',
     button_url: '/apply',
     bg: '',
-    avatars: false,
   });
 });
 
@@ -42,11 +41,10 @@ test('saveMomentsBannerConfig: 可自定义并持久化', () => {
     button_icon: '✈',
     button_url: 'https://blog.example.com/friends',
     bg: '/uploads/hero-1234567890abcdef.jpg',
-    avatars: true,
   });
   assert.equal(saved.title, '我的朋友圈');
   assert.equal(saved.button_icon, '✈');
-  assert.equal(saved.avatars, true);
+  assert.ok(!('avatars' in saved), '朋友圈 Banner 不再有头像走马灯设置');
   assert.deepEqual(friends.momentsBannerConfig(), saved);
   assert.notDeepEqual(friends.momentsBannerConfig(), friends.wallConfig());
 });
@@ -60,7 +58,6 @@ test('saveMomentsBannerConfig: 留空回退默认，背景支持 none 与地址�
     button_icon: '',
     button_url: '',
     bg: 'none',
-    avatars: '0',
   });
   assert.equal(cfg.kicker, '友链');
   assert.equal(cfg.title, '朋友圈');
@@ -68,7 +65,7 @@ test('saveMomentsBannerConfig: 留空回退默认，背景支持 none 与地址�
   assert.equal(cfg.button_text, '友情链接');
   assert.equal(cfg.button_url, '/apply');
   assert.equal(cfg.bg, 'none');
-  assert.equal(cfg.avatars, false);
+  assert.ok(!('avatars' in cfg), '旧数据的 avatars 字段应被忽略');
 });
 
 test('saveMomentsBannerConfig: 非法输入返回可读错误', () => {
@@ -85,9 +82,11 @@ test('后台朋友动态页倒数第二行含 Banner 设置卡片，在线朋友
   const descPos = panel.indexOf('>说明</div>');
   assert.ok(bannerPos > 0, '朋友动态面板缺少 Banner 设置卡片');
   assert.ok(descPos > bannerPos, 'Banner 设置卡片应位于说明卡片之前（倒数第二行）');
-  ['mbBgThumb', 'mbBgEditBtn', 'mbKicker', 'mbTitle', 'mbDesc', 'mbBtnText', 'mbBtnIcon', 'mbBtnUrl', 'mbAvatars', 'mbSaveBtn', 'mbResetBtn'].forEach(
+  ['mbBgThumb', 'mbBgEditBtn', 'mbKicker', 'mbTitle', 'mbDesc', 'mbBtnText', 'mbBtnIcon', 'mbBtnUrl', 'mbSaveBtn', 'mbResetBtn'].forEach(
     (id) => assert.ok(panel.includes('id="' + id + '"'), '缺少控件 ' + id)
   );
+  const bannerCard = panel.slice(panel.indexOf('id="momentsBannerCard"'), panel.indexOf('id="momentsBannerCard"') + 6000);
+  assert.ok(!/mbAvatars|走马灯/.test(bannerCard), '朋友圈 Banner 不应再出现头像走马灯设置');
 
   const pub = path.join(__dirname, '..', 'public');
   assert.ok(fs.existsSync(path.join(pub, 'moments.html')));
@@ -113,6 +112,7 @@ test('朋友圈在线页面按安知鱼 fcircle 结构复刻，默认壁纸为 m
     'assets/js/moments-page.js',
   ].forEach((marker) => assert.ok(html.includes(marker), '朋友圈页面缺少结构 ' + marker));
   assert.ok(!/(href|src)="\/assets\//.test(html), '静态资源应使用相对路径，便于预览与 /moments 两处加载');
+  assert.ok(!/mpHeroAvatars|mp-hero-avatars/.test(html + css + js), '朋友圈页面不应再有头像走马灯');
   assert.ok(fs.existsSync(path.join(pub, 'assets', 'images', 'moments-banner.jpg')), '缺少默认壁纸 moments-banner.jpg');
   assert.ok(/assets\/images\/moments-banner\.jpg/.test(js), '默认壁纸未设为页面 banner 背景');
   ['moments-grid', 'moment-card', 'moment-title', 'moment-summary', 'moment-bottom', 'moment-avatar', 'moment-author', 'moment-time', 'cf-loading', 'cf-sentinel', 'cf-overshow', 'author-content-item.fcirclePage'].forEach((cls) =>

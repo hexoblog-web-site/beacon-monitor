@@ -243,36 +243,6 @@ body.mp-show-overlay { overflow: hidden; }
   color: var(--anzhiyu-white);
 }
 
-/* 可选：后台开启「头像走马灯」时在头图右上角平铺朋友头像 */
-.mp-hero-avatars {
-  position: absolute;
-  top: 1.4rem;
-  right: 2rem;
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 60%;
-  overflow: hidden;
-}
-.mp-hero-avatars img, .mp-hero-avatars .mp-hero-ava-text {
-  width: 34px;
-  height: 34px;
-  flex: none;
-  border-radius: 50%;
-  object-fit: cover;
-  border: 2px solid rgba(255, 255, 255, .88);
-  background: rgba(255, 255, 255, .25);
-  box-shadow: 0 6px 14px rgba(6, 12, 32, .25);
-}
-.mp-hero-ava-text {
-  display: grid;
-  place-items: center;
-  color: #fff;
-  font-size: 14px;
-  font-weight: 600;
-}
-
 @keyframes gradient {
   0% { background-position: 0 50%; }
   50% { background-position: 100% 50%; }
@@ -936,6 +906,5 @@ body.mp-show-overlay { overflow: hidden; }
     background: var(--anzhiyu-background) !important;
     color: var(--anzhiyu-theme);
   }
-  .mp-hero-avatars { display: none !important; }
   #random-post { padding: 16px 18px; }
 }

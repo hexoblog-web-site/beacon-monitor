@@ -914,7 +914,6 @@
     button_icon: '',
     button_url: '/apply',
     bg: '',
-    avatars: false,
   };
   let mbBgDraft = '';
   const MOMENTS_BG_DEFAULT_SRC = '/assets/images/moments-banner.jpg';
@@ -952,7 +951,6 @@
     if ($('#mbBtnText')) $('#mbBtnText').value = src.button_text == null ? MOMENTS_BANNER_DEFAULT.button_text : src.button_text;
     if ($('#mbBtnIcon')) $('#mbBtnIcon').value = src.button_icon == null ? '' : src.button_icon;
     if ($('#mbBtnUrl')) $('#mbBtnUrl').value = src.button_url == null ? MOMENTS_BANNER_DEFAULT.button_url : src.button_url;
-    if ($('#mbAvatars')) $('#mbAvatars').checked = !!src.avatars;
     mbBgDraft = src.bg == null ? '' : String(src.bg).trim();
     updateMbBgRow();
   }
@@ -965,7 +963,6 @@
       button_text: String($('#mbBtnText') ? $('#mbBtnText').value : '').trim(),
       button_icon: String($('#mbBtnIcon') ? $('#mbBtnIcon').value : '').trim(),
       button_url: String($('#mbBtnUrl') ? $('#mbBtnUrl').value : '').trim(),
-      avatars: !!($('#mbAvatars') && $('#mbAvatars').checked),
       bg: mbBgDraft,
     };
   }

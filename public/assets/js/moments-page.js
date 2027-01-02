@@ -42,7 +42,6 @@
     button_icon: '',
     button_url: '/apply',
     bg: '',
-    avatars: false,
   };
 
   // 钓鱼文案（取自安知鱼主题 random_friends_post.js）
@@ -129,13 +128,6 @@
     return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   }
 
-  function hueOf(text) {
-    var hash = 0;
-    var str = String(text || '');
-    for (var i = 0; i < str.length; i += 1) hash = (hash * 31 + str.charCodeAt(i)) % 360;
-    return hash;
-  }
-
   function loadNum(key, fallback) {
     try {
       var raw = localStorage.getItem(key);
@@ -195,31 +187,6 @@
       if (!src) src = DEFAULT_BG;
       hero.classList.remove('is-gradient');
       hero.style.background = 'url("' + src.replace(/["\\]/g, '\\$&') + '") left 28% / cover no-repeat';
-    }
-
-    var avatars = $('mpHeroAvatars');
-    var list = state.friends || [];
-    if (b.avatars && list.length) {
-      avatars.hidden = false;
-      avatars.innerHTML = list
-        .slice(0, 16)
-        .map(function (f) {
-          var name = String(f.name || '?');
-          var initial = esc(name.slice(0, 1));
-          if (f.avatar) {
-            return (
-              '<img src="' + esc(safeImg(f.avatar)) + '" alt="' + esc(name) + '" title="' + esc(name) + '" loading="lazy" referrerpolicy="no-referrer" ' +
-              'onerror="this.onerror=null;this.src=window.__MP_AVATAR">'
-            );
-          }
-          return (
-            '<span class="mp-hero-ava-text" title="' + esc(name) + '" style="background:hsl(' + hueOf(name) + ',52%,62%)">' + initial + '</span>'
-          );
-        })
-        .join('');
-    } else {
-      avatars.hidden = true;
-      avatars.innerHTML = '';
     }
 
     document.title = (b.title || DEFAULT_BANNER.title) + ' · ' + (b.desc || '订阅友链最新文章');
@@ -836,7 +803,6 @@
         button_icon: '',
         button_url: '/apply',
         bg: '',
-        avatars: false,
       },
       friends: friends,
       posts: posts,
